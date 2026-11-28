@@ -1415,6 +1415,14 @@ def find_client():
 
 
 def wanted():
+    if SPEC['public']:
+        client = {'clientId': SPEC['clientId'], 'name': SPEC['name'], 'protocol': 'openid-connect', 'enabled': True,
+                  'publicClient': True, 'standardFlowEnabled': True,
+                  'directAccessGrantsEnabled': SPEC['directGrants'],
+                  'redirectUris': SPEC['redirectUris'], 'webOrigins': SPEC['webOrigins']}
+        if SPEC['pkce']:
+            client['attributes'] = {'pkce.code.challenge.method': 'S256'}
+        return client
     client = {'clientId': SPEC['clientId'], 'name': SPEC['name'], 'protocol': 'openid-connect', 'enabled': True,
               'publicClient': False, 'clientAuthenticatorType': 'client-secret',
               'standardFlowEnabled': True, 'directAccessGrantsEnabled': False, 'serviceAccountsEnabled': False,
@@ -1433,7 +1441,7 @@ def same(client, mappers, secret):
                     return False
         elif client.get(k) != v:
             return False
-    if secret != SPEC['secret']:
+    if not SPEC['public'] and secret != SPEC['secret']:
         return False
     if SPEC['groupsMapper']:
         old = [m for m in mappers if m.get('name') == 'groups']
@@ -1456,11 +1464,16 @@ if sys.argv[1:] == ['check']:
     s, mappers = kc('GET', '/%s/clients/%s/protocol-mappers/models' % (REALM, client['id']))
     if s != 200:
         sys.exit(1)
-    s, sec = kc('GET', '/%s/clients/%s/client-secret' % (REALM, client['id']))
-    sys.exit(0 if s == 200 and same(client, mappers, sec.get('value')) else 1)
+    sec = {}
+    if not SPEC['public']:
+        s, sec = kc('GET', '/%s/clients/%s/client-secret' % (REALM, client['id']))
+        if s != 200:
+            sys.exit(1)
+    sys.exit(0 if same(client, mappers, sec.get('value')) else 1)
 
 client = wanted()
-client['secret'] = SPEC['secret']
+if not SPEC['public']:
+    client['secret'] = SPEC['secret']
 found = find_client()
 if found:
     s, p = kc('PUT', '/%s/clients/%s' % (REALM, found['id']), client)
@@ -1521,33 +1534,98 @@ print('client %s in realm %s ready' % (SPEC['clientId'], REALM))
       groupsMapper: Boolean = true,
       timeout: Int = 120
   ): (ApplyResource, ApplyResource) =
+    List(rootUrl, baseUrl).foreach(urlCheck)
+    keycloakClientPair(
+      label,
+      keycloak,
+      realm,
+      clientId,
+      adminPassword,
+      ca,
+      redirectUris,
+      webOrigins.getOrElse(List(rootUrl)),
+      groupsMapper,
+      timeout,
+      List(
+        "\"name\": " + pyString("name", name),
+        "\"secret\": " + pyString("secret", secret.reveal),
+        "\"rootUrl\": " + pyString("rootUrl", rootUrl),
+        "\"baseUrl\": " + pyString("baseUrl", baseUrl),
+        "\"public\": False"
+      )
+    )
+
+  /** A public OpenID Connect client (no secret; for command-line tools that log
+    * in with the authorization code flow), as `keycloakClient` makes a
+    * confidential one: `redirectUris` (a trailing `*` is allowed), `webOrigins`
+    * (default none), `pkce` (S256 required) and `directGrants` (the password
+    * grant, which tests use to log in as a user).
+    */
+  def keycloakPublicClient(
+      label: String,
+      keycloak: String,
+      realm: String,
+      clientId: String,
+      name: String,
+      adminPassword: Secret,
+      ca: String,
+      redirectUris: List[String],
+      webOrigins: List[String] = Nil,
+      pkce: Boolean = false,
+      directGrants: Boolean = false,
+      groupsMapper: Boolean = true,
+      timeout: Int = 120
+  ): (ApplyResource, ApplyResource) =
+    keycloakClientPair(
+      label,
+      keycloak,
+      realm,
+      clientId,
+      adminPassword,
+      ca,
+      redirectUris,
+      webOrigins,
+      groupsMapper,
+      timeout,
+      List(
+        "\"name\": " + pyString("name", name),
+        "\"public\": True",
+        "\"pkce\": " + (if pkce then "True" else "False"),
+        "\"directGrants\": " + (if directGrants then "True" else "False")
+      )
+    )
+
+  private def urlCheck(u: String): Unit =
+    require(
+      u.startsWith("http://") || u.startsWith("https://"),
+      s"not a URL: '$u'"
+    )
+
+  private def keycloakClientPair(
+      label: String,
+      keycloak: String,
+      realm: String,
+      clientId: String,
+      adminPassword: Secret,
+      ca: String,
+      redirectUris: List[String],
+      webOrigins: List[String],
+      groupsMapper: Boolean,
+      timeout: Int,
+      kind: List[String]
+  ): (ApplyResource, ApplyResource) =
     keystoneName("realm", realm)
     keystoneName("clientId", clientId)
-    List(keycloak, rootUrl, baseUrl)
-      .++(redirectUris)
-      .++(webOrigins.getOrElse(Nil))
-      .foreach(u =>
-        require(
-          u.startsWith("http://") || u.startsWith("https://"),
-          s"not a URL: '$u'"
-        )
-      )
+    (keycloak :: redirectUris ::: webOrigins).foreach(urlCheck)
     require(redirectUris.nonEmpty, "a client needs a redirect URI")
     def list(what: String, items: List[String]): String =
       items.map(pyString(what, _)).mkString("[", ", ", "]")
-    val spec = "{" + List(
+    val spec = "{" + (List(
       "\"clientId\": " + pyString("clientId", clientId),
-      "\"name\": " + pyString("name", name),
-      "\"secret\": " + pyString("secret", secret.reveal),
-      "\"rootUrl\": " + pyString("rootUrl", rootUrl),
-      "\"baseUrl\": " + pyString("baseUrl", baseUrl),
       "\"redirectUris\": " + list("a redirect URI", redirectUris),
-      "\"webOrigins\": " + list(
-        "a web origin",
-        webOrigins.getOrElse(List(rootUrl))
-      ),
+      "\"webOrigins\": " + list("a web origin", webOrigins),
       "\"groupsMapper\": " + (if groupsMapper then "True" else "False")
-    ).mkString(", ") + "}"
+    ) ::: kind).mkString(", ") + "}"
     val script = keycloakClientPython
       .replace("@@KC@@", pyString("keycloak", keycloak.stripSuffix("/")))
       .replace("@@REALM@@", pyString("realm", realm))
@@ -1558,6 +1636,270 @@ print('client %s in realm %s ready' % (SPEC['clientId'], REALM))
       .replace("@@CA@@", pyString("ca", ca))
       .replace("@@SPEC@@", spec)
     val path = keycloakClientHelperPath(clientId)
+    val helper = secretFile(
+      path,
+      Secret(script),
+      mode = "0700",
+      owner = "root",
+      group = "root"
+    )
+    val ensure = command(
+      label,
+      s"${Apply.quote(path)} ensure",
+      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
+      timeout = timeout
+    ).after(helper)
+    (helper, ensure)
+
+  private val keycloakRealmPython: String =
+    """#!/usr/bin/python3
+# Makes and checks a Keycloak realm with its groups and users (written by Orphera).
+#   ensure | check
+import json, ssl, sys, urllib.error, urllib.parse, urllib.request
+
+KC = @@KC@@
+REALM = @@REALM@@
+ADMIN_PW = @@ADMINPW@@
+SPEC = @@SPEC@@
+CTX = None
+if KC.startswith('https'):
+    CTX = ssl.create_default_context(cafile=@@CA@@)
+    CTX.verify_flags &= ~getattr(ssl, 'VERIFY_X509_STRICT', 0)
+
+
+def die(msg):
+    sys.stderr.write(msg + '\n')
+    sys.exit(1)
+
+
+def call(method, url, body=None, headers=None, form=None):
+    hdrs = dict(headers or {})
+    data = None
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        hdrs['Content-Type'] = 'application/x-www-form-urlencoded'
+    elif body is not None:
+        data = json.dumps(body).encode()
+        hdrs['Content-Type'] = 'application/json'
+    elif method in ('POST', 'PUT', 'PATCH'):
+        data = b''
+    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    try:
+        r = urllib.request.urlopen(req, context=CTX, timeout=60)
+        status, text, rh = r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        status, text, rh = e.code, e.read().decode(), e.headers
+    try:
+        parsed = json.loads(text) if text else {}
+    except ValueError:
+        parsed = {'raw': text[:300]}
+    return status, parsed, rh
+
+
+s, p, _ = call('POST', KC + '/realms/master/protocol/openid-connect/token',
+               form={'grant_type': 'password', 'client_id': 'admin-cli', 'username': 'admin', 'password': ADMIN_PW})
+if s != 200 or 'access_token' not in p:
+    die('Keycloak admin token: HTTP %s %s' % (s, p))
+H = {'Authorization': 'Bearer ' + p['access_token']}
+
+
+def kc(method, path, body=None):
+    return call(method, KC + '/admin/realms' + path, body, H)
+
+
+def find_group(name):
+    s, found, _ = kc('GET', '/%s/groups?search=%s&exact=true' % (REALM, urllib.parse.quote(name)))
+    if s != 200:
+        die('listing groups: HTTP %s %s' % (s, found))
+    for g in found:
+        if g.get('name') == name:
+            return g['id']
+    return None
+
+
+def find_user(name):
+    s, found, _ = kc('GET', '/%s/users?username=%s&exact=true' % (REALM, urllib.parse.quote(name)))
+    if s != 200:
+        die('listing users: HTTP %s %s' % (s, found))
+    return found[0] if found else None
+
+
+def membership(uid):
+    s, cur, _ = kc('GET', '/%s/users/%s/groups' % (REALM, uid))
+    return set(g['id'] for g in cur) if s == 200 else set()
+
+
+def wanted_user(u):
+    return {'username': u['username'], 'enabled': True, 'email': u['email'], 'emailVerified': True,
+            'firstName': u['firstName'], 'lastName': u['lastName'], 'requiredActions': []}
+
+
+def can_log_in(u):
+    s, p, _ = call('POST', KC + '/realms/%s/protocol/openid-connect/token' % REALM,
+                   form={'grant_type': 'password', 'client_id': SPEC['loginClient'],
+                         'username': u['username'], 'password': u['password']})
+    return s == 200
+
+
+def check():
+    s, p, _ = kc('GET', '/' + REALM)
+    if s != 200:
+        return False
+    ids = {}
+    for g in SPEC['groups']:
+        ids[g] = find_group(g)
+        if ids[g] is None:
+            return False
+    for u in SPEC['users']:
+        found = find_user(u['username'])
+        if found is None:
+            return False
+        for k, v in wanted_user(u).items():
+            if k != 'requiredActions' and found.get(k) != v:
+                return False
+        if membership(found['id']) != set([ids[u['group']]] if u['group'] else []):
+            return False
+        if SPEC['loginClient'] and not can_log_in(u):
+            return False
+    return True
+
+
+def ensure_group(name):
+    gid = find_group(name)
+    if gid:
+        return gid
+    s, p, h = kc('POST', '/%s/groups' % REALM, {'name': name})
+    if s != 201:
+        die('creating group %s: HTTP %s %s' % (name, s, p))
+    return h['Location'].rstrip('/').rsplit('/', 1)[1]
+
+
+def ensure_user(u, group_ids):
+    user = wanted_user(u)
+    found = find_user(u['username'])
+    if found:
+        uid = found['id']
+        s, p, _ = kc('PUT', '/%s/users/%s' % (REALM, uid), user)
+        if s != 204:
+            die('updating user %s: HTTP %s %s' % (u['username'], s, p))
+    else:
+        s, p, h = kc('POST', '/%s/users' % REALM, user)
+        if s != 201:
+            die('creating user %s: HTTP %s %s' % (u['username'], s, p))
+        uid = h['Location'].rstrip('/').rsplit('/', 1)[1]
+    s, p, _ = kc('PUT', '/%s/users/%s/reset-password' % (REALM, uid),
+                 {'type': 'password', 'value': u['password'], 'temporary': False})
+    if s != 204:
+        die('setting the password of %s: HTTP %s %s' % (u['username'], s, p))
+    have = membership(uid)
+    want = set(group_ids)
+    for gid in have - want:
+        kc('DELETE', '/%s/users/%s/groups/%s' % (REALM, uid, gid))
+    for gid in want - have:
+        s, p, _ = kc('PUT', '/%s/users/%s/groups/%s' % (REALM, uid, gid))
+        if s != 204:
+            die('adding %s to a group: HTTP %s %s' % (u['username'], s, p))
+
+
+def ensure():
+    s, p, _ = kc('GET', '/' + REALM)
+    if s == 404:
+        s, p, _ = kc('POST', '', {'realm': REALM, 'enabled': True, 'displayName': SPEC['displayName']})
+        if s != 201:
+            die('creating realm %s: HTTP %s %s' % (REALM, s, p))
+        print('realm %s created' % REALM)
+    elif s != 200:
+        die('reading realm %s: HTTP %s %s' % (REALM, s, p))
+    ids = dict((g, ensure_group(g)) for g in SPEC['groups'])
+    for u in SPEC['users']:
+        ensure_user(u, [ids[u['group']]] if u['group'] else [])
+    print('realm %s: groups %s, users %s' % (REALM, ', '.join(SPEC['groups']), ', '.join(u['username'] for u in SPEC['users'])))
+
+
+if sys.argv[1:] == ['check']:
+    sys.exit(0 if check() else 1)
+elif sys.argv[1:] == ['ensure']:
+    ensure()
+else:
+    die('usage: ensure | check')
+"""
+
+  /** A user `keycloakRealm` makes: `username` with `password` (not temporary),
+    * a name and an e-mail address, in `group` (none: in no group).
+    */
+  final case class KeycloakUser(
+      username: String,
+      password: Secret,
+      group: Option[String],
+      firstName: String,
+      lastName: String,
+      email: String
+  )
+
+  /** The path of the helper `keycloakRealm` writes for `realm`. */
+  def keycloakRealmHelperPath(realm: String): String =
+    s"/usr/local/sbin/orphera-keycloak-realm-$realm"
+
+  /** A Keycloak realm with its groups and users, as a description: the realm
+    * `realm` (made with `displayName` if missing; an existing one is kept as
+    * it is), each of `groups`, and each user with exactly the group asked for
+    * and the password given. `keycloak`, `adminPassword` and `ca` are as for
+    * `keycloakClient`. The result is the helper (root-only, it holds the
+    * passwords) and the command that runs it. The command is `unchanged` while
+    * the realm, the groups and the users (enabled, name, address, group)
+    * exist as described; with `loginClient` (a client of the realm that allows
+    * the password grant, made after this step) it also logs in as each user
+    * to prove the password, so a changed password is put right. Without
+    * `loginClient` passwords are only set when something else is missing.
+    */
+  def keycloakRealm(
+      label: String,
+      keycloak: String,
+      realm: String,
+      displayName: String,
+      groups: List[String],
+      users: List[KeycloakUser],
+      adminPassword: Secret,
+      ca: String,
+      loginClient: Option[String] = None,
+      timeout: Int = 180
+  ): (ApplyResource, ApplyResource) =
+    keystoneName("realm", realm)
+    groups.foreach(keystoneName("a group", _))
+    loginClient.foreach(keystoneName("the login client", _))
+    urlCheck(keycloak)
+    users.foreach { u =>
+      keystoneName("a user name", u.username)
+      require(
+        u.group.forall(groups.contains),
+        s"${u.username} is in a group that is not made: ${u.group.getOrElse("")}"
+      )
+    }
+    def userSpec(u: KeycloakUser): String =
+      "{" + List(
+        "\"username\": " + pyString("a user name", u.username),
+        "\"password\": " + pyString("a password", u.password.reveal),
+        "\"group\": " + u.group.fold("None")(pyString("a group", _)),
+        "\"firstName\": " + pyString("a first name", u.firstName),
+        "\"lastName\": " + pyString("a last name", u.lastName),
+        "\"email\": " + pyString("an e-mail address", u.email)
+      ).mkString(", ") + "}"
+    val spec = "{" + List(
+      "\"displayName\": " + pyString("displayName", displayName),
+      "\"groups\": " + groups.map(pyString("a group", _)).mkString("[", ", ", "]"),
+      "\"users\": " + users.map(userSpec).mkString("[", ", ", "]"),
+      "\"loginClient\": " + loginClient.fold("None")(pyString("a client", _))
+    ).mkString(", ") + "}"
+    val script = keycloakRealmPython
+      .replace("@@KC@@", pyString("keycloak", keycloak.stripSuffix("/")))
+      .replace("@@REALM@@", pyString("realm", realm))
+      .replace(
+        "@@ADMINPW@@",
+        pyString("the admin password", adminPassword.reveal)
+      )
+      .replace("@@CA@@", pyString("ca", ca))
+      .replace("@@SPEC@@", spec)
+    val path = keycloakRealmHelperPath(realm)
     val helper = secretFile(
       path,
       Secret(script),

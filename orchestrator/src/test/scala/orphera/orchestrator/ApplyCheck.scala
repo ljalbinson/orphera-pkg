@@ -3169,17 +3169,21 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
 """
 
-  // A small stand-in for Keycloak's admin API: one realm `k8s`, clients and their mappers in memory.
+  // A small stand-in for Keycloak's admin API: realm `k8s` (more can be made), with clients, groups and users in memory.
   private val fakeKeycloak: String =
     """import json, sys, uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
-REALMS = {'k8s': {'clients': []}}
+def new_realm():
+    return {'clients': [], 'groups': [], 'users': []}
+REALMS = {'k8s': new_realm()}
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
-    def send(self, code, obj=None):
+    def send(self, code, obj=None, headers=None):
         b = json.dumps(obj).encode() if obj is not None else b''
-        self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        self.send_response(code)
+        for k, v in (headers or {}).items(): self.send_header(k, v)
+        self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def body(self):
         n = int(self.headers.get('Content-Length') or 0)
         return self.rfile.read(n).decode() if n else ''
@@ -3187,19 +3191,32 @@ class H(BaseHTTPRequestHandler):
         return self.headers.get('Authorization') == 'Bearer tok'
     def route(self):
         u = urlparse(self.path); parts = u.path.strip('/').split('/')
-        # admin/realms/<realm>[/clients[/<id>[/client-secret | /protocol-mappers/models[/<mid>]]]]
         realm = REALMS.get(parts[2]) if len(parts) > 2 else None
         return u, parts, realm
+    def token(self, parts, form):
+        if parts[1] == 'master':
+            ok = form.get('username') == ['admin'] and form.get('password') == ['adminpw'] and form.get('client_id') == ['admin-cli']
+            return self.send(200, {'access_token': 'tok'}) if ok else self.send(401, {})
+        realm = REALMS.get(parts[1])
+        if realm is None or not any(c['clientId'] == form.get('client_id', [''])[0] for c in realm['clients']): return self.send(401, {})
+        ok = any(x['username'] == form.get('username', [''])[0] and x.get('password') == form.get('password', [''])[0] for x in realm['users'])
+        return self.send(200, {'access_token': 'user'}) if ok else self.send(401, {})
     def do_POST(self):
         u, parts, realm = self.route()
         if u.path.endswith('/protocol/openid-connect/token'):
-            f = parse_qs(self.body())
-            ok = f.get('username') == ['admin'] and f.get('password') == ['adminpw'] and f.get('client_id') == ['admin-cli']
-            return self.send(200, {'access_token': 'tok'}) if ok else self.send(401, {})
-        if not self.authed() or realm is None: return self.send(404, {})
+            return self.token(parts, parse_qs(self.body()))
+        if not self.authed(): return self.send(401, {})
         b = json.loads(self.body())
+        if parts == ['admin', 'realms']:
+            REALMS[b['realm']] = new_realm(); return self.send(201)
+        if realm is None: return self.send(404, {})
+        loc = lambda i: {'Location': 'http://x/' + u.path + '/' + i}
         if parts[3:] == ['clients']:
             c = dict(b); c['id'] = str(uuid.uuid4()); c['mappers'] = []; realm['clients'].append(c); return self.send(201)
+        if parts[3:] == ['groups']:
+            g = dict(b); g['id'] = str(uuid.uuid4()); realm['groups'].append(g); return self.send(201, None, loc(g['id']))
+        if parts[3:] == ['users']:
+            x = dict(b); x['id'] = str(uuid.uuid4()); x['groups'] = []; realm['users'].append(x); return self.send(201, None, loc(x['id']))
         if len(parts) == 7 and parts[5:] == ['protocol-mappers', 'models']:
             c = next(x for x in realm['clients'] if x['id'] == parts[4]); m = dict(b); m['id'] = str(uuid.uuid4()); c['mappers'].append(m); return self.send(201)
         self.send(404, {})
@@ -3207,11 +3224,21 @@ class H(BaseHTTPRequestHandler):
         u, parts, realm = self.route()
         if not self.authed(): return self.send(401, {})
         if realm is None: return self.send(404, {})
+        q = parse_qs(u.query)
         if len(parts) == 3: return self.send(200, {'realm': parts[2]})
         if parts[3:] == ['clients']:
-            q = parse_qs(u.query); cid = q.get('clientId', [None])[0]
+            cid = q.get('clientId', [None])[0]
             return self.send(200, [c for c in realm['clients'] if cid is None or c['clientId'] == cid])
-        c = next((x for x in realm['clients'] if x['id'] == parts[4]), None)
+        if parts[3:] == ['groups']:
+            n = q.get('search', [None])[0]
+            return self.send(200, [g for g in realm['groups'] if n is None or g['name'] == n])
+        if parts[3:] == ['users']:
+            n = q.get('username', [None])[0]
+            return self.send(200, [{k: v for k, v in x.items() if k not in ('password', 'groups')} for x in realm['users'] if n is None or x['username'] == n])
+        if parts[3] == 'users' and parts[5:] == ['groups']:
+            x = next((x for x in realm['users'] if x['id'] == parts[4]), None)
+            return self.send(200, [{'id': g} for g in x['groups']]) if x else self.send(404, {})
+        c = next((x for x in realm['clients'] if len(parts) > 4 and x['id'] == parts[4]), None)
         if c is None: return self.send(404, {})
         if parts[5:] == ['client-secret']: return self.send(200, {'type': 'secret', 'value': c.get('secret')})
         if parts[5:] == ['protocol-mappers', 'models']: return self.send(200, c['mappers'])
@@ -3219,7 +3246,17 @@ class H(BaseHTTPRequestHandler):
     def do_PUT(self):
         u, parts, realm = self.route()
         if not self.authed() or realm is None: return self.send(404, {})
-        b = json.loads(self.body())
+        b = json.loads(self.body()) if parts[3] != 'users' or len(parts) < 7 else {}
+        if parts[3] == 'users':
+            x = next((x for x in realm['users'] if x['id'] == parts[4]), None)
+            if x is None: return self.send(404, {})
+            if len(parts) == 5:
+                keep = {'id': x['id'], 'groups': x['groups'], 'password': x.get('password')}; x.clear(); x.update(b); x.update(keep); return self.send(204)
+            if parts[5] == 'reset-password':
+                x['password'] = b['value']; return self.send(204)
+            if parts[5] == 'groups':
+                if parts[6] not in x['groups']: x['groups'].append(parts[6])
+                return self.send(204)
         c = next((x for x in realm['clients'] if x['id'] == parts[4]), None)
         if c is None: return self.send(404, {})
         if len(parts) == 5:
@@ -3227,6 +3264,12 @@ class H(BaseHTTPRequestHandler):
         if len(parts) == 8:
             c['mappers'] = [dict(b, id=parts[7]) if m['id'] == parts[7] else m for m in c['mappers']]; return self.send(204)
         self.send(404, {})
+    def do_DELETE(self):
+        u, parts, realm = self.route()
+        if not self.authed() or realm is None or parts[3] != 'users': return self.send(404, {})
+        x = next((x for x in realm['users'] if x['id'] == parts[4]), None)
+        if x is not None and parts[6] in x['groups']: x['groups'].remove(parts[6])
+        self.send(204)
 HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
 """
 
@@ -3370,6 +3413,127 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
       check(
         "keycloakClient: an odd realm name is refused",
         scala.util.Try(client("s", realm = "k8s;x")).isFailure
+      )
+      // a public client, then a realm with groups and users that logs in through it
+      val (pub, pubEnsure) = Resources.keycloakPublicClient(
+        "public client",
+        s"http://127.0.0.1:$port",
+        "k8s",
+        "kubernetes",
+        "Kubernetes",
+        Secret("adminpw"),
+        "/no/ca.crt",
+        List("http://localhost:8000/*"),
+        pkce = true,
+        directGrants = true
+      )
+      check(
+        "keycloakPublicClient: no client fails the check, ensure makes it, then the check passes",
+        helperRun(pub, "p1", "check")._1 != 0 &&
+          helperRun(pub, "p1", "ensure")._1 == 0 &&
+          helperRun(pub, "p1", "check")._1 == 0 &&
+          part(pubEnsure, _.run).contains("orphera-keycloak-kubernetes")
+      )
+      def realmOf(pw: String, admin: String = "adminpw", realm: String = "k8s") =
+        Resources.keycloakRealm(
+          "realm",
+          s"http://127.0.0.1:$port",
+          realm,
+          "Kubernetes",
+          List("k8s-admins", "k8s-viewers"),
+          List(
+            Resources.KeycloakUser(
+              "k8sadmin",
+              Secret(pw),
+              Some("k8s-admins"),
+              "Kubernetes",
+              "Admin",
+              "k8sadmin@example.com"
+            ),
+            Resources.KeycloakUser(
+              "k8snogroup",
+              Secret("np\"w"),
+              None,
+              "Kubernetes",
+              "Nogroup",
+              "k8snogroup@example.com"
+            )
+          ),
+          Secret(admin),
+          "/no/ca.crt",
+          loginClient = Some("kubernetes")
+        )
+      val (rh1, re1) = realmOf("pw1")
+      check(
+        "keycloakRealm: the helper is named for the realm and guarded by its check",
+        rh1.id == "file[/usr/local/sbin/orphera-keycloak-realm-k8s]" &&
+          part(re1, _.unless).contains("check"),
+        rh1.id
+      )
+      check(
+        "keycloakRealm: nothing there fails the check",
+        helperRun(rh1, "r1", "check")._1 != 0
+      )
+      val rmade = helperRun(rh1, "r1", "ensure")
+      check(
+        "keycloakRealm: ensure makes the groups and users",
+        rmade._1 == 0 && rmade._2.contains("k8sadmin, k8snogroup"),
+        rmade.toString
+      )
+      check(
+        "keycloakRealm: then the check passes, with the logins proved (a quote in a password works)",
+        helperRun(rh1, "r1", "check")._1 == 0,
+        helperRun(rh1, "r1", "check").toString
+      )
+      check(
+        "keycloakRealm: ensure again succeeds and changes nothing",
+        helperRun(rh1, "r1", "ensure")._1 == 0 &&
+          helperRun(rh1, "r1", "check")._1 == 0
+      )
+      val (rh2, _) = realmOf("pw2")
+      check(
+        "keycloakRealm: a different password is needed, then put right",
+        helperRun(rh2, "r2", "check")._1 != 0 &&
+          helperRun(rh2, "r2", "ensure")._1 == 0 &&
+          helperRun(rh2, "r2", "check")._1 == 0
+      )
+      val (rh3, _) = realmOf("pw2", realm = "fresh")
+      check(
+        "keycloakRealm: a missing realm is made",
+        helperRun(rh3, "r3", "check")._1 != 0 &&
+          helperRun(rh3, "r3", "ensure")._2.contains("realm fresh created"),
+        helperRun(rh3, "r3", "ensure").toString
+      )
+      val (rh4, _) = realmOf("pw2", admin = "wrong")
+      check(
+        "keycloakRealm: a wrong admin password fails",
+        helperRun(rh4, "r4", "ensure")._1 != 0
+      )
+      check(
+        "keycloakRealm: a user in a group that is not made is refused",
+        scala.util
+          .Try(
+            Resources.keycloakRealm(
+              "x",
+              "http://k",
+              "k8s",
+              "K",
+              List("a"),
+              List(
+                Resources.KeycloakUser(
+                  "u",
+                  Secret("p"),
+                  Some("b"),
+                  "F",
+                  "L",
+                  "u@x"
+                )
+              ),
+              Secret("p"),
+              "/ca"
+            )
+          )
+          .isFailure
       )
     finally proc.destroy()
 

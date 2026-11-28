@@ -14,7 +14,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // k8s-admins, k8s-developers and k8s-viewers, and four test users: k8sadmin,
 // k8sdev, k8sview and k8snogroup (in no group). Passwords are the secrets
 // keycloak/k8sadmin, keycloak/k8sdev, keycloak/k8sview, keycloak/k8snogroup.
-// The helper is /usr/local/sbin/orphera-keycloak-k8s on tst26.
+// The helpers are /usr/local/sbin/orphera-keycloak-realm-k8s and orphera-keycloak-kubernetes on tst26.
 //
 // API servers (tst30, tst31, tst32), one at a time: the kube-apiserver static
 // pod gets two flags. `--authentication-config` points at a file that makes
@@ -61,7 +61,6 @@ object k8s_oidc extends OrpheraClusterPlaybook:
   private val cpNodes = List("tst30", "tst31", "tst32")
   private val stateDir = "/etc/kubernetes/orphera"
   private val kc = "kubectl --kubeconfig /etc/kubernetes/admin.conf"
-  private val helper = "/usr/local/sbin/orphera-keycloak-k8s"
   private val apiUrl = "https://api.k8s.ljalbinson.com:8443"
 
   private val kcAdminPassword = Secrets.secret("keycloak/admin")
@@ -79,207 +78,63 @@ object k8s_oidc extends OrpheraClusterPlaybook:
     Secrets.register(k)
     k
 
-  // ---- Keycloak helper (runs on tst26) ----------------------------------
+  // ---- Keycloak realm, client, groups and users (runs on tst26) ---------
 
-  private val helperPython =
-    """#!/usr/bin/python3
-import json, ssl, sys, urllib.error, urllib.parse, urllib.request
+  // keycloakRealm makes the realm, the groups and the users (and proves each password by logging in through the
+  // client); keycloakPublicClient makes the client, after the realm. Each is a root-only helper on tst26 and a
+  // command that is unchanged once everything is as described.
+  private val realmPlan: ApplyPlan =
+    import Resources.*
+    val url = s"https://$kcFqdn:$kcPort"
+    val ca = "/etc/keycloak/tls/ca.crt"
+    def user(name: String, pw: Secret, group: Option[String], last: String) =
+      KeycloakUser(
+        name,
+        pw,
+        group,
+        "Kubernetes",
+        last,
+        s"$name@ljalbinson.com"
+      )
+    val (realmHelper, realmMade) = keycloakRealm(
+      s"the realm $kcRealm, its groups and test users",
+      url,
+      kcRealm,
+      "Kubernetes (Orphera lab)",
+      List("k8s-admins", "k8s-developers", "k8s-viewers"),
+      List(
+        user("k8sadmin", adminPw, Some("k8s-admins"), "Admin"),
+        user("k8sdev", devPw, Some("k8s-developers"), "Developer"),
+        user("k8sview", viewPw, Some("k8s-viewers"), "Viewer"),
+        user("k8snogroup", nogroupPw, None, "Nogroup")
+      ),
+      kcAdminPassword,
+      ca,
+      loginClient = Some(clientId)
+    )
+    val (clientHelper, clientMade) = keycloakPublicClient(
+      s"the client $clientId",
+      url,
+      kcRealm,
+      clientId,
+      "Kubernetes",
+      kcAdminPassword,
+      ca,
+      List("http://localhost:8000/*", "http://localhost:18000/*"),
+      pkce = true,
+      directGrants = true
+    )
+    ApplyPlan.orFail(
+      "keycloak-k8s",
+      List(realmHelper, realmMade, clientHelper, clientMade.after(realmMade))
+    )
 
-KC = 'https://@@FQDN@@:@@PORT@@'
-REALM = '@@REALM@@'
-CLIENT_ID = '@@CLIENT@@'
-ADMIN_PW = '@@ADMINPW@@'
-CTX = ssl.create_default_context(cafile='/etc/keycloak/tls/ca.crt')
-# The test CA has no keyUsage extension; Python 3.13 and later reject that by default.
-CTX.verify_flags &= ~getattr(ssl, 'VERIFY_X509_STRICT', 0)
-GROUPS = ['k8s-admins', 'k8s-developers', 'k8s-viewers']
-USERS = [
-    # name, password, group (or None), last name
-    ('k8sadmin', '@@PWADMIN@@', 'k8s-admins', 'Admin'),
-    ('k8sdev', '@@PWDEV@@', 'k8s-developers', 'Developer'),
-    ('k8sview', '@@PWVIEW@@', 'k8s-viewers', 'Viewer'),
-    ('k8snogroup', '@@PWNOGROUP@@', None, 'Nogroup'),
-]
-
-
-def die(msg):
-    sys.stderr.write(msg + '\n')
-    sys.exit(1)
-
-
-def call(method, url, body=None, headers=None, form=None):
-    hdrs = dict(headers or {})
-    data = None
-    if form is not None:
-        data = urllib.parse.urlencode(form).encode()
-        hdrs['Content-Type'] = 'application/x-www-form-urlencoded'
-    elif body is not None:
-        data = json.dumps(body).encode()
-        hdrs['Content-Type'] = 'application/json'
-    elif method in ('POST', 'PUT', 'PATCH'):
-        data = b''
-    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-    try:
-        r = urllib.request.urlopen(req, context=CTX, timeout=60)
-        status, text, rh = r.status, r.read().decode(), r.headers
-    except urllib.error.HTTPError as e:
-        status, text, rh = e.code, e.read().decode(), e.headers
-    try:
-        parsed = json.loads(text) if text else {}
-    except ValueError:
-        parsed = {'raw': text[:300]}
-    return status, parsed, rh
-
-
-def admin_token():
-    form = {'grant_type': 'password', 'client_id': 'admin-cli', 'username': 'admin', 'password': ADMIN_PW}
-    s, p, _ = call('POST', KC + '/realms/master/protocol/openid-connect/token', form=form)
-    if s != 200 or 'access_token' not in p:
-        die('Keycloak admin token: HTTP %s %s' % (s, p))
-    return p['access_token']
-
-
-class Kc:
-    def __init__(self):
-        self.h = {'Authorization': 'Bearer ' + admin_token()}
-
-    def __call__(self, method, path, body=None):
-        return call(method, KC + '/admin/realms' + path, body, self.h)
-
-
-def ensure_group(kc, name):
-    s, found, _ = kc('GET', '/%s/groups?search=%s&exact=true' % (REALM, name))
-    if s != 200:
-        die('listing groups: HTTP %s %s' % (s, found))
-    for g in found:
-        if g.get('name') == name:
-            return g['id']
-    s, p, h = kc('POST', '/%s/groups' % REALM, {'name': name})
-    if s != 201:
-        die('creating group %s: HTTP %s %s' % (name, s, p))
-    return h['Location'].rstrip('/').rsplit('/', 1)[1]
-
-
-def ensure_user(kc, name, password, last, group_ids):
-    user = {'username': name, 'enabled': True, 'email': name + '@ljalbinson.com', 'emailVerified': True,
-            'firstName': 'Kubernetes', 'lastName': last, 'requiredActions': []}
-    s, found, _ = kc('GET', '/%s/users?username=%s&exact=true' % (REALM, name))
-    if s != 200:
-        die('listing users: HTTP %s %s' % (s, found))
-    if found:
-        uid = found[0]['id']
-        s, p, _ = kc('PUT', '/%s/users/%s' % (REALM, uid), user)
-        if s != 204:
-            die('updating user %s: HTTP %s %s' % (name, s, p))
-    else:
-        s, p, h = kc('POST', '/%s/users' % REALM, user)
-        if s != 201:
-            die('creating user %s: HTTP %s %s' % (name, s, p))
-        uid = h['Location'].rstrip('/').rsplit('/', 1)[1]
-    s, p, _ = kc('PUT', '/%s/users/%s/reset-password' % (REALM, uid), {'type': 'password', 'value': password, 'temporary': False})
-    if s != 204:
-        die('setting the password of %s: HTTP %s %s' % (name, s, p))
-    # exactly the wanted group membership
-    s, cur, _ = kc('GET', '/%s/users/%s/groups' % (REALM, uid))
-    have = set(g['id'] for g in cur) if s == 200 else set()
-    want = set(group_ids)
-    for gid in have - want:
-        kc('DELETE', '/%s/users/%s/groups/%s' % (REALM, uid, gid))
-    for gid in want - have:
-        s, p, _ = kc('PUT', '/%s/users/%s/groups/%s' % (REALM, uid, gid))
-        if s != 204:
-            die('adding %s to a group: HTTP %s %s' % (name, s, p))
-
-
-def realm():
-    kc = Kc()
-    s, p, _ = kc('GET', '/' + REALM)
-    if s == 404:
-        s, p, _ = kc('POST', '', {'realm': REALM, 'enabled': True, 'displayName': 'Kubernetes (Orphera lab)'})
-        if s != 201:
-            die('creating realm %s: HTTP %s %s' % (REALM, s, p))
-        print('realm %s created' % REALM)
-    elif s != 200:
-        die('reading realm %s: HTTP %s %s' % (REALM, s, p))
-    client = {
-        'clientId': CLIENT_ID, 'name': 'Kubernetes', 'protocol': 'openid-connect', 'enabled': True,
-        'publicClient': True, 'standardFlowEnabled': True, 'directAccessGrantsEnabled': True,
-        'redirectUris': ['http://localhost:8000/*', 'http://localhost:18000/*'], 'webOrigins': [],
-        'attributes': {'pkce.code.challenge.method': 'S256'},
-    }
-    s, found, _ = kc('GET', '/%s/clients?clientId=%s' % (REALM, CLIENT_ID))
-    if s != 200:
-        die('listing clients: HTTP %s %s' % (s, found))
-    if found:
-        s, p, _ = kc('PUT', '/%s/clients/%s' % (REALM, found[0]['id']), client)
-        if s != 204:
-            die('updating client: HTTP %s %s' % (s, p))
-    else:
-        s, p, _ = kc('POST', '/%s/clients' % REALM, client)
-        if s != 201:
-            die('creating client: HTTP %s %s' % (s, p))
-        s, found, _ = kc('GET', '/%s/clients?clientId=%s' % (REALM, CLIENT_ID))
-    cid = found[0]['id']
-    mapper = {'name': 'groups', 'protocol': 'openid-connect', 'protocolMapper': 'oidc-group-membership-mapper',
-              'config': {'claim.name': 'groups', 'full.path': 'false', 'id.token.claim': 'true',
-                         'access.token.claim': 'true', 'userinfo.token.claim': 'true'}}
-    s, mappers, _ = kc('GET', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid))
-    if s != 200:
-        die('listing mappers: HTTP %s %s' % (s, mappers))
-    old = [m for m in mappers if m.get('name') == 'groups']
-    if old:
-        s, p, _ = kc('PUT', '/%s/clients/%s/protocol-mappers/models/%s' % (REALM, cid, old[0]['id']), dict(mapper, id=old[0]['id']))
-        ok = 204
-    else:
-        s, p, _ = kc('POST', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid), mapper)
-        ok = 201
-    if s != ok:
-        die('groups mapper: HTTP %s %s' % (s, p))
-    gid = dict((g, ensure_group(kc, g)) for g in GROUPS)
-    for name, pw, group, last in USERS:
-        ensure_user(kc, name, pw, last, [gid[group]] if group else [])
-    print('realm %s: client %s, groups %s, users %s' % (REALM, CLIENT_ID, ', '.join(GROUPS), ', '.join(u[0] for u in USERS)))
-
-
-def check():
-    # The discovery document must name the issuer the API server is configured with.
-    s, p, _ = call('GET', KC + '/realms/' + REALM + '/.well-known/openid-configuration')
-    if s != 200 or p.get('issuer') != KC + '/realms/' + REALM:
-        die('discovery document: HTTP %s %s' % (s, p))
-    print('issuer %s' % p['issuer'])
-
-
-if len(sys.argv) < 2:
-    die('usage: orphera-keycloak-k8s realm | check')
-if sys.argv[1] == 'realm':
-    realm()
-elif sys.argv[1] == 'check':
-    check()
-else:
-    die('unknown command ' + sys.argv[1])
-"""
-
-  private val helperText =
-    helperPython
-      .replace("@@FQDN@@", kcFqdn)
-      .replace("@@PORT@@", kcPort.toString)
-      .replace("@@REALM@@", kcRealm)
-      .replace("@@CLIENT@@", clientId)
-      .replace("@@ADMINPW@@", kcAdminPassword.reveal)
-      .replace("@@PWADMIN@@", adminPw.reveal)
-      .replace("@@PWDEV@@", devPw.reveal)
-      .replace("@@PWVIEW@@", viewPw.reveal)
-      .replace("@@PWNOGROUP@@", nogroupPw.reveal)
-
-  private val realmScript =
+  // The discovery document must name the issuer the API server is configured with.
+  private val issuerScript =
     s"""set -e
-       |umask 077
-       |cat > $helper <<'PYEOF'
-       |$helperText
-       |PYEOF
-       |chmod 700 $helper
-       |$helper realm
-       |$helper check
+       |ISS=$$(curl -fsS --cacert /etc/keycloak/tls/ca.crt $issuer/.well-known/openid-configuration | python3 -c 'import sys,json; print(json.load(sys.stdin).get("issuer",""))')
+       |[ "$$ISS" = "$issuer" ] || { echo "the discovery document names '$$ISS', not $issuer" >&2; exit 1; }
+       |echo "issuer $$ISS"
        |""".stripMargin
 
   // ---- files for the API servers (made on tst30) -------------------------
@@ -485,7 +340,10 @@ yaml.safe_dump(d, open('/etc/kubernetes/manifests/.kube-apiserver.yaml.new', 'w'
     clusterPlaybook("k8s-oidc")(
       stage("keycloak-realm", kcNode)
         .task("create the realm k8s, the client, groups and test users")(
-          Task.RunCommand(List("sh", "-c", realmScript), timeoutSeconds = 180)
+          Task.Apply(realmPlan)
+        )
+        .task("check the issuer")(
+          Task.RunCommand(List("sh", "-c", issuerScript), timeoutSeconds = 60)
         )
         .build,
       stage("python-yaml", cpNodes*)
