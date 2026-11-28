@@ -3169,6 +3169,210 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
 """
 
+  // A small stand-in for Keycloak's admin API: one realm `k8s`, clients and their mappers in memory.
+  private val fakeKeycloak: String =
+    """import json, sys, uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+REALMS = {'k8s': {'clients': []}}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, code, obj=None):
+        b = json.dumps(obj).encode() if obj is not None else b''
+        self.send_response(code); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def body(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        return self.rfile.read(n).decode() if n else ''
+    def authed(self):
+        return self.headers.get('Authorization') == 'Bearer tok'
+    def route(self):
+        u = urlparse(self.path); parts = u.path.strip('/').split('/')
+        # admin/realms/<realm>[/clients[/<id>[/client-secret | /protocol-mappers/models[/<mid>]]]]
+        realm = REALMS.get(parts[2]) if len(parts) > 2 else None
+        return u, parts, realm
+    def do_POST(self):
+        u, parts, realm = self.route()
+        if u.path.endswith('/protocol/openid-connect/token'):
+            f = parse_qs(self.body())
+            ok = f.get('username') == ['admin'] and f.get('password') == ['adminpw'] and f.get('client_id') == ['admin-cli']
+            return self.send(200, {'access_token': 'tok'}) if ok else self.send(401, {})
+        if not self.authed() or realm is None: return self.send(404, {})
+        b = json.loads(self.body())
+        if parts[3:] == ['clients']:
+            c = dict(b); c['id'] = str(uuid.uuid4()); c['mappers'] = []; realm['clients'].append(c); return self.send(201)
+        if len(parts) == 7 and parts[5:] == ['protocol-mappers', 'models']:
+            c = next(x for x in realm['clients'] if x['id'] == parts[4]); m = dict(b); m['id'] = str(uuid.uuid4()); c['mappers'].append(m); return self.send(201)
+        self.send(404, {})
+    def do_GET(self):
+        u, parts, realm = self.route()
+        if not self.authed(): return self.send(401, {})
+        if realm is None: return self.send(404, {})
+        if len(parts) == 3: return self.send(200, {'realm': parts[2]})
+        if parts[3:] == ['clients']:
+            q = parse_qs(u.query); cid = q.get('clientId', [None])[0]
+            return self.send(200, [c for c in realm['clients'] if cid is None or c['clientId'] == cid])
+        c = next((x for x in realm['clients'] if x['id'] == parts[4]), None)
+        if c is None: return self.send(404, {})
+        if parts[5:] == ['client-secret']: return self.send(200, {'type': 'secret', 'value': c.get('secret')})
+        if parts[5:] == ['protocol-mappers', 'models']: return self.send(200, c['mappers'])
+        self.send(404, {})
+    def do_PUT(self):
+        u, parts, realm = self.route()
+        if not self.authed() or realm is None: return self.send(404, {})
+        b = json.loads(self.body())
+        c = next((x for x in realm['clients'] if x['id'] == parts[4]), None)
+        if c is None: return self.send(404, {})
+        if len(parts) == 5:
+            mappers = c['mappers']; c.clear(); c.update(b); c['id'] = parts[4]; c['mappers'] = mappers; return self.send(204)
+        if len(parts) == 8:
+            c['mappers'] = [dict(b, id=parts[7]) if m['id'] == parts[7] else m for m in c['mappers']]; return self.send(204)
+        self.send(404, {})
+HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+"""
+
+  private def keycloakClientChecks(): Unit =
+    val dir = Files.createTempDirectory("keycloak")
+    val server = dir.resolve("fake_kc.py")
+    Files.writeString(server, fakeKeycloak)
+    val port =
+      val sock = new java.net.ServerSocket(0)
+      try sock.getLocalPort
+      finally sock.close()
+    val proc = new ProcessBuilder("python3", server.toString, port.toString)
+      .redirectErrorStream(true)
+      .start()
+    try
+      def up: Boolean =
+        scala.util.Try(new java.net.Socket("127.0.0.1", port).close()).isSuccess
+      var tries = 0
+      while !up && tries < 50 do
+        Thread.sleep(100)
+        tries += 1
+      check("keycloakClient: the fake Keycloak is up", up)
+      def fileText(r: ApplyResource): String = r match
+        case f: ApplyResource.File =>
+          f.content match
+            case Some(ApplyResource.Content.Hidden(secret)) => secret.reveal
+            case other => s"not hidden text: $other"
+        case other => s"not a file: $other"
+      def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
+        r match
+          case c: ApplyResource.Command => pick(c)
+          case other                    => s"not a command: $other"
+      def client(
+          secret: String,
+          realm: String = "k8s",
+          mapper: Boolean = true,
+          redirect: String = "https://g.example.com/login/generic_oauth"
+      ) =
+        Resources.keycloakClient(
+          "create the client",
+          s"http://127.0.0.1:$port",
+          realm,
+          "grafana",
+          "Grafana",
+          Secret(secret),
+          Secret("adminpw"),
+          "/no/ca.crt",
+          "https://g.example.com",
+          "https://g.example.com",
+          List(redirect),
+          groupsMapper = mapper
+        )
+      def helperRun(h: ApplyResource, name: String, arg: String): (Int, String) =
+        val script = dir.resolve(s"$name.py")
+        Files.writeString(script, fileText(h))
+        runShell(s"python3 -I $script $arg")
+      val (helper, ensure) = client("s\"e\\cret1")
+      check(
+        "keycloakClient: the helper is a secret file named for the client",
+        helper.id == "file[/usr/local/sbin/orphera-keycloak-grafana]"
+      )
+      check(
+        "keycloakClient: the command runs the helper and is guarded by its check",
+        part(ensure, _.run).contains("orphera-keycloak-grafana' ensure") &&
+          part(ensure, _.unless).contains("check"),
+        part(ensure, _.run)
+      )
+      check(
+        "keycloakClient: no client fails the check",
+        helperRun(helper, "h1", "check")._1 != 0
+      )
+      val made = helperRun(helper, "h1", "ensure")
+      check(
+        "keycloakClient: ensure makes the client",
+        made._1 == 0 && made._2.contains("client grafana in realm k8s ready"),
+        made.toString
+      )
+      check(
+        "keycloakClient: then the check passes (a secret with a quote and a backslash works)",
+        helperRun(helper, "h1", "check")._1 == 0,
+        helperRun(helper, "h1", "check").toString
+      )
+      check(
+        "keycloakClient: ensure again changes nothing and succeeds",
+        helperRun(helper, "h1", "ensure")._1 == 0 &&
+          helperRun(helper, "h1", "check")._1 == 0
+      )
+      val (changedSecret, _) = client("another")
+      check(
+        "keycloakClient: a different secret is needed",
+        helperRun(changedSecret, "h2", "check")._1 != 0
+      )
+      check(
+        "keycloakClient: ensure puts it right",
+        helperRun(changedSecret, "h2", "ensure")._1 == 0 &&
+          helperRun(changedSecret, "h2", "check")._1 == 0
+      )
+      val (moved, _) = client("another", redirect = "https://other/cb")
+      check(
+        "keycloakClient: a different redirect URI is needed, then put right",
+        helperRun(moved, "h3", "check")._1 != 0 &&
+          helperRun(moved, "h3", "ensure")._1 == 0 &&
+          helperRun(moved, "h3", "check")._1 == 0
+      )
+      val (noMapper, _) = client("another", redirect = "https://other/cb", mapper = false)
+      check(
+        "keycloakClient: without the mapper the check passes and ensure still succeeds",
+        helperRun(noMapper, "h4", "check")._1 == 0 &&
+          helperRun(noMapper, "h4", "ensure")._1 == 0
+      )
+      val (noRealm, _) = client("another", realm = "nope")
+      check(
+        "keycloakClient: a missing realm fails ensure and the check",
+        helperRun(noRealm, "h5", "check")._1 != 0 &&
+          helperRun(noRealm, "h5", "ensure")._1 != 0 &&
+          helperRun(noRealm, "h5", "ensure")._2.contains("realm nope not found"),
+        helperRun(noRealm, "h5", "ensure").toString
+      )
+      check(
+        "keycloakClient: a wrong admin password fails",
+        helperRun(
+          Resources
+            .keycloakClient(
+              "x",
+              s"http://127.0.0.1:$port",
+              "k8s",
+              "grafana",
+              "Grafana",
+              Secret("s"),
+              Secret("wrong"),
+              "/no/ca.crt",
+              "https://g",
+              "https://g",
+              List("https://g/cb")
+            )
+            ._1,
+          "h6",
+          "ensure"
+        )._1 != 0
+      )
+      check(
+        "keycloakClient: an odd realm name is refused",
+        scala.util.Try(client("s", realm = "k8s;x")).isFailure
+      )
+    finally proc.destroy()
+
   private def keystoneChecks(): Unit =
     val dir = Files.createTempDirectory("keystone")
     val server = dir.resolve("fake_ks.py")
@@ -6947,6 +7151,7 @@ exit 3
     downloadChecks()
     archiveFilesChecks()
     keystoneChecks()
+    keycloakClientChecks()
     openstackChecks()
     cephChecks()
     libvirtSecretChecks()
