@@ -38,7 +38,6 @@ gen_set_dns.scala	4	guarded command inside a Task.Apply or an apply description 
 gitlab_runner.scala	5	guarded command inside a Task.Apply or an apply description (no typed kind for it)
 gitlab_runner_docker.scala	5	guarded command inside a Task.Apply or an apply description (no typed kind for it)
 glance_single_node.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
-glance_teardown.scala	1	typed kind designed but not built (container image)
 handlers_demo.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 heat_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 horizon_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
@@ -73,7 +72,7 @@ keycloak_single_node.scala	5	typed kind designed but not built (x509 cert/CA); g
 keycloak_teardown.scala	1	guarded product helper, action or large script
 keycloak_tls.scala	4	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
 keystone_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
-keystone_teardown.scala	2	typed kind designed but not built (container image)
+keystone_teardown.scala	1	typed kind designed but not built (container image)
 kolla_build.scala	4	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build_teardown.scala	2	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_cache.scala	1	typed kind designed but not built (container image)

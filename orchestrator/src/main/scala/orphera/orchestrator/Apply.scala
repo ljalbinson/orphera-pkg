@@ -4502,6 +4502,25 @@ esac
     }
     each :+ reload
 
+  /** Removes a container image from the node, as a description: `podman rmi -f`
+    * runs only when podman is installed and has the image, so a node without
+    * podman, or without the image, is left as it is and nothing changes. Any
+    * container still using the image is removed with it (`-f`), so order the
+    * container's own removal first.
+    */
+  def absentContainerImage(label: String, image: String): ApplyResource =
+    require(
+      image.nonEmpty && !image.exists(c => c.isWhitespace || c == '\''),
+      s"absentContainerImage: an image reference with a space or a quote in '$image'"
+    )
+    val name = Apply.quote(image)
+    command(
+      label,
+      s"podman rmi -f $name",
+      onlyIf = s"command -v podman >/dev/null 2>&1 && podman image exists $name",
+      timeout = 120
+    )
+
   /** Has the container images on the node, as a description: every reference in
     * `images` is pulled with `podman pull` (three tries, with a pause, through
     * `kolla.Pull`) unless the node already has it, so a run with all of them

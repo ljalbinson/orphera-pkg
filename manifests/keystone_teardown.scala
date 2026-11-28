@@ -36,9 +36,6 @@ object keystone_teardown extends OrpheraApply:
       |  update-ca-trust
       |fi""".stripMargin
 
-  private val imageExists =
-    s"command -v podman >/dev/null 2>&1 && podman image exists $image"
-
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -69,10 +66,5 @@ object keystone_teardown extends OrpheraApply:
         absentFile("/etc/pki/ca-trust/source/anchors/orphera-test-ca.crt")
           .notifies(updateTrust)
       ).map(_.after(stopped*))
-      val image_ = command(
-        "remove the keystone image",
-        s"podman rmi -f $image",
-        onlyIf = imageExists,
-        timeout = 120
-      ).after(stopped*)
+      val image_ = absentContainerImage("remove the keystone image", image).after(stopped*)
       stopped ++ cleaned ++ List(updateTrust.after(cleaned*), image_)
