@@ -468,7 +468,7 @@ manifests/trove_teardown.scala,66,apply command,delete the guest security group,
 manifests/trove_teardown.scala,67,apply command,delete the guest key pair,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_teardown.scala,102,apply command,remove Trove from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/ceph-osd.yaml,58,yaml command,create OSD on /dev/sdb,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_autostart.scala,79,RunCommand,turn autostart $mode,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
+manifests/kvm_autostart.scala,79,RunCommand,turn autostart $mode,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",done
 manifests/kvm_native_vm_provision.scala,415,RunCommand,destroy/undefine $vmName and its directory if they already exist,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
 manifests/kvm_native_vm_provision.scala,433,RunCommand,"copy pristine base image, resize, create swap image",4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
 manifests/kvm_native_vm_provision.scala,489,RunCommand,build the cidata ISO from the three rendered files,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started

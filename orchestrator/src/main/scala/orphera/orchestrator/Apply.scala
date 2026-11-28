@@ -3433,6 +3433,56 @@ esac
       timeout = timeout
     )
 
+  /** Libvirt's autostart (start the VM when the hypervisor boots) for the
+    * named domains, or for every domain defined on the node when `vms` is
+    * empty. Running state is not changed. A name that is not defined on the
+    * node fails the step. Unchanged when every domain already has the asked
+    * setting.
+    *
+    * @param vms
+    *   libvirt domain names (letters, digits, `.`, `_`, `-`)
+    * @param enabled
+    *   true to turn autostart on, false to turn it off
+    */
+  def libvirtAutostart(
+      label: String,
+      vms: List[String],
+      enabled: Boolean,
+      timeout: Int = 120
+  ): ApplyResource =
+    require(
+      vms.forall(_.matches("[A-Za-z0-9._-]+")),
+      s"unusual characters in the VM names: ${vms.mkString(" ")}"
+    )
+    val want = if enabled then "enable" else "disable"
+    val word = if enabled then "on" else "off"
+    val head =
+      s"""V="virsh -c qemu:///system"
+         |names="${vms.distinct.mkString(" ")}"
+         |if [ -z "$$names" ]; then names=$$($$V list --all --name 2>/dev/null | tr -s '\n ' ' '); fi
+         |want=$want""".stripMargin
+    command(
+      label,
+      s"""$head
+         |if [ -z "$$names" ]; then echo "no VMs defined on this hypervisor"; exit 0; fi
+         |failed=""
+         |for d in $$names; do
+         |  cur=$$($$V dominfo "$$d" 2>/dev/null | awk '/^Autostart:/ {print $$2}')
+         |  if [ -z "$$cur" ]; then echo "$$d is not defined on this hypervisor" >&2; failed="$$failed $$d"; continue; fi
+         |  if [ "$$cur" = "$$want" ]; then echo "$$d: autostart is already $word"; continue; fi
+         |  if [ "$$want" = "enable" ]; then out=$$($$V autostart "$$d" 2>&1); else out=$$($$V autostart --disable "$$d" 2>&1); fi
+         |  if [ $$? -eq 0 ]; then echo "$$d: autostart turned $word"; else echo "$$d: $$out" >&2; failed="$$failed $$d"; fi
+         |done
+         |if [ -n "$$failed" ]; then echo "failed:$$failed" >&2; exit 1; fi
+         |""".stripMargin,
+      unless = s"""$head
+         |for d in $$names; do
+         |  [ "$$($$V dominfo "$$d" 2>/dev/null | awk '/^Autostart:/ {print $$2}')" = "$$want" ] || exit 1
+         |done
+         |exit 0""".stripMargin,
+      timeout = timeout
+    )
+
   private def cephSpecSha(spec: String): String =
     MessageDigest
       .getInstance("SHA-256")

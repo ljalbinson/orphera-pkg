@@ -5128,6 +5128,131 @@ else:
 json.dump(S, open(P, 'w'))
 """
 
+  // A stand-in for virsh with domains: $FAKE_DOMS holds one "name enable|disable" per line.
+  private val fakeVirshDomains: String =
+    """#!/usr/bin/python3
+import os, sys
+P = os.environ['FAKE_DOMS']
+D = dict(l.split() for l in open(P).read().splitlines() if l.strip())
+a = sys.argv[1:]
+assert a[:2] == ['-c', 'qemu:///system'], a
+a = a[2:]
+if a[:3] == ['list', '--all', '--name']:
+    for n in D:
+        print(n)
+    print()
+elif a[0] == 'dominfo':
+    if a[1] not in D:
+        sys.stderr.write('error: failed to get domain\n')
+        sys.exit(1)
+    print('Name:           ' + a[1])
+    print('Autostart:      ' + D[a[1]])
+elif a[0] == 'autostart':
+    off = a[1] == '--disable'
+    n = a[-1]
+    if n not in D or n == 'transient1':
+        sys.stderr.write('error: cannot set autostart\n')
+        sys.exit(1)
+    D[n] = 'disable' if off else 'enable'
+    open(P, 'w').write(''.join(k + ' ' + v + '\n' for k, v in D.items()))
+else:
+    sys.exit(3)
+"""
+
+  private def libvirtAutostartChecks(): Unit =
+    val dir = Files.createTempDirectory("virshdoms")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val fake = bin.resolve("virsh")
+    Files.writeString(fake, fakeVirshDomains)
+    fake.toFile.setExecutable(true)
+    val doms = dir.resolve("doms")
+    def setDoms(text: String): Unit = Files.writeString(doms, text)
+    def sh(script: String): (Int, String) =
+      runShell(
+        s"PATH=$bin:$$PATH\nFAKE_DOMS=$doms\nexport FAKE_DOMS\n$script"
+      )
+    def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
+      r match
+        case c: ApplyResource.Command => pick(c)
+        case other                    => s"not a command: $other"
+    def state: String = Files.readString(doms)
+    val on = Resources.libvirtAutostart("on", List("a", "b"), enabled = true)
+    setDoms("a disable\nb enable\nc disable\n")
+    check(
+      "libvirtAutostart: a VM that is off means it is needed",
+      sh(part(on, _.unless))._1 != 0
+    )
+    val r1 = sh(part(on, _.run))
+    check(
+      "libvirtAutostart: it turns on the one that is off and leaves the other",
+      r1._1 == 0 && r1._2.contains("a: autostart turned on") &&
+        r1._2.contains("b: autostart is already on") && state.contains(
+          "a enable"
+        ) && state.contains("c disable"),
+      r1.toString + state
+    )
+    check(
+      "libvirtAutostart: it then means unchanged",
+      sh(part(on, _.unless))._1 == 0
+    )
+    val off = Resources.libvirtAutostart("off", List("a"), enabled = false)
+    check(
+      "libvirtAutostart: off is needed while it is on",
+      sh(part(off, _.unless))._1 != 0
+    )
+    val r2 = sh(part(off, _.run))
+    check(
+      "libvirtAutostart: it turns it off",
+      r2._1 == 0 && r2._2.contains("a: autostart turned off") && state
+        .contains("a disable"),
+      r2.toString
+    )
+    val missing =
+      Resources.libvirtAutostart("m", List("a", "nope"), enabled = true)
+    check(
+      "libvirtAutostart: a name that is not defined is never unchanged",
+      sh(part(missing, _.unless))._1 != 0
+    )
+    val r3 = sh(part(missing, _.run))
+    check(
+      "libvirtAutostart: it fails for a name that is not defined, after doing the others",
+      r3._1 != 0 && r3._2.contains("nope is not defined") &&
+        r3._2.contains("failed: nope") && state.contains("a enable"),
+      r3.toString
+    )
+    setDoms("a disable\nb enable\ntransient1 disable\n")
+    val r4 =
+      sh(part(Resources.libvirtAutostart("t", List("transient1"), true), _.run))
+    check(
+      "libvirtAutostart: it fails when virsh refuses",
+      r4._1 != 0 && r4._2.contains("transient1: error: cannot set autostart"),
+      r4.toString
+    )
+    setDoms("a disable\nb disable\n")
+    val all = Resources.libvirtAutostart("all", Nil, enabled = true)
+    val r5 = sh(part(all, _.run))
+    check(
+      "libvirtAutostart: with no names it covers every defined VM",
+      r5._1 == 0 && state == "a enable\nb enable\n" && sh(
+        part(all, _.unless)
+      )._1 == 0,
+      r5.toString + state
+    )
+    setDoms("")
+    check(
+      "libvirtAutostart: with no VMs defined it is unchanged and the run says so",
+      sh(part(all, _.unless))._1 == 0 &&
+        sh(part(all, _.run))._2.contains("no VMs defined"),
+      sh(part(all, _.run)).toString
+    )
+    check(
+      "libvirtAutostart: unusual names are refused",
+      scala.util
+        .Try(Resources.libvirtAutostart("x", List("a;b"), true))
+        .isFailure
+    )
+
   private def libvirtSecretChecks(): Unit =
     val dir = Files.createTempDirectory("virsh")
     val bin = dir.resolve("bin")
@@ -6825,6 +6950,7 @@ exit 3
     openstackChecks()
     cephChecks()
     libvirtSecretChecks()
+    libvirtAutostartChecks()
     helmChecks()
     kubeObjectsChecks()
     ovsChecks()
