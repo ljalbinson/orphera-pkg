@@ -7083,6 +7083,58 @@ exit 3
       scala.util.Try(absentContainerUnits(List("a b" -> "c"))).isFailure
     )
 
+  private def absentContainerImageChecks(): Unit =
+    val r = absentContainerImage("remove the x image", "localhost/x:1")
+    val c = r match
+      case c: ApplyResource.Command => Some(c)
+      case _                        => None
+    check(
+      "absentContainerImage: removes only when podman has the image",
+      c.exists(c =>
+        c.run == "podman rmi -f 'localhost/x:1'" && c.onlyIf.contains(
+          "podman image exists 'localhost/x:1'"
+        )
+      ),
+      c.toString
+    )
+    check(
+      "absentContainerImage: the description is valid",
+      ApplyPlan("gone", List(r)).isRight
+    )
+    val dir = Files.createTempDirectory("rmi")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val images = dir.resolve("images")
+    Files.writeString(images, "localhost/x:1\n")
+    val fake = bin.resolve("podman")
+    Files.writeString(
+      fake,
+      s"""#!/bin/sh
+         |case "$$1 $$2" in
+         |  "image exists") grep -qx "$$3" "${images}" ;;
+         |  "rmi -f") grep -vx "$$3" "${images}" > "${images}.new"; mv "${images}.new" "${images}" ;;
+         |esac
+         |""".stripMargin
+    )
+    fake.toFile.setExecutable(true)
+    val guard = c.map(_.onlyIf).getOrElse("false")
+    val run = c.map(_.run).getOrElse("false")
+    val path = s"PATH=${bin}:$$PATH"
+    check(
+      "absentContainerImage: the guard sees the image",
+      runShell(s"$path; $guard")._1 == 0
+    )
+    runShell(s"$path; $run")
+    check(
+      "absentContainerImage: the image is gone afterwards",
+      runShell(s"$path; $guard")._1 != 0 &&
+        !Files.readString(images).contains("localhost/x:1")
+    )
+    check(
+      "absentContainerImage: a space in the reference is refused",
+      scala.util.Try(absentContainerImage("x", "a b")).isFailure
+    )
+
   private def pullImagesChecks(): Unit =
     val dir = java.nio.file.Files.createTempDirectory("pullimages")
     val bin = dir.resolve("bin")
@@ -7321,6 +7373,7 @@ exit 3
     waitForChecks()
     pullImagesChecks()
     absentContainerUnitsChecks()
+    absentContainerImageChecks()
     sqlChecks()
     rabbitChecks()
     serverCaChecks()

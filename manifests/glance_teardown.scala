@@ -42,9 +42,6 @@ object glance_teardown extends OrpheraApply:
     "/var/log/kolla/glance"
   )
 
-  private val imageExists =
-    s"command -v podman >/dev/null 2>&1 && podman image exists $image"
-
   // ---- tst0 ----
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
@@ -70,10 +67,8 @@ object glance_teardown extends OrpheraApply:
       val cleaned = (dirs.map(absentDirectory(_, recursive = true)) :+
         absentFile(helper) :+ absentFile(keystoneHelperPath("glance")))
         .map(_.after(stopped*))
-      val removedImage = command(
-        "remove the glance-api image",
-        s"podman rmi -f $image",
-        onlyIf = imageExists,
-        timeout = 120
-      ).after(stopped*)
+      val removedImage =
+        absentContainerImage("remove the glance-api image", image).after(
+          stopped*
+        )
       List(unregistered) ++ stopped ++ cleaned ++ List(removedImage)
