@@ -1348,6 +1348,231 @@ if __name__ == '__main__':
     ).after(helper)
     (helper, ensure)
 
+  private val keycloakClientPython: String =
+    """#!/usr/bin/python3
+# Makes and checks one OpenID Connect client in a Keycloak realm (written by Orphera).
+#   ensure | check
+import json, ssl, sys, urllib.error, urllib.parse, urllib.request
+
+KC = @@KC@@
+REALM = @@REALM@@
+ADMIN_PW = @@ADMINPW@@
+SPEC = @@SPEC@@
+CTX = None
+if KC.startswith('https'):
+    CTX = ssl.create_default_context(cafile=@@CA@@)
+    CTX.verify_flags &= ~getattr(ssl, 'VERIFY_X509_STRICT', 0)
+MAPPER = {'name': 'groups', 'protocol': 'openid-connect', 'protocolMapper': 'oidc-group-membership-mapper',
+          'config': {'claim.name': 'groups', 'full.path': 'false', 'id.token.claim': 'true',
+                     'access.token.claim': 'true', 'userinfo.token.claim': 'true'}}
+
+
+def die(msg):
+    sys.stderr.write(msg + '\n')
+    sys.exit(1)
+
+
+def call(method, url, body=None, headers=None, form=None):
+    hdrs = dict(headers or {})
+    data = None
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        hdrs['Content-Type'] = 'application/x-www-form-urlencoded'
+    elif body is not None:
+        data = json.dumps(body).encode()
+        hdrs['Content-Type'] = 'application/json'
+    elif method in ('POST', 'PUT', 'PATCH'):
+        data = b''
+    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    try:
+        r = urllib.request.urlopen(req, context=CTX, timeout=60)
+        status, text = r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read().decode()
+    try:
+        parsed = json.loads(text) if text else {}
+    except ValueError:
+        parsed = {'raw': text[:300]}
+    return status, parsed
+
+
+s, p = call('POST', KC + '/realms/master/protocol/openid-connect/token',
+            form={'grant_type': 'password', 'client_id': 'admin-cli', 'username': 'admin', 'password': ADMIN_PW})
+if s != 200 or 'access_token' not in p:
+    die('Keycloak admin token: HTTP %s %s' % (s, p))
+H = {'Authorization': 'Bearer ' + p['access_token']}
+
+
+def kc(method, path, body=None):
+    return call(method, KC + '/admin/realms' + path, body, H)
+
+
+def find_client():
+    s, found = kc('GET', '/%s/clients?clientId=%s' % (REALM, urllib.parse.quote(SPEC['clientId'])))
+    if s != 200:
+        die('listing clients: HTTP %s %s' % (s, found))
+    return found[0] if found else None
+
+
+def wanted():
+    client = {'clientId': SPEC['clientId'], 'name': SPEC['name'], 'protocol': 'openid-connect', 'enabled': True,
+              'publicClient': False, 'clientAuthenticatorType': 'client-secret',
+              'standardFlowEnabled': True, 'directAccessGrantsEnabled': False, 'serviceAccountsEnabled': False,
+              'rootUrl': SPEC['rootUrl'], 'baseUrl': SPEC['baseUrl'],
+              'redirectUris': SPEC['redirectUris'], 'webOrigins': SPEC['webOrigins'],
+              'attributes': {'post.logout.redirect.uris': SPEC['rootUrl'] + '/*'}}
+    return client
+
+
+def same(client, mappers, secret):
+    want = wanted()
+    for k, v in want.items():
+        if k == 'attributes':
+            for ak, av in v.items():
+                if client.get('attributes', {}).get(ak) != av:
+                    return False
+        elif client.get(k) != v:
+            return False
+    if secret != SPEC['secret']:
+        return False
+    if SPEC['groupsMapper']:
+        old = [m for m in mappers if m.get('name') == 'groups']
+        if not old or old[0].get('protocolMapper') != MAPPER['protocolMapper'] or \
+                any(old[0].get('config', {}).get(k) != v for k, v in MAPPER['config'].items()):
+            return False
+    return True
+
+
+s, p = kc('GET', '/' + REALM)
+if s != 200:
+    if sys.argv[1:] == ['check']:
+        sys.exit(1)
+    die('realm %s not found (HTTP %s)' % (REALM, s))
+
+if sys.argv[1:] == ['check']:
+    client = find_client()
+    if client is None:
+        sys.exit(1)
+    s, mappers = kc('GET', '/%s/clients/%s/protocol-mappers/models' % (REALM, client['id']))
+    if s != 200:
+        sys.exit(1)
+    s, sec = kc('GET', '/%s/clients/%s/client-secret' % (REALM, client['id']))
+    sys.exit(0 if s == 200 and same(client, mappers, sec.get('value')) else 1)
+
+client = wanted()
+client['secret'] = SPEC['secret']
+found = find_client()
+if found:
+    s, p = kc('PUT', '/%s/clients/%s' % (REALM, found['id']), client)
+    if s != 204:
+        die('updating client: HTTP %s %s' % (s, p))
+else:
+    s, p = kc('POST', '/%s/clients' % REALM, client)
+    if s != 201:
+        die('creating client: HTTP %s %s' % (s, p))
+    found = find_client()
+cid = found['id']
+if SPEC['groupsMapper']:
+    s, mappers = kc('GET', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid))
+    if s != 200:
+        die('listing mappers: HTTP %s %s' % (s, mappers))
+    old = [m for m in mappers if m.get('name') == 'groups']
+    if old:
+        s, p = kc('PUT', '/%s/clients/%s/protocol-mappers/models/%s' % (REALM, cid, old[0]['id']), dict(MAPPER, id=old[0]['id']))
+        ok = 204
+    else:
+        s, p = kc('POST', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid), MAPPER)
+        ok = 201
+    if s != ok:
+        die('groups mapper: HTTP %s %s' % (s, p))
+print('client %s in realm %s ready' % (SPEC['clientId'], REALM))
+"""
+
+  /** The path of the helper `keycloakClient` writes for `clientId`. */
+  def keycloakClientHelperPath(clientId: String): String =
+    s"/usr/local/sbin/orphera-keycloak-$clientId"
+
+  /** An OpenID Connect client in a Keycloak realm that already exists (made by
+    * the Keycloak playbooks), as a description: the confidential client
+    * `clientId` called `name`, with the standard flow only, `secret` as its
+    * secret, `rootUrl` and `baseUrl`, the given redirect URIs and web origins
+    * (by default the root URL), a post-logout redirect to any path under the root URL, and, with
+    * `groupsMapper`, a mapper that puts the user's groups in the `groups` claim
+    * (names, not paths). `keycloak` is the base URL such as
+    * `https://tst26.example.com:8443`, `ca` the CA file that verifies it, and
+    * `adminPassword` the password of the master realm's `admin`. The result is
+    * the helper (a root-only script that holds both secrets) and the command
+    * that runs it. The command is `unchanged` while the client, its secret and
+    * the mapper already are as described; a missing realm fails it.
+    */
+  def keycloakClient(
+      label: String,
+      keycloak: String,
+      realm: String,
+      clientId: String,
+      name: String,
+      secret: Secret,
+      adminPassword: Secret,
+      ca: String,
+      rootUrl: String,
+      baseUrl: String,
+      redirectUris: List[String],
+      webOrigins: Option[List[String]] = None,
+      groupsMapper: Boolean = true,
+      timeout: Int = 120
+  ): (ApplyResource, ApplyResource) =
+    keystoneName("realm", realm)
+    keystoneName("clientId", clientId)
+    List(keycloak, rootUrl, baseUrl)
+      .++(redirectUris)
+      .++(webOrigins.getOrElse(Nil))
+      .foreach(u =>
+        require(
+          u.startsWith("http://") || u.startsWith("https://"),
+          s"not a URL: '$u'"
+        )
+      )
+    require(redirectUris.nonEmpty, "a client needs a redirect URI")
+    def list(what: String, items: List[String]): String =
+      items.map(pyString(what, _)).mkString("[", ", ", "]")
+    val spec = "{" + List(
+      "\"clientId\": " + pyString("clientId", clientId),
+      "\"name\": " + pyString("name", name),
+      "\"secret\": " + pyString("secret", secret.reveal),
+      "\"rootUrl\": " + pyString("rootUrl", rootUrl),
+      "\"baseUrl\": " + pyString("baseUrl", baseUrl),
+      "\"redirectUris\": " + list("a redirect URI", redirectUris),
+      "\"webOrigins\": " + list(
+        "a web origin",
+        webOrigins.getOrElse(List(rootUrl))
+      ),
+      "\"groupsMapper\": " + (if groupsMapper then "True" else "False")
+    ).mkString(", ") + "}"
+    val script = keycloakClientPython
+      .replace("@@KC@@", pyString("keycloak", keycloak.stripSuffix("/")))
+      .replace("@@REALM@@", pyString("realm", realm))
+      .replace(
+        "@@ADMINPW@@",
+        pyString("the admin password", adminPassword.reveal)
+      )
+      .replace("@@CA@@", pyString("ca", ca))
+      .replace("@@SPEC@@", spec)
+    val path = keycloakClientHelperPath(clientId)
+    val helper = secretFile(
+      path,
+      Secret(script),
+      mode = "0700",
+      owner = "root",
+      group = "root"
+    )
+    val ensure = command(
+      label,
+      s"${Apply.quote(path)} ensure",
+      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
+      timeout = timeout
+    ).after(helper)
+    (helper, ensure)
+
   /** What `keystoneEntries` made, removed again: the services of the
     * registration with their endpoints, the user, and the domain with every
     * user and project in it. It does nothing without the helper on the node or

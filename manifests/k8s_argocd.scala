@@ -49,7 +49,6 @@ object k8s_argocd extends OrpheraClusterPlaybook:
   private val ns = "argocd"
   private val stateDir = "/etc/kubernetes/orphera"
   private val kc = "kubectl --kubeconfig /etc/kubernetes/admin.conf"
-  private val helper = "/usr/local/sbin/orphera-keycloak-argocd"
   private val repo = "https://github.com/ljalbinson/orphera-pkg.git"
 
   private val kcAdminPassword = Secrets.secret("keycloak/admin")
@@ -57,121 +56,23 @@ object k8s_argocd extends OrpheraClusterPlaybook:
 
   // ---- Keycloak client (runs on tst26) ----------------------------------
 
-  private val helperPython =
-    """#!/usr/bin/python3
-import json, ssl, sys, urllib.error, urllib.parse, urllib.request
-
-KC = 'https://@@FQDN@@:@@PORT@@'
-REALM = '@@REALM@@'
-CLIENT_ID = 'argocd'
-CLIENT_SECRET = '@@SECRET@@'
-ADMIN_PW = '@@ADMINPW@@'
-ROOT = 'https://@@HOST@@'
-CTX = ssl.create_default_context(cafile='/etc/keycloak/tls/ca.crt')
-CTX.verify_flags &= ~getattr(ssl, 'VERIFY_X509_STRICT', 0)
-
-
-def die(msg):
-    sys.stderr.write(msg + '\n')
-    sys.exit(1)
-
-
-def call(method, url, body=None, headers=None, form=None):
-    hdrs = dict(headers or {})
-    data = None
-    if form is not None:
-        data = urllib.parse.urlencode(form).encode()
-        hdrs['Content-Type'] = 'application/x-www-form-urlencoded'
-    elif body is not None:
-        data = json.dumps(body).encode()
-        hdrs['Content-Type'] = 'application/json'
-    elif method in ('POST', 'PUT', 'PATCH'):
-        data = b''
-    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-    try:
-        r = urllib.request.urlopen(req, context=CTX, timeout=60)
-        status, text = r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        status, text = e.code, e.read().decode()
-    try:
-        parsed = json.loads(text) if text else {}
-    except ValueError:
-        parsed = {'raw': text[:300]}
-    return status, parsed
-
-
-s, p = call('POST', KC + '/realms/master/protocol/openid-connect/token',
-            form={'grant_type': 'password', 'client_id': 'admin-cli', 'username': 'admin', 'password': ADMIN_PW})
-if s != 200 or 'access_token' not in p:
-    die('Keycloak admin token: HTTP %s %s' % (s, p))
-H = {'Authorization': 'Bearer ' + p['access_token']}
-
-
-def kc(method, path, body=None):
-    return call(method, KC + '/admin/realms' + path, body, H)
-
-
-s, p = kc('GET', '/' + REALM)
-if s != 200:
-    die('realm %s not found (HTTP %s); run k8s_oidc.scala first' % (REALM, s))
-client = {
-    'clientId': CLIENT_ID, 'name': 'Argo CD', 'protocol': 'openid-connect', 'enabled': True,
-    'publicClient': False, 'clientAuthenticatorType': 'client-secret', 'secret': CLIENT_SECRET,
-    'standardFlowEnabled': True, 'directAccessGrantsEnabled': False, 'serviceAccountsEnabled': False,
-    'rootUrl': ROOT, 'baseUrl': ROOT + '/applications',
-    'redirectUris': [ROOT + '/auth/callback', 'http://localhost:8085/auth/callback'],
-    'webOrigins': [ROOT],
-    'attributes': {'post.logout.redirect.uris': ROOT + '/*'},
-}
-s, found = kc('GET', '/%s/clients?clientId=%s' % (REALM, CLIENT_ID))
-if s != 200:
-    die('listing clients: HTTP %s %s' % (s, found))
-if found:
-    s, p = kc('PUT', '/%s/clients/%s' % (REALM, found[0]['id']), client)
-    if s != 204:
-        die('updating client: HTTP %s %s' % (s, p))
-else:
-    s, p = kc('POST', '/%s/clients' % REALM, client)
-    if s != 201:
-        die('creating client: HTTP %s %s' % (s, p))
-    s, found = kc('GET', '/%s/clients?clientId=%s' % (REALM, CLIENT_ID))
-cid = found[0]['id']
-mapper = {'name': 'groups', 'protocol': 'openid-connect', 'protocolMapper': 'oidc-group-membership-mapper',
-          'config': {'claim.name': 'groups', 'full.path': 'false', 'id.token.claim': 'true',
-                     'access.token.claim': 'true', 'userinfo.token.claim': 'true'}}
-s, mappers = kc('GET', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid))
-if s != 200:
-    die('listing mappers: HTTP %s %s' % (s, mappers))
-old = [m for m in mappers if m.get('name') == 'groups']
-if old:
-    s, p = kc('PUT', '/%s/clients/%s/protocol-mappers/models/%s' % (REALM, cid, old[0]['id']), dict(mapper, id=old[0]['id']))
-    ok = 204
-else:
-    s, p = kc('POST', '/%s/clients/%s/protocol-mappers/models' % (REALM, cid), mapper)
-    ok = 201
-if s != ok:
-    die('groups mapper: HTTP %s %s' % (s, p))
-print('client %s in realm %s ready: redirect %s/auth/callback' % (CLIENT_ID, REALM, ROOT))
-"""
-
-  private val helperText =
-    helperPython
-      .replace("@@FQDN@@", kcFqdn)
-      .replace("@@PORT@@", kcPort.toString)
-      .replace("@@REALM@@", kcRealm)
-      .replace("@@SECRET@@", clientSecret.reveal)
-      .replace("@@ADMINPW@@", kcAdminPassword.reveal)
-      .replace("@@HOST@@", argoHost)
-
-  private val clientScript =
-    s"""set -e
-       |umask 077
-       |cat > $helper <<'PYEOF'
-       |$helperText
-       |PYEOF
-       |chmod 700 $helper
-       |$helper
-       |""".stripMargin
+  private val clientPlan: ApplyPlan =
+    import Resources.*
+    val root = s"https://$argoHost"
+    val (helper, made) = keycloakClient(
+      "create the Keycloak client argocd",
+      s"https://$kcFqdn:$kcPort",
+      kcRealm,
+      "argocd",
+      "Argo CD",
+      clientSecret,
+      kcAdminPassword,
+      "/etc/keycloak/tls/ca.crt",
+      root,
+      s"$root/applications",
+      List(s"$root/auth/callback", "http://localhost:8085/auth/callback")
+    )
+    ApplyPlan.orFail("keycloak-argocd", List(helper, made))
 
   // ---- cluster side (tst30) ----------------------------------------------
 
@@ -342,7 +243,7 @@ print('client %s in realm %s ready: redirect %s/auth/callback' % (CLIENT_ID, REA
     clusterPlaybook("k8s-argocd")(
       stage("keycloak-argocd-client", kcNode)
         .task("create the Keycloak client argocd")(
-          Task.RunCommand(List("sh", "-c", clientScript), timeoutSeconds = 120)
+          Task.Apply(clientPlan)
         )
         .build,
       stage("install-argocd", node)
