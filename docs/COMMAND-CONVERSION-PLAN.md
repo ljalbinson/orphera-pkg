@@ -66,9 +66,32 @@ workbook `docs/command-conversion.xlsx`.
 Groups 1 to 4, 468 steps (68%), could become typed actions. Groups 1 to 3 need nothing specific to a product and cover
 343 (50%).
 
-Effect on the `apply`/`run` split: after groups 1 to 3, 35 of the 84 apply descriptions have no `command` left; after
-group 4, 53. The 33 that groups 1 to 3 free are mostly the `*_database.scala` and `*_rabbitmq.scala` descriptions,
-`rabbitmq_single_node`, `kolla_cache` and some teardowns.
+Effect on the `apply`/`run` split, as forecast on 2026-11-20: after groups 1 to 3, 35 of the 84 apply descriptions
+would have no `command` left; after group 4, 53. **That forecast assumed the new kinds would be agent actions. They are
+not (measured 2026-11-28, below).**
+
+### Measured, 2026-11-28
+
+Counted from `Apply.scala` and the 84 `OrpheraApply` descriptions in `manifests/`: a resource is shell-backed when it is
+a `command`, or a kind built on one. 56 of the DSL's names are (`sqlDatabase`, `rabbitAccount`, `keystoneEntries`,
+`helmRelease`, `kubeObjects`, the Ceph, OpenStack, Keycloak and Open vSwitch kinds, `waitForHttp`, `pullImages`,
+`serverCa` and others). They give a description a name, a guard and a `--check`, but each still runs a script on the
+node, so a description that uses one still needs `run` (`docs/TYPED-ACTIONS-PLAN.md`).
+
+| Apply descriptions (84) | Number |
+|---|---|
+| with a direct `command(...)` | 40 |
+| with no direct `command`, but a shell-backed kind | 43 |
+| with neither (`apt_cache_clients`) | 1 |
+
+So the split is reached for 1 description, not 53. What the conversion did give: steps that report unchanged on a
+second run, a real `--check`, a description by name instead of a pasted script, and tests. What it did not give is the
+privilege split, which needs the kinds themselves to be agent actions.
+
+If the split is wanted, the kinds to make agent actions first, by descriptions freed (cumulative, assuming no direct
+`command` is left): `sqlDatabase` 16, then `rabbitAccount` 26, `containerUnits` 29, `keystoneEntries` 34. Each needs a
+client in the agent (a database or RabbitMQ connection and its credentials), so it is a design of its own and the
+decision whether it is wanted at all is still open.
 
 ## 1. Existing kinds as they are (70)
 
