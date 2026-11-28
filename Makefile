@@ -140,6 +140,15 @@ check-roundtrip:
 check-scripts:
 	utils/test-shell-sources.sh
 
+# The ratchet on shell commands in manifests/*.scala: fails when a file has more `command(...)` resources or
+# `Task.RunCommand(...)` steps than docs/commands-allowed.txt lists (needs no lab and no sbt). `make check-commands-test`
+# tests the script on small manifests of its own and then runs it on the real ones.
+check-commands:
+	utils/check-commands.sh
+
+check-commands-test:
+	utils/test-check-commands.sh
+
 # Tests utils/ilo.py against a mock iLO on localhost (no iLO and no lab needed).
 check-ilo:
 	python3 utils/test-ilo.py

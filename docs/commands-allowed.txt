@@ -1,0 +1,125 @@
+# Commands allowed in manifests/*.scala: `command(...)` resources and `Task.RunCommand(...)` steps.
+# file<TAB>count<TAB>reason. utils/check-commands.sh fails when a file has more than its count or is not listed.
+# Lower a count (or run utils/check-commands.sh --update) when a command is replaced; raising one needs a reason here,
+# which is the point: prefer a typed kind (docs/APPLY-DESIGN.md). Plan: docs/COMMAND-CONVERSION-PLAN.md.
+apply_kinds_demo.scala	1	demonstration, or a rename with no typed kind
+apt_cache.scala	2	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+apt_cache_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+barbican_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+capi_management_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+capi_management_cluster_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+ceph-osd.scala	2	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+ceph_admin_keyring.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+ceph_health_fixes.scala	2	check or wait against an API or an image
+ceph_mgr.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+ceph_mon_keyring.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+ceph_mon_quorum.scala	4	migration, image-derived config, join or bootstrap, test, report or demo
+ceph_observability.scala	1	check or wait against an API or an image
+ceph_performance_test.scala	5	migration, image-derived config, join or bootstrap, test, report or demo
+ceph_teardown.scala	2	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+cephadm_add_mons.scala	1	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+cephadm_add_osds.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+cephadm_install.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+cephadm_mon_rolling_upgrade.scala	2	guarded product helper, action or large script
+cephadm_teardown.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+cinder_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+control_host.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+control_host_handover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+dashboard_tls.scala	2	typed kind designed but not built (x509 cert/CA)
+designate_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+disable_unattended_upgrades.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+etcd_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+etcd_grow_cluster.scala	5	migration, image-derived config, join or bootstrap, test, report or demo
+etcd_member_rejoin.scala	4	migration, image-derived config, join or bootstrap, test, report or demo
+etcd_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+file_server.scala	8	migration, image-derived config, join or bootstrap, test, report or demo
+galera_cold_start.scala	6	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
+gen_set_dns.scala	4	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+gitlab_runner.scala	5	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+gitlab_runner_docker.scala	5	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+glance_single_node.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+glance_teardown.scala	1	typed kind designed but not built (container image)
+handlers_demo.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+heat_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+horizon_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+iperf3_test.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_alertmanager.scala	4	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_api_vip.scala	3	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
+k8s_argocd.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_ceph_csi.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cert_manager.scala	4	typed kind designed but not built (x509 cert/CA); migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cilium.scala	4	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cilium_metrics.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cluster.scala	7	typed kind designed but not built (container image); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cluster_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_dns.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_etcd_backup.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_external_dns.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_gateway.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_kubeadm_config.scala	6	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
+k8s_logging.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_metrics_server.scala	1	typed kind designed but not built (wait for port/HTTP)
+k8s_monitoring.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_network_lockdown.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_network_lockdown_cert_manager.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_network_lockdown_monitoring.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_network_policy.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_node_prep.scala	5	typed kind designed but not built (apt repository / download); typed kind designed but not built (wait for port/HTTP)
+k8s_oidc.scala	6	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_pod_security.scala	5	migration, image-derived config, join or bootstrap, test, report or demo
+k8s_registry_mirrors.scala	1	typed kind designed but not built (container image)
+k8s_upgrade.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+keycloak_single_node.scala	5	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+keycloak_teardown.scala	1	guarded product helper, action or large script
+keycloak_tls.scala	4	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
+keystone_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+keystone_teardown.scala	2	typed kind designed but not built (container image)
+kolla_build.scala	4	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
+kolla_build_teardown.scala	2	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo
+kolla_cache.scala	1	typed kind designed but not built (container image)
+kvm_native_vm_provision.scala	4	guarded product helper, action or large script
+kvm_shutdown_all.scala	1	guarded product helper, action or large script
+kvm_start_all.scala	1	guarded product helper, action or large script
+kvm_vm_reboot.scala	1	guarded product helper, action or large script
+kvm_vm_start.scala	1	guarded product helper, action or large script
+kvm_vm_stop.scala	1	guarded product helper, action or large script
+kvm_zfs_vm_provision.scala	5	guarded product helper, action or large script
+lustre_client.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+lustre_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+magnum_single_node.scala	9	typed kind designed but not built (apt repository / download); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+magnum_teardown.scala	1	guarded product helper, action or large script
+manila_single_node.scala	6	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+mariadb_galera_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
+mariadb_galera_rolling_restart.scala	1	guarded product helper, action or large script
+mariadb_galera_teardown.scala	3	guarded command inside a Task.Apply or an apply description (no typed kind for it)
+mariadb_haproxy_keepalived.scala	4	typed kind designed but not built (SQL database/user); typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
+neutron_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+nova_compute.scala	6	check or wait against an API or an image
+nova_compute_discover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+nova_compute_teardown.scala	2	migration, image-derived config, join or bootstrap, test, report or demo; guarded product helper, action or large script
+nova_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+observability_condition_test.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+observability_extended.scala	4	typed kind designed but not built (SQL database/user)
+observability_stack.scala	2	check or wait against an API or an image
+octavia_single_node.scala	9	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+octavia_teardown.scala	2	typed kind designed but not built (container+unit (absent)); guarded product helper, action or large script
+p420_hba.scala	3	no typed kind yet (group 2); typed kind designed but not built (apt repository / download)
+placement_single_node.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+rabbitmq_single_node.scala	1	typed kind designed but not built (wait for port/HTTP)
+rgw_single_node.scala	4	typed kind designed but not built (wait for port/HTTP); guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo
+rpm_cache.scala	2	check or wait against an API or an image
+rpm_cache_clients.scala	2	demonstration, or a rename with no typed kind; migration, image-derived config, join or bootstrap, test, report or demo
+rpm_cache_teardown.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+skyline_single_node.scala	6	typed kind designed but not built (apt repository / download); typed kind designed but not built (wait for port/HTTP); typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+skyline_teardown.scala	1	typed kind designed but not built (container+unit (absent))
+telemetry_prometheus.scala	2	migration, image-derived config, join or bootstrap, test, report or demo; check or wait against an API or an image
+telemetry_single_node.scala	4	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+telemetry_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+trove_datastore.scala	2	guarded product helper, action or large script; check or wait against an API or an image
+trove_guest_image.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
+trove_guest_image_teardown.scala	2	guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo
+trove_single_node.scala	4	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+virtualbmc.scala	2	typed kind designed but not built (apt repository / download)
+virtualbmc_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+wordpress_site.scala	3	typed kind designed but not built (SQL database/user); typed kind designed but not built (apt repository / download)
+wordpress_teardown.scala	1	typed kind designed but not built (SQL database/user)

@@ -70,6 +70,16 @@ Effect on the `apply`/`run` split, as forecast on 2026-11-20: after groups 1 to 
 would have no `command` left; after group 4, 53. **That forecast assumed the new kinds would be agent actions. They are
 not (measured 2026-11-28, below).**
 
+### The ratchet (2026-11-28)
+
+`utils/check-commands.sh` keeps `command` a last resort: it counts the `command(...)` resources and `Task.RunCommand(...)`
+steps per file in `manifests/*.scala` (327 in 121 files today) and fails when a file has more than
+`docs/commands-allowed.txt` allows, or is not listed. The list gives a reason for each file, so adding a command is a
+visible line in a review. Replacing a command lowers the count (`utils/check-commands.sh --update`). The reasons mark what
+is debt: "typed kind designed but not built" (group 3, 29 steps) and "check or wait against an API or an image" (group 5)
+are the ones to replace first; "migration, image-derived config, join or bootstrap, test, report or demo" is where a
+command is the right tool.
+
 ### Measured, 2026-11-28
 
 Counted from `Apply.scala` and the 84 `OrpheraApply` descriptions in `manifests/`: a resource is shell-backed when it is

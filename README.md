@@ -2476,6 +2476,7 @@ A GitLab runner that runs `orphera` from pipelines is not a second control host:
 | `make` / `make all` | clean → test → assembly → deb |
 | `make clean` | `sbt clean`, removes `pkg/` and any built `.deb` / `.rpm` |
 | `make test` | `sbt test`, then the check programs `ContainerCheck`, `ConfCheck`, `SecretsCheck`, `ThreadInfoCheck`, `InventoryCheck`, `TaskExecutorCheck`, `LocationsCheck`, `InstallationCheck`, `CaInitCheck`, `DbDocumentsCheck`, `Os10Check` and `IloCheck` (set `CHECK_VERBOSE=1` to print every passing check) |
+| `make check-commands`, `make check-commands-test` | the ratchet on shell commands: fails when a file in `manifests/` has more `command(...)` resources or `Task.RunCommand(...)` steps than `docs/commands-allowed.txt` allows (no lab needed) |
 | `make check-ilo`, `make check-os10` | `utils/ilo.py` and `utils/os10.py` against a mock iLO and a mock OS10 switch on localhost (no hardware needed) |
 | `make assembly` | `sbt agent/assembly` |
 | `make deb` | stages package contents, runs `dpkg-deb --build` |
