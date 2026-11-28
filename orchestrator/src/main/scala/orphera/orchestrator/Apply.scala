@@ -4464,23 +4464,41 @@ esac
     )
 
   /** Services gone from the node, as a description. Each pair is a systemd unit
-    * (its name without `.service`) and the container it runs. The unit is
-    * stopped and disabled (nothing happens when it does not exist), its file
-    * under /etc/systemd/system is removed, and the container is removed with
-    * `podman rm -f` when podman has it; systemd reloads its units once, when a
-    * file went. The resources are returned in the order they run, and what must
-    * follow the removal is made `.after` all of them.
+    * (its name without `.service`) and the container it runs; an empty
+    * container name means a unit that runs none. The unit is stopped and
+    * disabled (nothing happens when it does not exist), its file under
+    * /etc/systemd/system is removed, and the container is removed with
+    * `podman rm -f` when podman has it. `extraContainers` are containers with no
+    * unit of their own (a bootstrap container, say), removed the same way, one
+    * name at a time. systemd reloads its units once, when a file went. The
+    * resources are returned in the order they run, and what must follow the
+    * removal is made `.after` all of them.
     */
-  def absentContainerUnits(units: List[(String, String)]): List[ApplyResource] =
-    require(units.nonEmpty, "absentContainerUnits needs at least one unit")
+  def absentContainerUnits(
+      units: List[(String, String)],
+      extraContainers: List[String] = Nil
+  ): List[ApplyResource] =
+    require(
+      units.nonEmpty || extraContainers.nonEmpty,
+      "absentContainerUnits needs at least one unit or container"
+    )
     require(
       units.forall((u, c) =>
-        u.nonEmpty && c.nonEmpty && !u.exists(ch =>
-          ch.isWhitespace || ch == '/'
-        ) && !c.exists(_.isWhitespace)
+        u.nonEmpty && !u.exists(ch => ch.isWhitespace || ch == '/') &&
+          !c.exists(_.isWhitespace)
+      ) && extraContainers.forall(c =>
+        c.nonEmpty && !c.exists(_.isWhitespace)
       ),
-      s"absentContainerUnits: a unit or container name with a space or a slash in $units"
+      s"absentContainerUnits: a unit or container name with a space or a slash in $units $extraContainers"
     )
+    def removal(container: String): ApplyResource =
+      val name = Apply.quote(container)
+      command(
+        s"remove the $container container",
+        s"podman rm -f $name",
+        onlyIf =
+          s"command -v podman >/dev/null 2>&1 && podman container exists $name"
+      )
     val reload = command(
       "reload systemd after the unit files were removed",
       "systemctl daemon-reload",
@@ -4491,16 +4509,11 @@ esac
       val file = absentFile(s"/etc/systemd/system/$unit.service")
         .after(stopped)
         .notifies(reload)
-      val name = Apply.quote(container)
-      val gone = command(
-        s"remove the $container container",
-        s"podman rm -f $name",
-        onlyIf =
-          s"command -v podman >/dev/null 2>&1 && podman container exists $name"
-      ).after(stopped)
-      List(stopped, file, gone)
+      if container.isEmpty then List(stopped, file)
+      else List(stopped, file, removal(container).after(stopped))
     }
-    each :+ reload
+    val extra = extraContainers.map(removal)
+    (each ++ extra) :+ reload
 
   /** Removes a container image from the node, as a description: `podman rmi -f`
     * runs only when podman is installed and has the image, so a node without
