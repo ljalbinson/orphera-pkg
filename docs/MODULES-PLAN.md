@@ -126,12 +126,13 @@ one exists.
 - **A catalog**, `modules/INDEX.md`, lists every module with a one-line description
   and a link. A make target writes it and CI checks that it is up to date, as for
   the schemas and the command ratchet.
+- **Namespaces** are the Maven groups: one per publisher, with the core kinds'
+  group reserved to the project.
 - **Open point:** a public library needs the Nexus to be reachable from outside
   the network. Until it is, the first users are inside it.
 
 ## To decide
 
-- Namespaces per publisher (`publisher/name`), with the core kinds reserved.
 - How the scalafix rule treats a module that needs to read a file at describe time
   (proposed: not allowed; use a parameter).
 - Whether the per-run allowlist is signed by the orchestrator, and how the agent
