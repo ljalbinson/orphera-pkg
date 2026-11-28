@@ -1496,7 +1496,7 @@ print('client %s in realm %s ready' % (SPEC['clientId'], REALM))
     * the Keycloak playbooks), as a description: the confidential client
     * `clientId` called `name`, with the standard flow only, `secret` as its
     * secret, `rootUrl` and `baseUrl`, the given redirect URIs and web origins
-    * (by default the root URL), a post-logout redirect to `rootUrl/*`, and, with
+    * (by default the root URL), a post-logout redirect to any path under the root URL, and, with
     * `groupsMapper`, a mapper that puts the user's groups in the `groups` claim
     * (names, not paths). `keycloak` is the base URL such as
     * `https://tst26.example.com:8443`, `ca` the CA file that verifies it, and
