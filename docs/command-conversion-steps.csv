@@ -1,7 +1,7 @@
 file,line,form,label,group,group_name,area,proposed,status
 manifests/apt_cache_teardown.scala,43,RunCommand,remove the apt cache settings,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/cephadm_add_mons.scala,28,RunCommand,append cephadm key to authorized_keys,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
-manifests/cephadm_add_mons.yaml,24,yaml command,append cephadm key to authorized_keys,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,open
+manifests/cephadm_add_mons.yaml,24,yaml command,append cephadm key to authorized_keys,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
 manifests/control_host_handover.scala,150,RunCommand,create the destination directories,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/dashboard_tls.scala,103,RunCommand,prepare $signDir,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/file_server.scala,227,RunCommand,"make the accounts, the group and the share directories",1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
@@ -16,7 +16,7 @@ manifests/kolla_build.scala,456,apply command,remove nginx's default site,1,Exis
 manifests/kvm_native_vm_provision.scala,424,RunCommand,create $workingDir and set ownership,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/kvm_zfs_vm_provision.scala,412,RunCommand,create $workingFs and set ownership,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/manila_teardown.scala,176,apply command,remove a test mount left by a share round trip,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
-manifests/rpm_cache_clients.scala,57,apply command,set aside the stock Rocky repository files,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,open
+manifests/rpm_cache_clients.scala,57,apply command,set aside the stock Rocky repository files,6,Stays a command,"Demonstration, or a rename with no typed kind",stays a command,not started
 manifests/rpm_cache_teardown.scala,37,RunCommand,remove the rpm cache settings,1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
 manifests/ceph_observability.scala,172,RunCommand,rewrite prometheus.yml with the ceph job and restart,1,Existing kinds,file+service,"file (or fileFrom) + service, restart by notifies; in a playbook via Task.Apply",done
 manifests/etcd_cluster.scala,134,RunCommand,write systemd unit and start etcd,1,Existing kinds,file+service,"file (or fileFrom) + service, restart by notifies; in a playbook via Task.Apply",done
@@ -49,19 +49,19 @@ manifests/telemetry_prometheus.scala,83,apply command,name the scrape.d files in
 manifests/wordpress_site.scala,278,RunCommand,write wp-config.php,1,Existing kinds,file+service,"file (or fileFrom) + service, restart by notifies; in a playbook via Task.Apply",done
 manifests/wordpress_site.scala,281,RunCommand,write nginx site config,1,Existing kinds,file+service,"file (or fileFrom) + service, restart by notifies; in a playbook via Task.Apply",done
 manifests/apply_kinds_demo.scala,42,apply command,stop orphera-demo,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
-manifests/apply_kinds_demo.scala,47,apply command,reload systemd,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/ceph-mgr.yaml,32,yaml command,enable and start mgr service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/ceph-mon-quorum.yaml,89,yaml command,enable and start mon service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/ceph-teardown.yaml,10,yaml command,stop mon service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/ceph-teardown.yaml,29,yaml command,stop OSD service(s),1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
+manifests/apply_kinds_demo.scala,47,apply command,reload systemd,6,Stays a command,"Demonstration, or a rename with no typed kind",stays a command,not started
+manifests/ceph-mgr.yaml,32,yaml command,enable and start mgr service,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/ceph-mon-quorum.yaml,89,yaml command,enable and start mon service,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/ceph-teardown.yaml,10,yaml command,stop mon service,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/ceph-teardown.yaml,29,yaml command,stop OSD service(s),6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
 manifests/ceph_mgr.scala,39,RunCommand,enable and start mgr service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
 manifests/ceph_mon_quorum.scala,95,RunCommand,enable and start mon service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
 manifests/ceph_teardown.scala,30,RunCommand,stop mon service,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
-manifests/cephadm_mon_rolling_upgrade.scala,31,RunCommand,stop mon on $host,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/cephadm_mon_rolling_upgrade.scala,44,RunCommand,restart mon on $host,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
+manifests/cephadm_mon_rolling_upgrade.scala,31,RunCommand,stop mon on $host,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/cephadm_mon_rolling_upgrade.scala,44,RunCommand,restart mon on $host,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/disable_unattended_upgrades.scala,127,RunCommand,turn off unattended-upgrades and the apt timers,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
-manifests/iperf3_test.yaml,45,yaml command,"start one iperf3 server per expected client, on separate ports",1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
-manifests/mariadb_galera_rolling_restart.scala,54,RunCommand,restart mariadb on $host,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,open
+manifests/iperf3_test.yaml,45,yaml command,"start one iperf3 server per expected client, on separate ports",6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/mariadb_galera_rolling_restart.scala,54,RunCommand,restart mariadb on $host,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/mariadb_galera_teardown.scala,68,RunCommand,"stop mariadb, haproxy, keepalived on $host",1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
 manifests/nova_compute.scala,921,apply command,start libvirtd with the sockets and settings nova-compute needs,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
 manifests/observability_stack.scala,298,RunCommand,start node_exporter,1,Existing kinds,service,service (enabled/running); a one-off restart needs notifies or a restart action,done
