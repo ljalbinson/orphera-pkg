@@ -7117,7 +7117,7 @@ exit 3
          |""".stripMargin
     )
     fake.toFile.setExecutable(true)
-    val guard = c.flatMap(_.onlyIf).getOrElse("false")
+    val guard = c.map(_.onlyIf).getOrElse("false")
     val run = c.map(_.run).getOrElse("false")
     val path = s"PATH=${bin}:$$PATH"
     check(
