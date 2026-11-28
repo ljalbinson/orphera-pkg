@@ -66,26 +66,6 @@ object kolla_cache extends OrpheraApply:
 
   private val hostPackages = List("podman", "curl")
 
-  // Pulling through localhost:<port> makes the registry fetch from quay.io and
-  // keep the layers; the local podman copy is then deleted so the VM's own
-  // image store does not hold a second copy. One script for the whole list.
-  private val warmScript =
-    s"""set -e
-       |${Pull.shellFunction("warmImages in kolla_cache.scala")}
-       |for name in ${warmImages.mkString(" ")}; do
-       |  pull_retry --tls-verify=false localhost:$port/openstack.kolla/$$name:$tag
-       |  podman rmi -f localhost:$port/openstack.kolla/$$name:$tag
-       |  echo "cached openstack.kolla/$$name:$tag"
-       |done
-       |curl -s http://localhost:$port/v2/_catalog
-       |echo""".stripMargin
-  // True when the catalog lists every image to warm.
-  private val warm =
-    s"""C=$$(curl -s http://localhost:$port/v2/_catalog)
-       |for name in ${warmImages.mkString(
-        " "
-      )}; do printf '%s' "$$C" | grep -q "openstack.kolla/$$name" || exit 1; done""".stripMargin
-
   def describe(target: Node): List[ApplyResource] =
     val tools = hostPackages.map(p => pkg(p, updateCache = true))
     val podman = tools.head
@@ -113,10 +93,11 @@ object kolla_cache extends OrpheraApply:
       interval = 2,
       hint = s"see 'journalctl -xeu ${cacheContainer.unitName}'"
     ).after(running, tools.last)
-    val warmed = command(
+    val warmed = warmImageCache(
       "pre-pull the Kolla images through the cache",
-      warmScript,
-      unless = warm,
-      timeout = 3600
+      port,
+      warmImages.map(n => s"openstack.kolla/$n"),
+      tag,
+      hint = "warmImages in kolla_cache.scala"
     ).after(answering, podman)
     tools ++ List(pulled, data, unitFile, running, answering, warmed)

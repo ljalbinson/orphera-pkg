@@ -239,7 +239,7 @@ manifests/keystone_single_node.scala,506,apply command,pull the Kolla keystone i
 manifests/keystone_teardown.scala,88,apply command,remove the keystone image,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
 manifests/kolla_build.scala,422,apply command,pull the registry image,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
 manifests/kolla_cache.scala,107,apply command,pull the registry image,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
-manifests/kolla_cache.scala,129,apply command,pre-pull the Kolla images through the cache,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",not started
+manifests/kolla_cache.scala,129,apply command,pre-pull the Kolla images through the cache,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
 manifests/magnum_single_node.scala,1130,apply command,pull the Magnum images,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
 manifests/manila_single_node.scala,825,apply command,pull the Manila images,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done
 manifests/neutron_single_node.scala,956,apply command,pull the Neutron images,3,New general kinds,container image,"containerImage (present/absent, pull through a mirror)",done

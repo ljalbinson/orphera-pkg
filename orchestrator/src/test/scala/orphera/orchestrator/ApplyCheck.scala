@@ -7135,6 +7135,80 @@ exit 3
       scala.util.Try(absentContainerImage("x", "a b")).isFailure
     )
 
+  private def warmImageCacheChecks(): Unit =
+    val dir = Files.createTempDirectory("warmcache")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val cached = dir.resolve("cached")
+    val log = dir.resolve("log")
+    Files.writeString(cached, "")
+    // A stand-in registry catalog (curl) and podman: pulling adds the repository to the catalog, as the registry would.
+    val curl = bin.resolve("curl")
+    Files.writeString(
+      curl,
+      s"""#!/bin/sh
+         |printf '{"repositories":['
+         |sed 's/.*/"&"/' "${cached}" | paste -sd, -
+         |printf ']}'
+         |""".stripMargin
+    )
+    val podman = bin.resolve("podman")
+    Files.writeString(
+      podman,
+      s"""#!/bin/sh
+         |echo "$$*" >> "${log}"
+         |case "$$1" in
+         |  pull) ref=$${3#*/}; echo "$${ref%:*}" >> "${cached}" ;;
+         |esac
+         |""".stripMargin
+    )
+    curl.toFile.setExecutable(true)
+    podman.toFile.setExecutable(true)
+    def sh(script: String): (Int, String) =
+      runShell(s"PATH=$bin:$$PATH\n$script")
+    val r = warmImageCache(
+      "warm",
+      5000,
+      List("openstack.kolla/one", "openstack.kolla/two"),
+      "t1"
+    )
+    val c = r match
+      case c: ApplyResource.Command => Some(c)
+      case _                        => None
+    val unless = c.map(_.unless).getOrElse("false")
+    val run = c.map(_.run).getOrElse("false")
+    check(
+      "warmImageCache: the description is valid",
+      ApplyPlan("w", List(r)).isRight
+    )
+    check("warmImageCache: a cold cache is not warm", sh(unless)._1 != 0)
+    val first = sh(run)
+    check("warmImageCache: the run succeeds", first._1 == 0, first.toString)
+    val calls = Files.readAllLines(log).toArray.toList.map(_.toString)
+    check(
+      "warmImageCache: each repository is pulled through the local port, then removed",
+      calls == List(
+        "pull --tls-verify=false localhost:5000/openstack.kolla/one:t1",
+        "rmi -f localhost:5000/openstack.kolla/one:t1",
+        "pull --tls-verify=false localhost:5000/openstack.kolla/two:t1",
+        "rmi -f localhost:5000/openstack.kolla/two:t1"
+      ),
+      calls.toString
+    )
+    check("warmImageCache: a warm cache is not run again", sh(unless)._1 == 0)
+    check(
+      "warmImageCache: no repositories is refused",
+      scala.util.Try(warmImageCache("x", 5000, Nil, "t")).isFailure
+    )
+    check(
+      "warmImageCache: a space in a repository is refused",
+      scala.util.Try(warmImageCache("x", 5000, List("a b"), "t")).isFailure
+    )
+    check(
+      "warmImageCache: a quote in the tag is refused",
+      scala.util.Try(warmImageCache("x", 5000, List("a"), "t'")).isFailure
+    )
+
   private def pullImagesChecks(): Unit =
     val dir = java.nio.file.Files.createTempDirectory("pullimages")
     val bin = dir.resolve("bin")
@@ -7374,6 +7448,7 @@ exit 3
     pullImagesChecks()
     absentContainerUnitsChecks()
     absentContainerImageChecks()
+    warmImageCacheChecks()
     sqlChecks()
     rabbitChecks()
     serverCaChecks()

@@ -4553,6 +4553,47 @@ esac
          |done""".stripMargin
     command(label, run, unless = present, timeout = timeout)
 
+  /** Fills a pull-through registry cache that runs on this node, as a
+    * description: each repository in `repositories` (for example
+    * `openstack.kolla/keystone`) is pulled at `tag` through
+    * `localhost:<port>`, so the registry fetches it from upstream and keeps the
+    * layers, and the node's own copy is then removed. It runs only when the
+    * registry's catalog does not list every repository, so a run with the
+    * cache warm changes nothing. The registry must already answer on the port.
+    */
+  def warmImageCache(
+      label: String,
+      port: Int,
+      repositories: List[String],
+      tag: String,
+      hint: String = "",
+      timeout: Int = 3600
+  ): ApplyResource =
+    require(repositories.nonEmpty, "warmImageCache needs at least one repository")
+    require(port > 0 && port < 65536, s"warmImageCache: bad port $port")
+    require(
+      repositories.forall(_.matches("[A-Za-z0-9._/-]+")),
+      s"warmImageCache: a repository name with other characters than letters, digits and . _ / - in $repositories"
+    )
+    require(
+      tag.matches("[A-Za-z0-9._-]+"),
+      s"warmImageCache: a tag with other characters than letters, digits and . _ - in '$tag'"
+    )
+    val repos = repositories.mkString(" ")
+    val where = if hint.isEmpty then "the image names in the manifest" else hint
+    val warm =
+      s"""C=$$(curl -s http://localhost:$port/v2/_catalog)
+         |for repo in $repos; do printf '%s' "$$C" | grep -q "$$repo" || exit 1; done""".stripMargin
+    val run =
+      s"""set -e
+         |${kolla.Pull.shellFunction(where)}
+         |for repo in $repos; do
+         |  pull_retry --tls-verify=false localhost:$port/$$repo:$tag
+         |  podman rmi -f localhost:$port/$$repo:$tag
+         |  echo "cached $$repo:$tag"
+         |done""".stripMargin
+    command(label, run, unless = warm, timeout = timeout)
+
   /** Waits until an HTTP(S) endpoint answers, as a description: the URL, the
     * status codes that count as an answer, the CA that signs it, and text the
     * body must hold. It changes nothing: when the endpoint already answers it
