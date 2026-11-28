@@ -68,10 +68,47 @@ script that is really needed moves into a module with a schema and tests rather
 than staying as an inline `command`. The ratchet (`docs/commands-allowed.txt`)
 stays as it is; modules are what "last resort" turns into.
 
+## Where modules and their documentation live (decided 2026-11-28)
+
+- **The index is Maven coordinates**, `group:name:version`, where the group is the
+  publisher namespace. The group should be a reverse domain that is owned (or an
+  `io.github.<name>` one), so the same coordinates can later be published to Maven
+  Central, which verifies namespace ownership.
+- **Nexus is the first and only artifact store.** A hosted Maven repository holds
+  the modules: a `-sources` jar for a Scala composition module, and a zip with the
+  manifest and the `check` and `ensure` scripts for a script module. Consumers use
+  one group repository URL with anonymous read access. A site that is offline
+  proxies it with its own Nexus.
+- **Only CI writes to Nexus.** Contributors send pull requests; CI builds the
+  module, runs `orphera module test` and the containment lint, signs the artifact
+  with the project key (Nexus does not enforce signatures, so `module add` verifies
+  the signature, then pins the hash), and deploys it. Nobody else holds Nexus
+  credentials, so review is the gate for every module.
+- **Documentation lives in git, not in Nexus.** Each module has a `README.md` in
+  its directory, at the path Maven's own layout gives, with the dots of the group
+  turned into slashes:
+
+  ```
+  io.github.acme:keycloak-client:1.2.0
+    Nexus:  io/github/acme/keycloak-client/1.2.0/keycloak-client-1.2.0.jar
+    git:    modules/io/github/acme/keycloak-client/README.md  (at tag keycloak-client-1.2.0)
+  ```
+
+  A docs link always points at a tag named `<name>-<version>`, never a branch, so
+  it does not rot and matches the pinned version. The manifest stores no docs URL;
+  it is derived from the coordinates. The repository is mirrored to GitLab on every
+  push, which renders the markdown; the paths and tags are the same on both hosts.
+- **Drift between the two stores is checked.** `module test` verifies that the
+  mapped `README.md` exists, and the signed artifact carries a hash of it.
+- **A catalog**, `modules/INDEX.md`, lists every module with a one-line description
+  and a link. A make target writes it and CI checks that it is up to date, as for
+  the schemas and the command ratchet.
+- **Open point:** a public library needs the Nexus to be reachable from outside
+  the network. Until it is, the first users are inside it.
+
 ## To decide
 
 - Script languages allowed: proposed `python3 -I` and POSIX `sh` only.
-- A central index, or only git repositories listed in a file.
 - Namespaces per publisher (`publisher/name`), with the core kinds reserved.
 - Whether script modules run on the agent only, or also on the orchestrator.
 - How the scalafix rule treats a module that needs to read a file at describe time
