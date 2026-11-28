@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Group 4 is closed: the 35 steps that were left (guarded product helpers, the KVM actions and provisioning scripts, the YAML twins of converted Ceph playbooks, the RGW restart and the Octavia port plug-in) are moved to group 6, "stays a command", in `docs/COMMAND-CONVERSION-PLAN.md`, the CSV and the spreadsheet. The legacy `.yaml` Ceph playbooks are kept, since `ceph.sh`, `utils/cmd` and `ansible-compare/` refer to them and they show the YAML form.
+
 ### Added
 - Group 4, `keycloakRealm(...)` and `keycloakPublicClient(...)` in the apply DSL: a Keycloak realm with its groups and users (each with exactly the group asked for and a proven password), and a public OpenID Connect client for command-line login (PKCE, password grant for tests). `k8s_oidc.scala` uses them instead of its 180-line Python helper; the discovery check stays a command (`check the issuer`). The step is now unchanged on a second run. The old helper `/usr/local/sbin/orphera-keycloak-k8s` on tst26 is no longer used; the new ones are `orphera-keycloak-realm-k8s` and `orphera-keycloak-kubernetes` (delete the old one by hand if you like). `keycloak_single_node.scala` and `keycloak_teardown.scala` stay as they are: their helper also federates Keystone with Keycloak.
 - Group 4, `keycloakClient(label, keycloak, realm, clientId, name, secret, adminPassword, ca, rootUrl, baseUrl, redirectUris)` in the apply DSL makes (or corrects) an OpenID Connect client with its `groups` mapper in an existing Keycloak realm; `k8s_argocd.scala` and `k8s_monitoring.scala` each carried 70 lines of the same Python and now use it as a typed step. It reports unchanged when the client, its secret, URLs and mapper already match, which the old steps never did. Not yet run against the real Keycloak on tst26.

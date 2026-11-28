@@ -345,15 +345,15 @@ manifests/trove_guest_image.scala,408,apply command,fetch Keystone's CA from its
 manifests/trove_single_node.scala,706,apply command,fetch Keystone's CA from its TLS handshake,3,New general kinds,x509 cert/CA,"certificate kinds: CA, key and signed certificate, chain, trusted CA, CA fetched from a TLS endpoint",done
 manifests/ceph_health_fixes.scala,12,apply command,disable insecure global_id reclaim,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/ceph_health_fixes.scala,21,apply command,enable msgr2,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
-manifests/ceph-health-fixes.yaml,10,yaml command,disable insecure global_id reclaim,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
-manifests/ceph-health-fixes.yaml,14,yaml command,enable msgr2,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
+manifests/ceph-health-fixes.yaml,10,yaml command,disable insecure global_id reclaim,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/ceph-health-fixes.yaml,14,yaml command,enable msgr2,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
 manifests/cephadm_add_mons.scala,40,apply command,add tst1 to cephadm-managed hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/cephadm_add_mons.scala,50,apply command,add tst2 to cephadm-managed hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/cephadm_add_mons.scala,60,apply command,apply mon placement across all three hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
-manifests/cephadm_add_mons.yaml,31,yaml command,add tst1 to cephadm-managed hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
-manifests/cephadm_add_mons.yaml,36,yaml command,add tst2 to cephadm-managed hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
-manifests/cephadm_add_mons.yaml,41,yaml command,apply mon placement across all three hosts,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
-manifests/cephadm_add_osds.yaml,14,yaml command,apply OSD spec across all available devices,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
+manifests/cephadm_add_mons.yaml,31,yaml command,add tst1 to cephadm-managed hosts,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/cephadm_add_mons.yaml,36,yaml command,add tst2 to cephadm-managed hosts,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/cephadm_add_mons.yaml,41,yaml command,apply mon placement across all three hosts,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
+manifests/cephadm_add_osds.yaml,14,yaml command,apply OSD spec across all available devices,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
 manifests/cephadm_install.scala,58,apply command,allow the aes cephx cipher alongside aes256k (older clients),4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/cinder_ceph.scala,57,apply command,the $cephPool pool and the client.cinder cephx user,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/cinder_teardown.scala,105,apply command,delete the $cephPool pool and the client.cinder cephx user,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
@@ -372,7 +372,7 @@ manifests/rgw_single_node.scala,368,apply command,clear the Keystone API version
 manifests/rgw_single_node.scala,373,apply command,set the RGW Keystone options,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/rgw_single_node.scala,376,apply command,apply the RGW service,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/rgw_single_node.scala,384,apply command,wait for RGW to serve Swift on $rgwIp:$rgwPort,3,New general kinds,wait for port/HTTP,"waitFor (TCP port, or HTTP(S) status with a CA)",not started
-manifests/rgw_single_node.scala,377,apply command,restart RGW so it takes its new Keystone token and options,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,not started
+manifests/rgw_single_node.scala,377,apply command,restart RGW so it takes its new Keystone token and options,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/rgw_teardown.scala,55,apply command,remove the RGW service,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/rgw_teardown.scala,56,apply command,remove the RGW options from the monitors' configuration,4,New product-specific kinds,Ceph pool/key/orch,cephPool / cephKey / Ceph config option / orchestrator spec,done
 manifests/rgw_teardown.scala,62,apply command,"remove the helper, the state files and the CA copy",1,Existing kinds,directory/file,directory / file / authorizedKey / kernelModule / mount / pkg,done
@@ -414,24 +414,24 @@ manifests/heat_teardown.scala,106,apply command,remove Heat from Keystone,4,New 
 manifests/k8s_argocd.scala,346,RunCommand,create the Keycloak client argocd,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/k8s_monitoring.scala,351,RunCommand,create the Keycloak client grafana,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/k8s_oidc.scala,464,RunCommand,"create the realm k8s, the client, groups and test users",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/keycloak_single_node.scala,990,apply command,"realm $realm, client keystone, groups and the test users",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
-manifests/keycloak_single_node.scala,996,apply command,"identity provider, mapping and protocol in Keystone",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
-manifests/keycloak_teardown.scala,91,apply command,remove the Keycloak federation from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/keycloak_single_node.scala,990,apply command,"realm $realm, client keystone, groups and the test users",6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/keycloak_single_node.scala,996,apply command,"identity provider, mapping and protocol in Keystone",6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/keycloak_teardown.scala,91,apply command,remove the Keycloak federation from Keystone,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/magnum_single_node.scala,1230,apply command,register Magnum and its trustee domain in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/magnum_single_node.scala,856,apply command,make the Kubernetes node flavor,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/magnum_single_node.scala,867,apply command,make the Kubernetes node key pair,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/magnum_single_node.scala,1267,apply command,upload the Kubernetes node image to Glance,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
-manifests/magnum_single_node.scala,1273,apply command,make the cluster template,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
-manifests/magnum_teardown.scala,76,apply command,"delete the clusters, template and image",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/magnum_single_node.scala,1267,apply command,upload the Kubernetes node image to Glance,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/magnum_single_node.scala,1273,apply command,make the cluster template,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/magnum_teardown.scala,76,apply command,"delete the clusters, template and image",6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/magnum_teardown.scala,82,apply command,delete the Kubernetes node flavor,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/magnum_teardown.scala,83,apply command,delete the Kubernetes node key pair,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/magnum_teardown.scala,106,apply command,remove Magnum from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/manila_single_node.scala,944,apply command,register Manila in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/manila_single_node.scala,969,apply command,make sure the default share type exists,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/manila_single_node.scala,969,apply command,make sure the default share type exists,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/manila_teardown.scala,170,apply command,remove Manila from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/neutron_single_node.scala,1038,apply command,register Neutron in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/neutron_teardown.scala,118,apply command,remove Neutron from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/nova_compute_teardown.scala,79,apply command,remove the node's nova-compute service and Neutron agents,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/nova_compute_teardown.scala,79,apply command,remove the node's nova-compute service and Neutron agents,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/nova_single_node.scala,720,apply command,register Nova in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/nova_teardown.scala,102,apply command,remove Nova from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/octavia_single_node.scala,1326,apply command,register Octavia in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
@@ -440,8 +440,8 @@ manifests/octavia_single_node.scala,1063,apply command,make the amphora network 
 manifests/octavia_single_node.scala,1072,apply command,make the amphora management security group,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/octavia_single_node.scala,1082,apply command,make the health manager security group,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/octavia_single_node.scala,1092,apply command,make the amphora flavor,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/octavia_single_node.scala,1107,apply command,make the health manager port,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
-manifests/octavia_teardown.scala,95,apply command,delete the amphorae and the image,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/octavia_single_node.scala,1107,apply command,make the health manager port,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/octavia_teardown.scala,95,apply command,delete the amphorae and the image,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/octavia_teardown.scala,102,apply command,delete the amphora network,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/octavia_teardown.scala,104,apply command,delete the security group $g (two),4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/octavia_teardown.scala,106,apply command,delete the amphora flavor,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
@@ -454,34 +454,34 @@ manifests/skyline_single_node.scala,533,apply command,register the Skyline user 
 manifests/skyline_teardown.scala,76,apply command,remove the Skyline user from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/telemetry_single_node.scala,778,apply command,"register Aodh, Ceilometer and Prometheus in Keystone",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/telemetry_teardown.scala,147,apply command,"remove Aodh, Ceilometer and the Prometheus entry from Keystone",4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/trove_datastore.scala,355,apply command,register the mysql datastore version $mysqlVersion,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/trove_datastore.scala,355,apply command,register the mysql datastore version $mysqlVersion,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/trove_guest_image.scala,429,apply command,upload the image to Glance,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_guest_image.scala,435,apply command,make the flavor orphera.trove,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/trove_guest_image_teardown.scala,83,apply command,remove the mysql datastore from the trove database,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/trove_guest_image_teardown.scala,83,apply command,remove the mysql datastore from the trove database,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/trove_guest_image_teardown.scala,103,apply command,delete the guest image from Glance,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_guest_image_teardown.scala,103,apply command,delete the flavor orphera.trove,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_single_node.scala,727,apply command,register Trove in Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_single_node.scala,534,apply command,make the guest security group,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_single_node.scala,544,apply command,make the guest key pair,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/trove_single_node.scala,556,apply command,find the management network and write its ids,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",not started
+manifests/trove_single_node.scala,556,apply command,find the management network and write its ids,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/trove_teardown.scala,66,apply command,delete the guest security group,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_teardown.scala,67,apply command,delete the guest key pair,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/trove_teardown.scala,102,apply command,remove Trove from Keystone,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
-manifests/ceph-osd.yaml,58,yaml command,create OSD on /dev/sdb,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
+manifests/ceph-osd.yaml,58,yaml command,create OSD on /dev/sdb,6,Stays a command,YAML twin of a converted Scala playbook,stays: the YAML form is kept beside its Scala twin,not started
 manifests/kvm_autostart.scala,79,RunCommand,turn autostart $mode,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",done
-manifests/kvm_native_vm_provision.scala,415,RunCommand,destroy/undefine $vmName and its directory if they already exist,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_native_vm_provision.scala,433,RunCommand,"copy pristine base image, resize, create swap image",4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_native_vm_provision.scala,489,RunCommand,build the cidata ISO from the three rendered files,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_native_vm_provision.scala,498,RunCommand,virt-install $vmName and boot it,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_shutdown_all.scala,133,RunCommand,shut down the running VMs,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_start_all.scala,134,RunCommand,start the VMs,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_vm_reboot.scala,157,RunCommand,reboot $vmName ($mode),4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_vm_start.scala,126,RunCommand,start $vmName if it is not already running,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_vm_stop.scala,87,RunCommand,shut down $vmName,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_zfs_vm_provision.scala,403,RunCommand,destroy/undefine $vmName and its zfs filesystem if they already exist,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_zfs_vm_provision.scala,421,RunCommand,"copy pristine base image, resize, create swap image",4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_zfs_vm_provision.scala,477,RunCommand,build the cidata ISO from the three rendered files,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
-manifests/kvm_zfs_vm_provision.scala,486,RunCommand,virt-install $vmName and boot it,4,New product-specific kinds,VM (libvirt),"libvirt VM (defined, running, autostart)",not started
+manifests/kvm_native_vm_provision.scala,415,RunCommand,destroy/undefine $vmName and its directory if they already exist,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_native_vm_provision.scala,433,RunCommand,"copy pristine base image, resize, create swap image",6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_native_vm_provision.scala,489,RunCommand,build the cidata ISO from the three rendered files,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_native_vm_provision.scala,498,RunCommand,virt-install $vmName and boot it,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_shutdown_all.scala,133,RunCommand,shut down the running VMs,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_start_all.scala,134,RunCommand,start the VMs,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_vm_reboot.scala,157,RunCommand,reboot $vmName ($mode),6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_vm_start.scala,126,RunCommand,start $vmName if it is not already running,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_vm_stop.scala,87,RunCommand,shut down $vmName,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_zfs_vm_provision.scala,403,RunCommand,destroy/undefine $vmName and its zfs filesystem if they already exist,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_zfs_vm_provision.scala,421,RunCommand,"copy pristine base image, resize, create swap image",6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_zfs_vm_provision.scala,477,RunCommand,build the cidata ISO from the three rendered files,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
+manifests/kvm_zfs_vm_provision.scala,486,RunCommand,virt-install $vmName and boot it,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/neutron_single_node.scala,937,apply command,make $providerNic an address-less layer-2 port,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
 manifests/neutron_single_node.scala,849,apply command,make the flat provider network with its subnet,4,New product-specific kinds,Keystone/OpenStack entries,"Keystone service/endpoint/user/role, and other OpenStack entries",done
 manifests/neutron_single_node.scala,943,apply command,create $providerBridge with $providerNic as its port,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
@@ -489,7 +489,7 @@ manifests/neutron_teardown.scala,130,apply command,delete the Open vSwitch bridg
 manifests/nova_compute.scala,933,apply command,make $providerNic an address-less layer-2 port,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
 manifests/nova_compute.scala,939,apply command,let nova-compute reach Open vSwitch over loopback TCP,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
 manifests/nova_compute.scala,939,apply command,create $providerBridge with $providerNic as its port,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
-manifests/octavia_single_node.scala,1367,apply command,plug the health manager port into br-int,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,not started
+manifests/octavia_single_node.scala,1367,apply command,plug the health manager port into br-int,6,Stays a command,"Guarded helper, action or large script",stays a command,not started
 manifests/octavia_teardown.scala,134,apply command,remove the health manager port o-hm0 from br-int,4,New product-specific kinds,network (OVS bridge/port),OVS bridge / port,done
 manifests/CommandHealthCheck.yaml,16,yaml command,secondaries,5,Checks that stay scripts,wait/check,a check against a service API or image; could share a generic check-with-retry,not started
 manifests/apt_cache.scala,85,apply command,tunnelling through the cache is allowed,5,Checks that stay scripts,wait/check,a check against a service API or image; could share a generic check-with-retry,not started

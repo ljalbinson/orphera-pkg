@@ -161,6 +161,23 @@ otherwise need only typed actions, so that those descriptions can run without `r
    `rabbitmqVhost`/`rabbitmqUser`, certificates, `aptRepository` and archive.
 4. Group 4, only if product-specific kinds are wanted.
 
+Status of group 4 (2026-11-28): done, with 113 steps converted to typed kinds (Ceph, Helm and Kubernetes objects,
+OpenStack entries, Keycloak realm, clients and users, Open vSwitch, libvirt autostart and others). The 35 steps that
+were left are moved to group 6 and stay commands:
+
+- 12 `apply command` steps that already run a guarded, idempotent helper script of one product (the Keycloak to Keystone
+  federation, the Magnum node image and cluster template, the Manila share type, the Nova compute and Trove datastore
+  removals, the Octavia health manager port and the three teardowns that delete a service's API objects). A typed kind
+  would need a new API client that only one manifest uses.
+- 14 KVM steps: start, stop, reboot, shut down all, start all, and the provisioning scripts. These are actions or large
+  scripts, not states.
+- 7 steps of the YAML playbooks `ceph-health-fixes`, `cephadm_add_mons`, `cephadm_add_osds` and `ceph-osd`. Each has a
+  Scala twin that is converted; the YAML form is kept on purpose (it shows that playbooks can be written in YAML, it is
+  what `orphera registry` and `ansible-compare/` compare against, and `manifests/ceph.sh` and `utils/cmd` call it).
+- 1 RGW restart, an action notified by the steps before it, and 1 Octavia plug-in step for `br-int`.
+
+Group 1 still has 11 open steps (the write-and-restart steps that need a templated content kind).
+
 Each step as in the typed-actions plan: its own branch, the Go agent and the Scala agent together, cases in the shared
 table, verified on the lab with the descriptions it converts (for example `glance_database.scala` and
 `glance_teardown.scala` for the SQL and container kinds), then merged.
