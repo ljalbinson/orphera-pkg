@@ -3298,7 +3298,10 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
             case Some(ApplyResource.Content.Hidden(secret)) => secret.reveal
             case other => s"not hidden text: $other"
         case other => s"not a file: $other"
-      def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
+      def part(
+          r: ApplyResource,
+          pick: ApplyResource.Command => String
+      ): String =
         r match
           case c: ApplyResource.Command => pick(c)
           case other                    => s"not a command: $other"
@@ -3322,7 +3325,11 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           List(redirect),
           groupsMapper = mapper
         )
-      def helperRun(h: ApplyResource, name: String, arg: String): (Int, String) =
+      def helperRun(
+          h: ApplyResource,
+          name: String,
+          arg: String
+      ): (Int, String) =
         val script = dir.resolve(s"$name.py")
         Files.writeString(script, fileText(h))
         runShell(s"python3 -I $script $arg")
@@ -3374,7 +3381,8 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           helperRun(moved, "h3", "ensure")._1 == 0 &&
           helperRun(moved, "h3", "check")._1 == 0
       )
-      val (noMapper, _) = client("another", redirect = "https://other/cb", mapper = false)
+      val (noMapper, _) =
+        client("another", redirect = "https://other/cb", mapper = false)
       check(
         "keycloakClient: without the mapper the check passes and ensure still succeeds",
         helperRun(noMapper, "h4", "check")._1 == 0 &&
@@ -3385,7 +3393,8 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
         "keycloakClient: a missing realm fails ensure and the check",
         helperRun(noRealm, "h5", "check")._1 != 0 &&
           helperRun(noRealm, "h5", "ensure")._1 != 0 &&
-          helperRun(noRealm, "h5", "ensure")._2.contains("realm nope not found"),
+          helperRun(noRealm, "h5", "ensure")._2
+            .contains("realm nope not found"),
         helperRun(noRealm, "h5", "ensure").toString
       )
       check(
@@ -3434,7 +3443,11 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           helperRun(pub, "p1", "check")._1 == 0 &&
           part(pubEnsure, _.run).contains("orphera-keycloak-kubernetes")
       )
-      def realmOf(pw: String, admin: String = "adminpw", realm: String = "k8s") =
+      def realmOf(
+          pw: String,
+          admin: String = "adminpw",
+          realm: String = "k8s"
+      ) =
         Resources.keycloakRealm(
           "realm",
           s"http://127.0.0.1:$port",

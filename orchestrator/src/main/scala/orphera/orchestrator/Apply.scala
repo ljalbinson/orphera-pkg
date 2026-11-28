@@ -1509,12 +1509,12 @@ print('client %s in realm %s ready' % (SPEC['clientId'], REALM))
     * the Keycloak playbooks), as a description: the confidential client
     * `clientId` called `name`, with the standard flow only, `secret` as its
     * secret, `rootUrl` and `baseUrl`, the given redirect URIs and web origins
-    * (by default the root URL), a post-logout redirect to any path under the root URL, and, with
-    * `groupsMapper`, a mapper that puts the user's groups in the `groups` claim
-    * (names, not paths). `keycloak` is the base URL such as
-    * `https://tst26.example.com:8443`, `ca` the CA file that verifies it, and
-    * `adminPassword` the password of the master realm's `admin`. The result is
-    * the helper (a root-only script that holds both secrets) and the command
+    * (by default the root URL), a post-logout redirect to any path under the
+    * root URL, and, with `groupsMapper`, a mapper that puts the user's groups
+    * in the `groups` claim (names, not paths). `keycloak` is the base URL such
+    * as `https://tst26.example.com:8443`, `ca` the CA file that verifies it,
+    * and `adminPassword` the password of the master realm's `admin`. The result
+    * is the helper (a root-only script that holds both secrets) and the command
     * that runs it. The command is `unchanged` while the client, its secret and
     * the mapper already are as described; a missing realm fails it.
     */
@@ -1841,15 +1841,15 @@ else:
     s"/usr/local/sbin/orphera-keycloak-realm-$realm"
 
   /** A Keycloak realm with its groups and users, as a description: the realm
-    * `realm` (made with `displayName` if missing; an existing one is kept as
-    * it is), each of `groups`, and each user with exactly the group asked for
-    * and the password given. `keycloak`, `adminPassword` and `ca` are as for
+    * `realm` (made with `displayName` if missing; an existing one is kept as it
+    * is), each of `groups`, and each user with exactly the group asked for and
+    * the password given. `keycloak`, `adminPassword` and `ca` are as for
     * `keycloakClient`. The result is the helper (root-only, it holds the
     * passwords) and the command that runs it. The command is `unchanged` while
-    * the realm, the groups and the users (enabled, name, address, group)
-    * exist as described; with `loginClient` (a client of the realm that allows
-    * the password grant, made after this step) it also logs in as each user
-    * to prove the password, so a changed password is put right. Without
+    * the realm, the groups and the users (enabled, name, address, group) exist
+    * as described; with `loginClient` (a client of the realm that allows the
+    * password grant, made after this step) it also logs in as each user to
+    * prove the password, so a changed password is put right. Without
     * `loginClient` passwords are only set when something else is missing.
     */
   def keycloakRealm(
@@ -1886,7 +1886,9 @@ else:
       ).mkString(", ") + "}"
     val spec = "{" + List(
       "\"displayName\": " + pyString("displayName", displayName),
-      "\"groups\": " + groups.map(pyString("a group", _)).mkString("[", ", ", "]"),
+      "\"groups\": " + groups
+        .map(pyString("a group", _))
+        .mkString("[", ", ", "]"),
       "\"users\": " + users.map(userSpec).mkString("[", ", ", "]"),
       "\"loginClient\": " + loginClient.fold("None")(pyString("a client", _))
     ).mkString(", ") + "}"
@@ -4000,11 +4002,10 @@ esac
       timeout = timeout
     )
 
-  /** Libvirt's autostart (start the VM when the hypervisor boots) for the
-    * named domains, or for every domain defined on the node when `vms` is
-    * empty. Running state is not changed. A name that is not defined on the
-    * node fails the step. Unchanged when every domain already has the asked
-    * setting.
+  /** Libvirt's autostart (start the VM when the hypervisor boots) for the named
+    * domains, or for every domain defined on the node when `vms` is empty.
+    * Running state is not changed. A name that is not defined on the node fails
+    * the step. Unchanged when every domain already has the asked setting.
     *
     * @param vms
     *   libvirt domain names (letters, digits, `.`, `_`, `-`)
