@@ -10,27 +10,57 @@ library that anyone can contribute to is a supply-chain problem first and an
 extensibility problem second. The design is therefore about what a contribution is
 allowed to do, not about how it is loaded.
 
-## Three kinds of contribution
+## What a public contribution can be (decided 2026-11-28)
 
-1. **Scala composition modules** (the main route for public contributions).
-   Source files that export functions returning `List[ApplyResource]`, built only
-   from the core kinds (`file`, `directory`, `service`, `pkg`, and so on). They are
-   compiled with the manifests, with `-Werror`, tested in the `ApplyCheck` style,
-   and take parameters and branch like any Scala. They run in the orchestrator, so
-   they are contained by rule (see below), not by a sandbox: the JVM has none.
-2. **Script modules** (for logic that must run on the node and the core kinds
-   cannot express). A directory with a manifest, a typed parameter schema, a
-   `check` script and an `ensure` script, declared effects, and tests. The
-   orchestrator generates the DSL function from the schema. This is the pattern
-   the product kinds already follow (a root-only helper with `ensure | check`
-   modes, run as `command(label, "<helper> ensure", unless = "<helper> check")`).
-   `keycloakClient`, `rabbitAccount` and `sqlDatabase` are script modules in
-   everything but packaging. Strictest review.
-3. **Core kinds**: node-side Scala in the tree, tested by `ApplyCheck` and
-   `AgentTypedCheck`. A module that proves widely useful graduates here.
+The agent runs a **closed set of typed operations**. No contribution of any kind
+adds code that runs on a node, and no script runs on an agent because a module
+asked for it.
 
-No kind of contribution loads compiled code into the root agent, and none is
-accepted as a binary.
+1. **Scala composition modules** are the only public contribution. Source files
+   that export functions returning `List[ApplyResource]`, built only from the
+   agent's existing operations (`file`, `directory`, `service`, `pkg`, and so on).
+   They are compiled with the manifests, with `-Werror`, tested in the
+   `ApplyCheck` style, and take parameters and branch like any Scala. They run
+   in the orchestrator, so they are contained by rule (see below), not by a
+   sandbox: the JVM has none.
+2. **Core primitives** are the way the agent's vocabulary grows. A new node-side
+   operation is proposed by pull request, reviewed in the tree, and ships in the
+   agent. It is never something a contributor can add alone.
+
+Script modules (a `check` and an `ensure` script run on the node) were considered
+and rejected: they are a root script run on the agent, which is what the typed
+operations exist to avoid.
+
+### What a new primitive has to meet
+
+- Typed parameters, validated on the agent as well as on the orchestrator.
+- A bounded effect, with the paths or services it can touch stated.
+- No generic "run this" or "evaluate this" input: no shell string, SQL string or
+  HTTP body is passed through.
+- Tests in `AgentTypedCheck` style, including the cases it must refuse.
+
+### The agent enforces the closed set
+
+The orchestrator sends a per-run allowlist of kinds, and the agent refuses any
+kind outside its built-in set. The surface a node exposes is then visible,
+stated, and testable.
+
+### The known gap: the shell-backed kinds
+
+Today 56 kinds in `Resources` (`sqlDatabase`, `keystoneEntries`, `keycloakClient`,
+the `ceph*`, `openstack*`, `ovs*` and `libvirt*` kinds, `waitForHttp` and so on)
+are built on `command`: a script, often a root-only Python helper, run as root
+through the agent. They are in the tree and reviewed, and that is the only reason
+they are acceptable. The rule is:
+
+- **No public contribution can be built on `command` or a shell-backed kind's
+  helper**, and a composition module may not call `command`.
+- **The shell-backed kinds shrink over time**, each becoming a typed agent-side
+  operation. This is the privilege split. It is large (the Keycloak and Keystone
+  helpers speak HTTP, and each would be rewritten in Scala with typed parameters)
+  and is not started. The order proposed is by the number of descriptions freed
+  from needing `run`: `sqlDatabase` (16), then `rabbitAccount` (26), the
+  container-unit kinds (29), and `keystoneEntries` (34).
 
 ## Trust
 
@@ -38,35 +68,29 @@ accepted as a binary.
 - Modules are vendored into the repository and pinned by content hash
   (`orphera module add name@sha256:...`). Nothing is fetched at run time, and
   nothing runs unless pinned. This works air-gapped.
-- Publisher signatures are checked when a module is added. The agent checks the
-  hash of a script module before it runs, so a compromised index cannot change
-  what runs.
+- Publisher signatures are checked when a module is added.
 - Composition modules are contained by a compile-time rule (a scalafix rule run in
   CI): inside module packages, no `java.io`, `java.nio.file`, `sys.process`,
   networking, reflection or class loading. A module can only construct
   `ApplyResource` values.
-- Script modules declare the paths they touch, the packages they need and the
-  hosts they contact. `--check` shows these. Secrets reach a module only through
-  declared parameters and are never logged.
 - Parameter types (identifier, port, path, url, printable ASCII) are enforced
-  centrally. The hand-written validators (`pyString`, `keystoneName`) become
-  schema types.
+  centrally, on the orchestrator and again on the agent. The hand-written
+  validators (`pyString`, `keystoneName`) become shared types.
 
 ## Conformance
 
 `orphera module test` and CI check, for every module:
 
-- `check` has no side effects;
-- `ensure` run twice reports "unchanged" the second time;
-- `check` passes after `ensure`;
-- script modules run under `python3 -I` or POSIX `sh` only.
+- the description is valid and uses no `command`;
+- a second run of it against a fake node reports "unchanged";
+- the containment lint passes.
 
 ## How it serves the aim of getting rid of `command`
 
-A local module becomes the sanctioned replacement for a one-off shell step: a
-script that is really needed moves into a module with a schema and tests rather
-than staying as an inline `command`. The ratchet (`docs/commands-allowed.txt`)
-stays as it is; modules are what "last resort" turns into.
+The ratchet (`docs/commands-allowed.txt`) stays as it is. A step that needs
+something the operations cannot do is not solved by a module with a script: it is
+solved by a new core primitive, or it stays a counted `command` in the tree until
+one exists.
 
 ## Where modules and their documentation live (decided 2026-11-28)
 
@@ -75,8 +99,7 @@ stays as it is; modules are what "last resort" turns into.
   `io.github.<name>` one), so the same coordinates can later be published to Maven
   Central, which verifies namespace ownership.
 - **Nexus is the first and only artifact store.** A hosted Maven repository holds
-  the modules: a `-sources` jar for a Scala composition module, and a zip with the
-  manifest and the `check` and `ensure` scripts for a script module. Consumers use
+  the modules, each a `-sources` jar of a Scala composition module. Consumers use
   one group repository URL with anonymous read access. A site that is offline
   proxies it with its own Nexus.
 - **Only CI writes to Nexus.** Contributors send pull requests; CI builds the
@@ -108,14 +131,16 @@ stays as it is; modules are what "last resort" turns into.
 
 ## To decide
 
-- Script languages allowed: proposed `python3 -I` and POSIX `sh` only.
 - Namespaces per publisher (`publisher/name`), with the core kinds reserved.
-- Whether script modules run on the agent only, or also on the orchestrator.
 - How the scalafix rule treats a module that needs to read a file at describe time
   (proposed: not allowed; use a parameter).
+- Whether the per-run allowlist is signed by the orchestrator, and how the agent
+  holds its built-in set (proposed: a list in the agent, checked by a test).
 
 ## First step, when decided
 
-Repackage one existing kind, `keycloakClient`, as a script module and make the
-generated DSL function behave identically, to test the format before anything
-public exists. No new features.
+Not a module. Two small things first, neither adding features:
+
+1. The per-run allowlist of kinds, enforced by the agent, with refusal tests.
+2. The containment lint, run over a first composition module taken from an
+   existing manifest (one built only from native kinds).
