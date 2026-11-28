@@ -3460,6 +3460,7 @@ esac
       s"""V="virsh -c qemu:///system"
          |names="${vms.distinct.mkString(" ")}"
          |if [ -z "$$names" ]; then names=$$($$V list --all --name 2>/dev/null | tr -s '\n ' ' '); fi
+         |names=$$(echo $$names)
          |want=$want""".stripMargin
     command(
       label,
