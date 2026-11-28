@@ -52,6 +52,14 @@ time. `policy-info` already shows who is on what.
 **Go agent first.** The Go agent is the default for `deploy-agent`. The Scala agent was left on the shell path at first;
 it has had the same typed calls and path limits since 0.1.218 (see Status), so a node on either agent behaves the same.
 
+## Where it stands (2026-11-28)
+
+The native kinds (file, directory, symlink, line, sysctl, kernel module, authorized key, user, group, mount, package,
+service) are typed actions. The product kinds built since (`sqlDatabase`, `keystoneEntries`, `helmRelease` and the rest,
+see `docs/COMMAND-CONVERSION-PLAN.md`) are shell-backed: a description that uses one still needs `run`. Of the 84 apply
+descriptions, 1 has none; making `sqlDatabase`, `rabbitAccount`, `containerUnits` and `keystoneEntries` agent actions
+would free 34.
+
 ## Phases
 
 Each phase is its own branch, is verified on the lab, and is merged before the next.
