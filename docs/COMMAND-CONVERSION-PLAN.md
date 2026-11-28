@@ -19,7 +19,7 @@ their files, so the row no longer matches a command. `docs/command-conversion.xl
 step stay scripts (no typed kind for a selective fstab edit, a generated file or a ConfigMap edit) but are guarded
 commands in a `Task.Apply`, so a node that is already set up reports them unchanged.
 
-The 12 open group 1 steps:
+The 12 group 1 steps that were open on 2026-11-24 (now moved to group 6, see the status of group 4 below):
 
 | Steps | Why open |
 |---|---|
@@ -176,7 +176,11 @@ were left are moved to group 6 and stay commands:
   what `orphera registry` and `ansible-compare/` compare against, and `manifests/ceph.sh` and `utils/cmd` call it).
 - 1 RGW restart, an action notified by the steps before it, and 1 Octavia plug-in step for `br-int`.
 
-Group 1 still has 11 open steps (the write-and-restart steps that need a templated content kind).
+Group 1 is closed the same way (2026-11-28). Its last 11 steps are moved to group 6: 6 steps of YAML playbooks (their
+Scala twins are converted), 3 restarts inside rolling upgrades (`cephadm_mon_rolling_upgrade`,
+`mariadb_galera_rolling_restart`: actions, not states), the `mv` of the stock repository files in `rpm_cache_clients`
+(its description keeps a `dnf clean` command whatever is done to it) and the `daemon-reload` of `apply_kinds_demo`.
+Nothing in the plan is open any more: every step is converted, or stays a command for a reason given above.
 
 Each step as in the typed-actions plan: its own branch, the Go agent and the Scala agent together, cases in the shared
 table, verified on the lab with the descriptions it converts (for example `glance_database.scala` and
