@@ -67,5 +67,8 @@ object glance_teardown extends OrpheraApply:
       val cleaned = (dirs.map(absentDirectory(_, recursive = true)) :+
         absentFile(helper) :+ absentFile(keystoneHelperPath("glance")))
         .map(_.after(stopped*))
-      val removedImage = absentContainerImage("remove the glance-api image", image).after(stopped*)
+      val removedImage =
+        absentContainerImage("remove the glance-api image", image).after(
+          stopped*
+        )
       List(unregistered) ++ stopped ++ cleaned ++ List(removedImage)

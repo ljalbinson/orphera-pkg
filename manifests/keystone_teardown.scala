@@ -66,5 +66,6 @@ object keystone_teardown extends OrpheraApply:
         absentFile("/etc/pki/ca-trust/source/anchors/orphera-test-ca.crt")
           .notifies(updateTrust)
       ).map(_.after(stopped*))
-      val image_ = absentContainerImage("remove the keystone image", image).after(stopped*)
+      val image_ =
+        absentContainerImage("remove the keystone image", image).after(stopped*)
       stopped ++ cleaned ++ List(updateTrust.after(cleaned*), image_)

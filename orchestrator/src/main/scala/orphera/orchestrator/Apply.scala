@@ -4517,7 +4517,8 @@ esac
     command(
       label,
       s"podman rmi -f $name",
-      onlyIf = s"command -v podman >/dev/null 2>&1 && podman image exists $name",
+      onlyIf =
+        s"command -v podman >/dev/null 2>&1 && podman image exists $name",
       timeout = 120
     )
 
