@@ -4555,11 +4555,11 @@ esac
 
   /** Fills a pull-through registry cache that runs on this node, as a
     * description: each repository in `repositories` (for example
-    * `openstack.kolla/keystone`) is pulled at `tag` through
-    * `localhost:<port>`, so the registry fetches it from upstream and keeps the
-    * layers, and the node's own copy is then removed. It runs only when the
-    * registry's catalog does not list every repository, so a run with the
-    * cache warm changes nothing. The registry must already answer on the port.
+    * `openstack.kolla/keystone`) is pulled at `tag` through `localhost:<port>`,
+    * so the registry fetches it from upstream and keeps the layers, and the
+    * node's own copy is then removed. It runs only when the registry's catalog
+    * does not list every repository, so a run with the cache warm changes
+    * nothing. The registry must already answer on the port.
     */
   def warmImageCache(
       label: String,
@@ -4569,7 +4569,10 @@ esac
       hint: String = "",
       timeout: Int = 3600
   ): ApplyResource =
-    require(repositories.nonEmpty, "warmImageCache needs at least one repository")
+    require(
+      repositories.nonEmpty,
+      "warmImageCache needs at least one repository"
+    )
     require(port > 0 && port < 65536, s"warmImageCache: bad port $port")
     require(
       repositories.forall(_.matches("[A-Za-z0-9._/-]+")),
