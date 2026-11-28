@@ -31,6 +31,7 @@ before_script:
     - utils/check-no-secrets.sh
     - utils/spdx.py --check
     - bash utils/test-shell-sources.sh
+    - bash utils/test-check-commands.sh
     - sbt clean compile "scalafixAll --check" test
     - apt-get install -y -qq make rpm
     - make deb rpm cli-package
