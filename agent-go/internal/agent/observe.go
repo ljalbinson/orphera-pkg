@@ -110,6 +110,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeRabbitAccount(it.Target, it.Args)
 	case "rabbit_exists":
 		return observeRabbitExists(it.Target, it.Args["user"])
+	case "container":
+		return observeContainer(it.Target)
+	case "container_images":
+		return observeContainerImages(it.Target)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

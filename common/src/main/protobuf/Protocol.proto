@@ -215,6 +215,11 @@ message Event {
 // args has user and password; for rabbit_exists (the vhost or the user is
 // there; a node with no running `rabbitmq` container has neither) target is
 // the vhost and args has user.
+// For container (a container of that name exists, as `podman container exists`
+// says; no podman means no) target is the name and the value is exists
+// yes/no; for container_images target is the image references, comma
+// separated, and the values are missing and present (comma separated lists of
+// the references the node lacks and has).
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -515,6 +520,43 @@ message ApplyRabbitRequest {
   repeated RabbitAction actions = 1;
 }
 
+// Removes a container or an image, or pulls an image, by running `podman`
+// itself with fixed argument lists (no shell). It is its own policy operation,
+// `apply-containers`, since an image the node pulls runs as root. Removing a
+// container (`podman rm -f`) or an image (`podman rmi -f`) that is not there,
+// or on a node without podman, is not an error. A pull of an image the node
+// already has does nothing; otherwise it is tried `attempts` times (default
+// 3), `pause_seconds` apart (default 15), and `hint` is part of the message
+// when the last try fails. A container name is letters, digits, underscores,
+// dots and hyphens; an image reference has no space or quote and does not
+// start with a hyphen.
+message RemoveContainer {
+  string name = 1;
+}
+
+message RemoveImage {
+  string image = 1;
+}
+
+message PullImage {
+  string image = 1;
+  int32 attempts = 2;
+  int32 pause_seconds = 3;
+  string hint = 4;
+}
+
+message ContainerAction {
+  oneof action {
+    RemoveContainer remove_container = 1;
+    RemoveImage remove_image = 2;
+    PullImage pull_image = 3;
+  }
+}
+
+message ApplyContainersRequest {
+  repeated ContainerAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -539,5 +581,6 @@ service Agent {
   rpc ApplySoftware(ApplySoftwareRequest) returns (ApplyReply);
   rpc ApplyDatabase(ApplyDatabaseRequest) returns (ApplyReply);
   rpc ApplyRabbit(ApplyRabbitRequest) returns (ApplyReply);
+  rpc ApplyContainers(ApplyContainersRequest) returns (ApplyReply);
 }
 

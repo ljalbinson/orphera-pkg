@@ -88,6 +88,7 @@ object Policy:
     "apply-software" -> Set("ApplySoftware"),
     "apply-database" -> Set("ApplyDatabase"),
     "apply-rabbit" -> Set("ApplyRabbit"),
+    "apply-containers" -> Set("ApplyContainers"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

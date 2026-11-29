@@ -312,6 +312,49 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A container gone from the node: `podman rm -f` when podman has one of that
+    * name. The agent runs podman itself (ApplyContainers, policy operation
+    * `apply-containers`); an agent without it gets the same as a script.
+    */
+  final case class ContainerAbsent(
+      label: String,
+      container: String,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"container_absent[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
+  /** Container images on the node, present (each missing one pulled, with
+    * retries, through `ApplyContainers`) or gone (`podman rmi -f`). `hint` is
+    * part of the message of a pull that fails.
+    */
+  final case class ContainerImages(
+      label: String,
+      images: List[String],
+      hint: String,
+      present: Boolean,
+      timeout: Int,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"container_images[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
+  /** Reloads systemd's units (`daemon-reload`), only when a resource that
+    * notifies it changed, as the agent's `ApplySoftware` does it.
+    */
+  final case class SystemdReload(
+      label: String,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"systemd_reload[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** MariaDB databases and the user who owns them, present (the databases made,
     * the user given `password` and all privileges on each) or gone. `via` is
     * the address clients use, such as the VIP, for the real login that proves a
@@ -5210,22 +5253,16 @@ esac
       units.forall((u, c) =>
         u.nonEmpty && !u.exists(ch => ch.isWhitespace || ch == '/') &&
           !c.exists(_.isWhitespace)
-      ) && extraContainers.forall(c => c.nonEmpty && !c.exists(_.isWhitespace)),
+      ) && extraContainers.forall(c => c.nonEmpty && !c.exists(_.isWhitespace)) &&
+        (units.map(_._2) ++ extraContainers).forall(c =>
+          c.isEmpty || c.matches("[A-Za-z0-9][A-Za-z0-9_.-]*")
+        ),
       s"absentContainerUnits: a unit or container name with a space or a slash in $units $extraContainers"
     )
     def removal(container: String): ApplyResource =
-      val name = Apply.quote(container)
-      command(
-        s"remove the $container container",
-        s"podman rm -f $name",
-        onlyIf =
-          s"command -v podman >/dev/null 2>&1 && podman container exists $name"
-      )
-    val reload = command(
-      "reload systemd after the unit files were removed",
-      "systemctl daemon-reload",
-      onChangeOnly = true
-    )
+      ContainerAbsent(s"remove the $container container", container)
+    val reload =
+      SystemdReload("reload systemd after the unit files were removed")
     val each = units.flatMap { (unit, container) =>
       val stopped = service(unit, Some(false), Some(false))
       val file = absentFile(s"/etc/systemd/system/$unit.service")
@@ -5245,17 +5282,10 @@ esac
     */
   def absentContainerImage(label: String, image: String): ApplyResource =
     require(
-      image.nonEmpty && !image.exists(c => c.isWhitespace || c == '\''),
-      s"absentContainerImage: an image reference with a space or a quote in '$image'"
+      image.matches("[A-Za-z0-9][A-Za-z0-9._/:@+-]*"),
+      s"absentContainerImage: not an image reference: '$image'"
     )
-    val name = Apply.quote(image)
-    command(
-      label,
-      s"podman rmi -f $name",
-      onlyIf =
-        s"command -v podman >/dev/null 2>&1 && podman image exists $name",
-      timeout = 120
-    )
+    ContainerImages(label, List(image), "", present = false, timeout = 120)
 
   /** Has the container images on the node, as a description: every reference in
     * `images` is pulled with `podman pull` (three tries, with a pause, through
@@ -5272,21 +5302,10 @@ esac
   ): ApplyResource =
     require(images.nonEmpty, "pullImages needs at least one image")
     require(
-      images.forall(i =>
-        i.nonEmpty && !i.exists(c => c.isWhitespace || c == '\'')
-      ),
-      s"pullImages: an image reference with a space or a quote in $images"
+      images.forall(_.matches("[A-Za-z0-9][A-Za-z0-9._/:@+-]*")),
+      s"pullImages: not an image reference in $images"
     )
-    val refs = images.map(Apply.quote).mkString(" ")
-    val where = if hint.isEmpty then "the image names in the manifest" else hint
-    val present =
-      s"""for img in $refs; do podman image exists "$$img" || exit 1; done"""
-    val run =
-      s"""${kolla.Pull.shellFunction(where)}
-         |for img in $refs; do
-         |  podman image exists "$$img" || pull_retry "$$img" || exit 1
-         |done""".stripMargin
-    command(label, run, unless = present, timeout = timeout)
+    ContainerImages(label, images, hint, present = true, timeout = timeout)
 
   /** Fills a pull-through registry cache that runs on this node, as a
     * description: each repository in `repositories` (for example
@@ -5608,6 +5627,11 @@ object ApplyPlan:
             _.exists(_.isWhitespace)
           )
         then problems += s"${m.id}: no whitespace in an fstab field"
+      case c: ApplyResource.ContainerAbsent =>
+        if c.container.isEmpty then problems += s"${c.id}: no container"
+      case c: ApplyResource.ContainerImages =>
+        if c.images.isEmpty then problems += s"${c.id}: no images"
+      case _: ApplyResource.SystemdReload => ()
       case a: ApplyResource.RabbitAccount =>
         if a.label.trim.isEmpty then problems += "a rabbit account has no label"
       case d: ApplyResource.SqlDatabase =>
@@ -5638,6 +5662,7 @@ object ApplyPlan:
           case None =>
             problems += s"${r.id} notifies $t, which is not described"
           case Some(c: ApplyResource.Command) if c.onChangeOnly => ()
+          case Some(_: ApplyResource.SystemdReload)             => ()
           case Some(_: ApplyResource.Service)                   => ()
           case Some(_)                                          =>
             problems += s"${r.id} notifies $t, which is not a service or an onChangeOnly command"
@@ -5647,6 +5672,11 @@ object ApplyPlan:
       .foreach(c =>
         if !rs.exists(_.triggers.contains(c.id)) then
           problems += s"${c.id} is onChangeOnly but nothing notifies it"
+      )
+    rs.collect { case c: ApplyResource.SystemdReload => c }
+      .foreach(c =>
+        if !rs.exists(_.triggers.contains(c.id)) then
+          problems += s"${c.id} is only run when notified but nothing notifies it"
       )
 
     val found = problems.result()
@@ -5878,6 +5908,12 @@ enum RabbitChange:
   case Ensure(vhost: String, user: String, password: String)
   case Drop(vhost: String, user: String)
 
+/** A change the agent's `ApplyContainers` makes itself (see Protocol.proto). */
+enum ContainerChange:
+  case RemoveContainer(name: String)
+  case RemoveImage(image: String)
+  case Pull(image: String, hint: String)
+
 /** One node, as the engine sees it: how to read it and change it. The real one
   * runs shell commands and writes files through the agent; checks use a fake.
   */
@@ -5937,6 +5973,14 @@ trait ApplyTarget:
   def software(
       label: String,
       @scala.annotation.unused changes: List[SoftwareChange],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
+  /** The same for containers and images (`ApplyContainers`). */
+  def containers(
+      label: String,
+      @scala.annotation.unused changes: List[ContainerChange],
       fallback: String,
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
@@ -6067,6 +6111,9 @@ object Apply:
 
     /** The same through `ApplySoftware`. */
     case Software(changes: List[SoftwareChange], fallback: String)
+
+    /** The same through `ApplyContainers`. */
+    case Containers(changes: List[ContainerChange], fallback: String)
 
     /** The same through `ApplyRabbit`. */
     case Rabbit(changes: List[RabbitChange], fallback: String)
@@ -6420,6 +6467,23 @@ object Apply:
           case m: Mount         => IO.pure(compareMount(m, seen))
           case d: SqlDatabase   => IO.pure(compareSql(d, seen))
           case a: RabbitAccount => IO.pure(compareRabbit(a, seen))
+          case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
+          case c: ContainerImages => IO.pure(compareImages(c, seen))
+          case _: SystemdReload =>
+            IO.pure(
+              Right(
+                Difference(
+                  List("reloaded"),
+                  List(
+                    Action.Software(
+                      List(SoftwareChange.ReloadUnits),
+                      "systemctl daemon-reload"
+                    )
+                  ),
+                  Nil
+                )
+              )
+            )
 
   private def shellOf(
       changes: List[String],
@@ -6600,6 +6664,87 @@ object Apply:
         detail
       )
     )
+
+  private def imageList(images: List[String]): String =
+    images.map(quote).mkString(" ")
+
+  /** What an agent without `ApplyContainers` runs to pull the images: the ones
+    * the node lacks, each tried `kolla.Pull.Attempts` times.
+    */
+  private[orchestrator] def pullScript(
+      images: List[String],
+      hint: String
+  ): String =
+    val where = if hint.isEmpty then "the image names in the manifest" else hint
+    s"""${kolla.Pull.shellFunction(where)}
+       |for img in ${imageList(images)}; do
+       |  podman image exists "$$img" || pull_retry "$$img" || exit 1
+       |done""".stripMargin
+
+  private def compareContainer(
+      c: ApplyResource.ContainerAbsent,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            Right(
+              Difference(
+                List("removed"),
+                List(
+                  Action.Containers(
+                    List(ContainerChange.RemoveContainer(c.container)),
+                    s"podman rm -f ${quote(c.container)}"
+                  )
+                ),
+                Nil
+              )
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareImages(
+      c: ApplyResource.ContainerImages,
+      seen: Observed
+  ): Either[String, Difference] =
+    def names(kv: Map[String, String], k: String): List[String] =
+      kv.getOrElse(k, "").split(",").toList.filter(_.nonEmpty)
+    seen match
+      case Observed.Facts(kv) if c.present =>
+        val missing = names(kv, "missing")
+        if missing.isEmpty then Right(NoDifference)
+        else
+          Right(
+            Difference(
+              List(s"pulled ${missing.size} image(s)"),
+              List(
+                Action.Containers(
+                  missing.map(ContainerChange.Pull(_, c.hint)),
+                  pullScript(c.images, c.hint)
+                )
+              ),
+              missing.map(m => s"pull $m")
+            )
+          )
+      case Observed.Facts(kv) =>
+        val there = names(kv, "present")
+        if there.isEmpty then Right(NoDifference)
+        else
+          Right(
+            Difference(
+              List("removed"),
+              List(
+                Action.Containers(
+                  there.map(ContainerChange.RemoveImage(_)),
+                  there.map(i => s"podman rmi -f ${quote(i)}").mkString("\n")
+                )
+              ),
+              Nil
+            )
+          )
+      case other => Left(s"unexpected state: $other")
 
   private val RabbitUp =
     "podman ps -q --filter 'name=^rabbitmq$' 2>/dev/null | grep -q ."
@@ -7390,6 +7535,8 @@ object Apply:
                   case c: ApplyResource.Command
                       if c.onChangeOnly && notifiedIds.isEmpty =>
                     finish(ApplyOutcome.NotNotified)
+                  case _: ApplyResource.SystemdReload if notifiedIds.isEmpty =>
+                    finish(ApplyOutcome.NotNotified)
                   case _ =>
                     // After a real change, what the node holds may have moved (a package brings a unit,
                     // a user owns a file): read this resource again rather than trust the first read.
@@ -7413,6 +7560,8 @@ object Apply:
                     val seenIO: IO[Either[String, Observed]] = r match
                       case c: ApplyResource.Command if !c.guarded =>
                         IO.pure(Right(Observed.Guard(needed = true, "")))
+                      case _: ApplyResource.SystemdReload =>
+                        IO.pure(Right(Observed.Facts(Map.empty)))
                       case _ if again =>
                         target.observe(List(i -> r)).attempt.map(from)
                       case _ => IO.pure(from(seenOrError))
@@ -7464,6 +7613,8 @@ object Apply:
                                 case c: ApplyResource.Command     => c.timeout
                                 case _: ApplyResource.Package     => 900
                                 case _: ApplyResource.SqlDatabase => 300
+                                case c: ApplyResource.ContainerImages =>
+                                  c.timeout
                                 case _                            => 120
                               d.actions
                                 .traverse_ {
@@ -7480,6 +7631,13 @@ object Apply:
                                     )
                                   case Action.Software(changes, fallback) =>
                                     target.software(
+                                      r.id,
+                                      changes,
+                                      fallback,
+                                      timeout
+                                    )
+                                  case Action.Containers(changes, fallback) =>
+                                    target.containers(
                                       r.id,
                                       changes,
                                       fallback,
@@ -7696,6 +7854,21 @@ object Apply:
            |if OUT=$$(mariadb -N -e "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ($names) UNION SELECT 1 FROM mysql.user WHERE User='${d.user}'" 2>/dev/null); then
            |  if [ -n "$$OUT" ]; then echo exists=yes; else echo exists=no; fi
            |else echo error=cannot-query; fi""".stripMargin
+    def containerObs(i: Int, c: ApplyResource.ContainerAbsent): String =
+      s"""echo '$Marker$i'
+         |if command -v podman >/dev/null 2>&1 && podman container exists ${quote(
+          c.container
+        )}; then echo exists=yes; else echo exists=no; fi""".stripMargin
+    def imagesObs(i: Int, c: ApplyResource.ContainerImages): String =
+      val all = c.images.mkString(",")
+      s"""echo '$Marker$i'
+         |if command -v podman >/dev/null 2>&1; then
+         |  missing=""; present=""
+         |  for img in ${imageList(c.images)}; do
+         |    if podman image exists "$$img"; then present="$$present,$$img"; else missing="$$missing,$$img"; fi
+         |  done
+         |  echo "missing=$${missing#,}"; echo "present=$${present#,}"
+         |else echo "missing=${quote(all).stripPrefix("'").stripSuffix("'")}"; echo present=; fi""".stripMargin
     def rabbitObs(i: Int, a: ApplyResource.RabbitAccount): String =
       val g = rabbitScripts(a).guard
       val (yes, no) =
@@ -7719,6 +7892,9 @@ object Apply:
       case (i, m: ApplyResource.Mount)         => mountObs(i, m)
       case (i, d: ApplyResource.SqlDatabase)   => sqlObs(i, d)
       case (i, a: ApplyResource.RabbitAccount) => rabbitObs(i, a)
+      case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
+      case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
+      case (i, _: ApplyResource.SystemdReload) => s"echo '$Marker$i'"
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */
@@ -7781,6 +7957,11 @@ object Apply:
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
     case m: ApplyResource.Mount         => Some(Probe("mount", m.path))
+    case c: ApplyResource.ContainerAbsent =>
+      Some(Probe("container", c.container))
+    case c: ApplyResource.ContainerImages =>
+      Some(Probe("container_images", c.images.mkString(",")))
+    case _: ApplyResource.SystemdReload => None
     case a: ApplyResource.RabbitAccount =>
       Some(
         if a.present then
@@ -7926,7 +8107,8 @@ object Apply:
           case _: ApplyResource.Sysctl | _: ApplyResource.KernelModule |
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
-              _: ApplyResource.RabbitAccount =>
+              _: ApplyResource.RabbitAccount | _: ApplyResource.ContainerAbsent |
+              _: ApplyResource.ContainerImages =>
             Observed.Facts(kv)
           case _ =>
             kv.get("type") match

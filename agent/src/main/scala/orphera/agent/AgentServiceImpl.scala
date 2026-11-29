@@ -170,6 +170,12 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     IO.blocking(TypedRabbit.apply(request.actions.toList))
 
+  def applyContainers(
+      request: ApplyContainersRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.blocking(TypedContainers.apply(request.actions.toList))
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata
