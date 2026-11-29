@@ -144,24 +144,6 @@ object skyline_single_node extends OrpheraApply:
   private val hostPackages =
     List("podman", "openssl", "curl", "ca-certificates", "python3")
 
-  // The key goes to a directory of Skyline's own, owned by the user the image runs as, whoever that is.
-  private val skylineTlsScript =
-    s"""set -e
-       |mkdir -p $skylineTlsDir
-       |chmod 750 $skylineTlsDir
-       |cp $tlsDir/server-chain.crt $tlsDir/server.key $skylineTlsDir/
-       |U=$$(podman run --rm --entrypoint id $imageRef -u)
-       |G=$$(podman run --rm --entrypoint id $imageRef -g)
-       |chown -R $$U:$$G $skylineTlsDir
-       |chmod 600 $skylineTlsDir/server.key
-       |chmod 644 $skylineTlsDir/server-chain.crt
-       |echo "certificate and key for Skyline in $skylineTlsDir (uid $$U)"""".stripMargin
-  private val skylineTlsCurrent =
-    s"""podman image exists $imageRef &&
-       |cmp -s $tlsDir/server-chain.crt $skylineTlsDir/server-chain.crt &&
-       |cmp -s $tlsDir/server.key $skylineTlsDir/server.key &&
-       |[ "$$(stat -c %u:%g $skylineTlsDir/server.key)" = "$$(podman run --rm --entrypoint id $imageRef -u):$$(podman run --rm --entrypoint id $imageRef -g)" ]""".stripMargin
-
   // skyline.yaml. The same names the Skyline settings reference gives.
   private val skylineYaml: String =
     s"""# Managed by Orphera (skyline_single_node.scala)
@@ -371,11 +353,15 @@ if __name__ == '__main__':
       caCert,
       hint = "apply keystone_single_node.scala (it must serve server-chain.crt)"
     ).after(caDirectory, tools(1)).notifies(unitService)
-    val tlsCopy = command(
+    // The key goes to a directory of Skyline's own, owned by the user the image runs as, whoever that is.
+    val tlsCopy = copyForImageUser(
       "give Skyline its copy of the certificate and key",
-      skylineTlsScript,
-      unless = skylineTlsCurrent,
-      timeout = 120
+      imageRef,
+      skylineTlsDir,
+      List(
+        s"$tlsDir/server-chain.crt" -> "0644",
+        s"$tlsDir/server.key" -> "0600"
+      )
     ).after(tls, pulled, state).notifies(unitService)
 
     val helperFile = secretFile(

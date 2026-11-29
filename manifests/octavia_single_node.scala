@@ -223,43 +223,6 @@ object octavia_single_node extends OrpheraApply:
 
   private val imageCheckOk = s"( $imageCheckScript ) >/dev/null 2>&1"
 
-  // ---- certificates ----------------------------------------------------
-
-  // Two certificate authorities (the amphorae trust the client CA for the controller; the controller trusts
-  // the server CA for the amphorae) and a client certificate. Made only when something is missing or the
-  // passphrase no longer opens the server CA key.
-  private val certsScript: String =
-    fill("""set -e
-      |D=@@CERTS@@
-      |P='@@PASS@@'
-      |mkdir -p $D
-      |chmod 700 $D
-      |need=0
-      |for f in server_ca.key.pem server_ca.cert.pem client_ca.key.pem client_ca.cert.pem client.cert-and-key.pem; do
-      |  [ -s $D/$f ] || need=1
-      |done
-      |if [ $need = 0 ] && ! openssl rsa -in $D/server_ca.key.pem -passin "pass:$P" -noout 2>/dev/null; then need=1; fi
-      |if [ $need = 0 ] && ! openssl rsa -in $D/client_ca.key.pem -passin "pass:$P" -noout 2>/dev/null; then need=1; fi
-      |if [ $need = 0 ]; then
-      |  echo "certificates unchanged"
-      |  exit 0
-      |fi
-      |rm -f $D/*
-      |for ca in server client; do
-      |  openssl genrsa -aes256 -passout "pass:$P" -out $D/${ca}_ca.key.pem 2048
-      |  openssl req -x509 -new -key $D/${ca}_ca.key.pem -passin "pass:$P" -days 3650 -sha256 -subj "/O=Orphera/CN=Orphera Octavia $ca CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out $D/${ca}_ca.cert.pem
-      |done
-      |openssl genrsa -out $D/client.key.pem 2048
-      |openssl req -new -key $D/client.key.pem -subj "/O=Orphera/CN=octavia-controller" -out $D/client.csr.pem
-      |printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=clientAuth\n' > $D/client.ext
-      |openssl x509 -req -in $D/client.csr.pem -CA $D/client_ca.cert.pem -CAkey $D/client_ca.key.pem -passin "pass:$P" -CAcreateserial -days 3650 -sha256 -extfile $D/client.ext -out $D/client.cert.pem
-      |cat $D/client.cert.pem $D/client.key.pem > $D/client.cert-and-key.pem
-      |rm -f $D/client.ext $D/client.csr.pem $D/*.srl
-      |chmod 600 $D/*
-      |openssl verify -CAfile $D/client_ca.cert.pem $D/client.cert.pem
-      |echo "certificates made"
-      |""".stripMargin).replace("@@PASS@@", caPassphrase.reveal)
-
   // ---- the health-manager port ----------------------------------------
 
   private val hmPortScript: String =
@@ -311,19 +274,6 @@ object octavia_single_node extends OrpheraApply:
       |/usr/local/sbin/orphera-octavia-hm-port
       |systemctl start orphera-octavia-hm-port.service
       |ip -4 -o addr show dev o-hm0""".stripMargin
-
-  // Current when all the certificate files are there and the passphrase opens both CA keys (the test the script
-  // above makes before it decides to make new ones).
-  private val certsCurrent =
-    fill(
-      """D=@@CERTS@@
-        |for f in server_ca.key.pem server_ca.cert.pem client_ca.key.pem client_ca.cert.pem client.cert-and-key.pem; do
-        |  [ -s $D/$f ] || exit 1
-        |done
-        |openssl rsa -in $D/server_ca.key.pem -passin "pass:@@PASS@@" -noout 2>/dev/null || exit 1
-        |openssl rsa -in $D/client_ca.key.pem -passin "pass:@@PASS@@" -noout 2>/dev/null || exit 1
-        |exit 0""".stripMargin
-    ).replace("@@PASS@@", caPassphrase.reveal)
 
   // The plug-in script and unit are kept with a stamp, so that a change is plugged in again.
   private val hmStamp = Resource.sha256(hmPortScript + hmUnitText)
@@ -1144,11 +1094,13 @@ if __name__ == '__main__':
       timeout = 200
     ).after(plugged)
 
-    val certs = command(
+    // Two certificate authorities (the amphorae trust the client CA for the controller; the controller trusts the
+    // server CA for the amphorae) and a client certificate; made again only when something is missing or the
+    // passphrase no longer opens the CA keys.
+    val certs = mutualTlsCertificates(
       "make the certificates",
-      certsScript,
-      unless = certsCurrent,
-      timeout = 180
+      certDir,
+      caPassphrase
     ).after(srcDirectory, opensslPkg)
 
     val confTemplate = secretFile(

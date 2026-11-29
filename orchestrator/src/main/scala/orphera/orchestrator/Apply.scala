@@ -1510,6 +1510,140 @@ object Resources:
       timeout = 60
     )
 
+  /** Two certificate authorities and a client certificate for mutual TLS, as a
+    * description, in `dir` (made with mode 0700 if missing): `server_ca` and
+    * `client_ca`, each a private key protected by `passphrase` (AES-256) and a
+    * self-signed CA certificate (`.key.pem`, `.cert.pem`), and a client key and
+    * certificate (CN `octavia-controller`, client authentication only) signed
+    * by the client CA, which are also kept as `client.cert-and-key.pem`, the
+    * certificate followed by the key. All files are mode 0600. It is made for
+    * Octavia: the amphorae trust the client CA for the controller, the
+    * controller trusts the server CA for the amphorae. It is `unchanged` while
+    * every file exists, the passphrase opens both CA keys and the client
+    * certificate verifies against the client CA; otherwise all of it is made
+    * again, so a changed passphrase gives new authorities. Needs `openssl`.
+    */
+  def mutualTlsCertificates(
+      label: String,
+      dir: String,
+      passphrase: Secret,
+      days: Int = 3650
+  ): ApplyResource =
+    absoluteClean("dir", dir)
+    require(days >= 1 && days <= 36500, s"mutualTlsCertificates: days $days")
+    require(
+      passphrase.reveal.nonEmpty,
+      "mutualTlsCertificates: an empty passphrase"
+    )
+    val files = List(
+      "server_ca.key.pem",
+      "server_ca.cert.pem",
+      "client_ca.key.pem",
+      "client_ca.cert.pem",
+      "client.cert-and-key.pem"
+    )
+    def fill(text: String): String =
+      text
+        .replace("@@DAYS@@", days.toString)
+        .replace("@@D@@", Apply.quote(dir))
+        .replace("@@P@@", Apply.quote(passphrase.reveal))
+    val unless = fill(
+      "D=@@D@@; P=@@P@@; export P\n" +
+        files.map(f => s"""[ -s "$$D/$f" ] || exit 1""").mkString("\n") +
+        """
+          |openssl rsa -in "$D/server_ca.key.pem" -passin env:P -noout 2>/dev/null || exit 1
+          |openssl rsa -in "$D/client_ca.key.pem" -passin env:P -noout 2>/dev/null || exit 1
+          |openssl verify -CAfile "$D/client_ca.cert.pem" "$D/client.cert.pem" >/dev/null 2>&1 || exit 1
+          |exit 0""".stripMargin
+    )
+    val run = fill(
+      """set -e
+        |D=@@D@@
+        |P=@@P@@; export P
+        |umask 077
+        |mkdir -p "$D"
+        |chmod 700 "$D"
+        |cd "$D"
+        |rm -f server_ca.key.pem server_ca.cert.pem client_ca.key.pem client_ca.cert.pem client.key.pem client.cert.pem client.cert-and-key.pem client.csr.pem client.ext client_ca.cert.srl
+        |for ca in server client; do
+        |  openssl genrsa -aes256 -passout env:P -out ${ca}_ca.key.pem 2048 >/dev/null 2>&1
+        |  openssl req -x509 -new -key ${ca}_ca.key.pem -passin env:P -days @@DAYS@@ -sha256 -subj "/O=Orphera/CN=Orphera Octavia $ca CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out ${ca}_ca.cert.pem
+        |done
+        |openssl genrsa -out client.key.pem 2048 >/dev/null 2>&1
+        |openssl req -new -key client.key.pem -subj "/O=Orphera/CN=octavia-controller" -out client.csr.pem
+        |printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=clientAuth\n' > client.ext
+        |openssl x509 -req -in client.csr.pem -CA client_ca.cert.pem -CAkey client_ca.key.pem -passin env:P -CAcreateserial -days @@DAYS@@ -sha256 -extfile client.ext -out client.cert.pem >/dev/null 2>&1
+        |cat client.cert.pem client.key.pem > client.cert-and-key.pem
+        |rm -f client.ext client.csr.pem client_ca.cert.srl
+        |chmod 600 ./*
+        |openssl verify -CAfile client_ca.cert.pem client.cert.pem >/dev/null
+        |echo "certificates made"
+        |""".stripMargin
+    )
+    command(label, run, unless = unless, timeout = 180)
+
+  /** Files copied from the node into a directory of their own, owned by the
+    * user a container image runs as, as a description. `dir` is made with
+    * `dirMode`; each of `files` (a source path and a mode) is copied into it
+    * under its own name with its mode, and the directory and files are given to
+    * the uid and gid `id -u` and `id -g` print in `podman run` of `image`
+    * (whoever that is, so the container can read what it was given). It is
+    * `unchanged` while the image is there, every copy equals its source and has
+    * that owner. Needs `podman` on the node.
+    */
+  def copyForImageUser(
+      label: String,
+      image: String,
+      dir: String,
+      files: List[(String, String)],
+      dirMode: String = "0750"
+  ): ApplyResource =
+    absoluteClean("dir", dir)
+    require(
+      image.nonEmpty && !image.exists(c => c.isWhitespace || c == '\''),
+      s"copyForImageUser: an image reference with a space or a quote in '$image'"
+    )
+    require(files.nonEmpty, "copyForImageUser: no files")
+    require(
+      dirMode.matches("0[0-7]{3}"),
+      s"copyForImageUser: not a mode: '$dirMode'"
+    )
+    files.foreach { (src, mode) =>
+      absoluteClean("source", src)
+      require(
+        mode.matches("0[0-7]{3}"),
+        s"copyForImageUser: not a mode: '$mode'"
+      )
+    }
+    val img = Apply.quote(image)
+    val d = Apply.quote(dir)
+    def target(src: String): String =
+      Apply.quote(s"$dir/${src.substring(src.lastIndexOf('/') + 1)}")
+    val who =
+      s"""U=$$(podman run --rm --entrypoint id $img -u); G=$$(podman run --rm --entrypoint id $img -g)"""
+    val unless =
+      s"""podman image exists $img && $who && """ +
+        files
+          .map((src, _) =>
+            s"""cmp -s ${Apply.quote(src)} ${target(src)} && [ "$$(stat -c %u:%g ${target(
+                src
+              )})" = "$$U:$$G" ]"""
+          )
+          .mkString(" && ")
+    val run =
+      s"""set -e
+         |$who
+         |mkdir -p $d
+         |chmod ${dirMode.drop(1)} $d
+         |${files
+          .map((src, mode) =>
+            s"cp ${Apply.quote(src)} ${target(src)}\nchmod ${mode.drop(1)} ${target(src)}"
+          )
+          .mkString("\n")}
+         |chown $$U:$$G $d ${files.map((src, _) => target(src)).mkString(" ")}
+         |echo ${Apply.quote(s"files for the image user in $dir")}""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
   /** Python packages installed with the Python of a container image, as a
     * description, so they match the Python in that image: `podman run` of
     * `image` runs `pip install --no-deps --upgrade --target /out packages` with
