@@ -28,3 +28,4 @@ object WebBaseline extends OrpheraPlaybook:
       .task("clean up unused packages")(
         Task.AutoRemove(purge = true)
       )
+      .build
