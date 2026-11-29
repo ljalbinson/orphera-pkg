@@ -7396,7 +7396,10 @@ exit 3
       hint = "run the playbook"
     )
     val fc = cmd(files)
-    check("requirePaths: missing files are not an answer", runShell(fc.unless)._1 != 0)
+    check(
+      "requirePaths: missing files are not an answer",
+      runShell(fc.unless)._1 != 0
+    )
     Files.writeString(a, "x")
     val partly = runShell(fc.run)
     check(
@@ -7412,9 +7415,15 @@ exit 3
     val dirs = cmd(
       requirePaths("elements", List(d.toString), directories = true)
     )
-    check("requirePaths: a missing directory is not an answer", runShell(dirs.unless)._1 != 0)
+    check(
+      "requirePaths: a missing directory is not an answer",
+      runShell(dirs.unless)._1 != 0
+    )
     Files.createDirectory(d)
-    check("requirePaths: the directory is an answer", runShell(dirs.unless)._1 == 0)
+    check(
+      "requirePaths: the directory is an answer",
+      runShell(dirs.unless)._1 == 0
+    )
     check(
       "requirePaths: a file is not a directory",
       runShell(
@@ -7466,12 +7475,16 @@ exit 3
     val call = Files.readString(log)
     check(
       "pythonPackagesInImage: runs the image as root with the target mounted at /out",
-      call.contains("run --rm --user root --entrypoint sh -v " + target + ":/out:z localhost/skyline:1 -c"),
+      call.contains(
+        "run --rm --user root --entrypoint sh -v " + target + ":/out:z localhost/skyline:1 -c"
+      ),
       call
     )
     check(
       "pythonPackagesInImage: installs without dependencies into /out and imports the module",
-      call.contains("-m pip install --no-deps --upgrade --target /out PyMySQL") &&
+      call.contains(
+        "-m pip install --no-deps --upgrade --target /out PyMySQL"
+      ) &&
         call.contains("import pymysql"),
       call
     )

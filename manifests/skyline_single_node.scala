@@ -337,7 +337,11 @@ if __name__ == '__main__':
   def describe(target: Node): List[ApplyResource] =
     val tls = requirePaths(
       s"the certificate files from dashboard_tls.scala are in $tlsDir",
-      List(s"$tlsDir/server-chain.crt", s"$tlsDir/server.key", s"$tlsDir/ca.crt"),
+      List(
+        s"$tlsDir/server-chain.crt",
+        s"$tlsDir/server.key",
+        s"$tlsDir/ca.crt"
+      ),
       hint = "run: orphera cluster-playbook manifests/dashboard_tls.scala"
     )
     val tools = hostPackages.map(p => pkg(p, updateCache = true))

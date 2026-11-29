@@ -1000,7 +1000,8 @@ object Resources:
     val upgrading =
       if upgrade.isEmpty then ""
       else s"$pip install --quiet --upgrade $upgradeWords\n"
-    val verifyBinary = Apply.quote(s"$path/bin/${verify.headOption.getOrElse("")}")
+    val verifyBinary =
+      Apply.quote(s"$path/bin/${verify.headOption.getOrElse("")}")
     val verifyWords = verify.drop(1).map(Apply.quote).mkString(" ")
     val verifying =
       if verify.isEmpty then "" else s"$verifyBinary $verifyWords\n"
@@ -1064,8 +1065,8 @@ object Resources:
 
   /** Python packages installed with the Python of a container image, as a
     * description, so they match the Python in that image: `podman run` of
-    * `image` runs `pip install --no-deps --upgrade --target /out packages`
-    * with `target` mounted as `/out`, makes it world-readable and checks that
+    * `image` runs `pip install --no-deps --upgrade --target /out packages` with
+    * `target` mounted as `/out`, makes it world-readable and checks that
     * `module` can be imported from there. It is `unchanged` while
     * `target/<module>/__init__.py` exists. The image's own
     * `/var/lib/kolla/venv/bin/python` is used when it has one, python3
