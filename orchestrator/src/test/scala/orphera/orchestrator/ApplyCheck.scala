@@ -7957,9 +7957,17 @@ exit 3
     Files.writeString(a, "A\n")
     Files.writeString(b, "B\n")
     val stamp = dir.resolve("tls.stamp")
-    val c = cmd(contentStamp("note", stamp.toString, List(a.toString, b.toString)))
-    check("contentStamp: the description is valid", ApplyPlan("t", List(c)).isRight)
-    check("contentStamp: not current before the first run", runShell(c.unless)._1 != 0)
+    val c = cmd(
+      contentStamp("note", stamp.toString, List(a.toString, b.toString))
+    )
+    check(
+      "contentStamp: the description is valid",
+      ApplyPlan("t", List(c)).isRight
+    )
+    check(
+      "contentStamp: not current before the first run",
+      runShell(c.unless)._1 != 0
+    )
     val ran = runShell(c.run)
     check("contentStamp: the run succeeds", ran._1 == 0, ran.toString)
     check("contentStamp: current after the run", runShell(c.unless)._1 == 0)
@@ -7968,14 +7976,26 @@ exit 3
       !Files.exists(dir.resolve("tls.stamp.new"))
     )
     Files.writeString(b, "B2\n")
-    check("contentStamp: a changed file is not current", runShell(c.unless)._1 != 0)
+    check(
+      "contentStamp: a changed file is not current",
+      runShell(c.unless)._1 != 0
+    )
     runShell(c.run)
-    check("contentStamp: current again after a rerun", runShell(c.unless)._1 == 0)
+    check(
+      "contentStamp: current again after a rerun",
+      runShell(c.unless)._1 == 0
+    )
     Files.delete(a)
-    check("contentStamp: a missing file is not current", runShell(c.unless)._1 != 0)
+    check(
+      "contentStamp: a missing file is not current",
+      runShell(c.unless)._1 != 0
+    )
     val before = Files.readString(stamp)
     check("contentStamp: a missing file fails the run", runShell(c.run)._1 != 0)
-    check("contentStamp: and keeps the old note", Files.readString(stamp) == before)
+    check(
+      "contentStamp: and keeps the old note",
+      Files.readString(stamp) == before
+    )
     check(
       "contentStamp: no files is refused",
       scala.util.Try(contentStamp("x", "/s", Nil)).isFailure
@@ -7983,8 +8003,14 @@ exit 3
     // rndcKey
     val key = dir.resolve("rndc.key")
     val r = cmd(bindRndcKey("rndc", key.toString))
-    check("bindRndcKey: the description is valid", ApplyPlan("t", List(r)).isRight)
-    check("bindRndcKey: not current without the file", runShell(r.unless)._1 != 0)
+    check(
+      "bindRndcKey: the description is valid",
+      ApplyPlan("t", List(r)).isRight
+    )
+    check(
+      "bindRndcKey: not current without the file",
+      runShell(r.unless)._1 != 0
+    )
     val made = runShell(r.run)
     check("bindRndcKey: the run succeeds", made._1 == 0, made.toString)
     val text = Files.readString(key)

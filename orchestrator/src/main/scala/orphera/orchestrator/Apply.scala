@@ -1467,7 +1467,9 @@ object Resources:
       s"""set -e
          |sha256sum $files > $tmp
          |mv $tmp $st
-         |echo ${Apply.quote(s"noted the contents of ${paths.size} file(s)")}""".stripMargin,
+         |echo ${Apply.quote(
+          s"noted the contents of ${paths.size} file(s)"
+        )}""".stripMargin,
       unless = s"sha256sum $files 2>/dev/null | cmp -s - $st",
       timeout = 60
     )
