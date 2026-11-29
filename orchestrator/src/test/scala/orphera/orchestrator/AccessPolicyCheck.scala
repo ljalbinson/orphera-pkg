@@ -144,7 +144,11 @@ object AccessPolicyCheck:
         AccessPolicy.unknownOperations(
           "role d apply-rabbit\n",
           "0.1.224+go"
-        ) == List("apply-rabbit")
+        ) == List("apply-rabbit") &&
+        AccessPolicy.unknownOperations(
+          "role d apply-containers\n",
+          "0.1.225+go"
+        ) == List("apply-containers")
     )
     check(
       "limitsPaths sees a paths line",

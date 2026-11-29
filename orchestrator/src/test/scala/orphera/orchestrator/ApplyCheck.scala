@@ -7254,22 +7254,21 @@ exit 3
         rs.exists(_.id == "file[/etc/systemd/system/orphera-b.service]")
     )
     val removal = rs.collectFirst {
-      case c: ApplyResource.Command if c.label == "remove the a container" => c
+      case c: ApplyResource.ContainerAbsent
+          if c.label == "remove the a container" =>
+        c
     }
     check(
-      "absentContainerUnits: a container is removed only when podman has it",
-      removal.exists(c =>
-        c.run == "podman rm -f 'a'" && c.onlyIf.contains(
-          "podman container exists 'a'"
-        )
-      ),
+      "absentContainerUnits: a container is removed by the agent, by its name",
+      removal.exists(_.container == "a") &&
+        removal
+          .flatMap(c => Apply.probe(c))
+          .contains(Apply.Probe("container", "a")),
       removal.toString
     )
     check(
       "absentContainerUnits: systemd reloads once, when notified",
-      rs.collect {
-        case c: ApplyResource.Command if c.onChangeOnly => c
-      }.size == 1
+      rs.collect { case c: ApplyResource.SystemdReload => c }.size == 1
     )
     val mixed = absentContainerUnits(
       List("orphera-a" -> "a", "orphera-nocontainer" -> ""),
@@ -7279,8 +7278,9 @@ exit 3
       "absentContainerUnits: a unit without a container removes no container",
       !mixed.exists(_.id.contains("remove the  container")) &&
         mixed.count {
-          case c: ApplyResource.Command => c.label.startsWith("remove the")
-          case _                        => false
+          case c: ApplyResource.ContainerAbsent =>
+            c.label.startsWith("remove the")
+          case _ => false
         } == 2 &&
         mixed.exists(
           _.id == "file[/etc/systemd/system/orphera-nocontainer.service]"
@@ -7290,10 +7290,8 @@ exit 3
     check(
       "absentContainerUnits: a container with no unit is removed when podman has it",
       mixed.exists {
-        case c: ApplyResource.Command =>
-          c.label == "remove the boot container" &&
-          c.run == "podman rm -f 'boot'" &&
-          c.onlyIf.contains("podman container exists 'boot'")
+        case c: ApplyResource.ContainerAbsent =>
+          c.label == "remove the boot container" && c.container == "boot"
         case _ => false
       },
       mixed.toString
@@ -7315,20 +7313,111 @@ exit 3
       "absentContainerUnits: a space in a name is refused",
       scala.util.Try(absentContainerUnits(List("a b" -> "c"))).isFailure
     )
+    check(
+      "absentContainerUnits: a container name that starts with a hyphen is refused",
+      scala.util.Try(absentContainerUnits(List("a" -> "-f"))).isFailure
+    )
+
+    // The agent's typed call
+    class ContainerTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var changes: Vector[ContainerChange] = Vector.empty
+      override def containers(
+          label: String,
+          cs: List[ContainerChange],
+          fallback: String,
+          timeout: Int
+      ): IO[Unit] = IO { changes ++= cs }
+    def containersFor(
+        values: Map[String, Map[String, String]],
+        r: ApplyResource
+    ): Vector[ContainerChange] =
+      val t = new ContainerTarget(values)
+      applyTo(t, List(r))
+      t.changes
+    val c1 = ApplyResource.ContainerAbsent("remove the a container", "a")
+    check(
+      "container: there means the agent removes it",
+      containersFor(Map("a" -> Map("exists" -> "yes")), c1) ==
+        Vector(ContainerChange.RemoveContainer("a"))
+    )
+    check(
+      "container: not there means nothing to do",
+      containersFor(Map("a" -> Map("exists" -> "no")), c1).isEmpty
+    )
+    val imgs = pullImages("images", List("i1:1", "i2:2"), hint = "the manifest")
+    check(
+      "pullImages: read by the agent, and only the missing one is pulled",
+      Apply
+        .probe(imgs)
+        .contains(Apply.Probe("container_images", "i1:1,i2:2")) &&
+        containersFor(
+          Map("i1:1,i2:2" -> Map("missing" -> "i2:2", "present" -> "i1:1")),
+          imgs
+        ) == Vector(ContainerChange.Pull("i2:2", "the manifest"))
+    )
+    check(
+      "pullImages: all present means nothing to do",
+      containersFor(
+        Map("i1:1,i2:2" -> Map("missing" -> "", "present" -> "i1:1,i2:2")),
+        imgs
+      ).isEmpty
+    )
+    val gone = absentContainerImage("remove the x image", "localhost/x:1")
+    check(
+      "absentContainerImage: there means the agent removes it",
+      containersFor(
+        Map(
+          "localhost/x:1" -> Map("missing" -> "", "present" -> "localhost/x:1")
+        ),
+        gone
+      ) == Vector(ContainerChange.RemoveImage("localhost/x:1")) &&
+        containersFor(
+          Map(
+            "localhost/x:1" -> Map(
+              "missing" -> "localhost/x:1",
+              "present" -> ""
+            )
+          ),
+          gone
+        ).isEmpty
+    )
+    val reload = ApplyResource.SystemdReload("reload")
+    val unitFile = absentFile("/etc/systemd/system/u.service").notifies(reload)
+    def reloaded(kind: Map[String, String]): Vector[SoftwareChange] =
+      val t = new TypedTarget(Map("/etc/systemd/system/u.service" -> kind))
+      applyTo(t, List(unitFile, reload))
+      t.software
+    check(
+      "systemdReload: runs through the agent only when something notified it",
+      reloaded(
+        Map(
+          "type" -> "file",
+          "mode" -> "644",
+          "owner" -> "root",
+          "group" -> "root",
+          "sha256" -> "x"
+        )
+      ) == Vector(SoftwareChange.ReloadUnits) &&
+        reloaded(Map("type" -> "absent")).isEmpty
+    )
+    check(
+      "systemdReload: nothing notifying it is an error in the description",
+      ApplyPlan("x", List(reload)).isLeft
+    )
 
   private def absentContainerImageChecks(): Unit =
     val r = absentContainerImage("remove the x image", "localhost/x:1")
-    val c = r match
-      case c: ApplyResource.Command => Some(c)
-      case _                        => None
     check(
-      "absentContainerImage: removes only when podman has the image",
-      c.exists(c =>
-        c.run == "podman rmi -f 'localhost/x:1'" && c.onlyIf.contains(
-          "podman image exists 'localhost/x:1'"
-        )
+      "absentContainerImage: one image, to be removed",
+      r == ApplyResource.ContainerImages(
+        "remove the x image",
+        List("localhost/x:1"),
+        "",
+        present = false,
+        timeout = 120
       ),
-      c.toString
+      r.toString
     )
     check(
       "absentContainerImage: the description is valid",
@@ -7350,17 +7439,33 @@ exit 3
          |""".stripMargin
     )
     fake.toFile.setExecutable(true)
-    val guard = c.map(_.onlyIf).getOrElse("false")
-    val run = c.map(_.run).getOrElse("false")
     val path = s"PATH=${bin}:$$PATH"
+    def seen: String =
+      runShell(s"$path; ${Apply.observeScript(List(0 -> r))}")._2
     check(
-      "absentContainerImage: the guard sees the image",
-      runShell(s"$path; $guard")._1 == 0
+      "absentContainerImage read by script: the image is there",
+      seen.contains("present=localhost/x:1"),
+      seen
     )
-    runShell(s"$path; $run")
+    val ran = applyTo(
+      new TypedTarget(
+        Map(
+          "localhost/x:1" -> Map("missing" -> "", "present" -> "localhost/x:1")
+        )
+      ),
+      List(r)
+    )
+    check(
+      "absentContainerImage: an agent without the call gets podman rmi as a script",
+      ran.report.failed && ran.lines
+        .mkString("\n")
+        .contains("a script ran: podman rmi -f 'localhost/x:1'"),
+      ran.lines.toString
+    )
+    runShell(s"$path; podman rmi -f 'localhost/x:1'")
     check(
       "absentContainerImage: the image is gone afterwards",
-      runShell(s"$path; $guard")._1 != 0 &&
+      seen.contains("present=") && !seen.contains("present=localhost") &&
         !Files.readString(images).contains("localhost/x:1")
     )
     check(
@@ -8479,21 +8584,39 @@ exit 3
     def sh(script: String): (Int, String) = runShell(
       s"PATH=$bin:$$PATH\n$script"
     )
-    def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
-      r match
-        case c: ApplyResource.Command => pick(c)
-        case other                    => s"not a command: $other"
     val r = pullImages(
       "images",
       List("quay.io/a/one:1", "quay.io/a/two:2"),
       hint = "the manifest"
     )
     check(
-      "pullImages: missing images are not present",
-      sh(part(r, _.unless))._1 != 0
+      "pullImages: a typed resource that waits as long as asked",
+      r == ApplyResource.ContainerImages(
+        "images",
+        List("quay.io/a/one:1", "quay.io/a/two:2"),
+        "the manifest",
+        present = true,
+        timeout = 1800
+      ),
+      r.toString
     )
-    val first = sh(part(r, _.run))
-    check("pullImages: the run pulls them", first._1 == 0, first.toString)
+    def seen: String = sh(Apply.observeScript(List(0 -> r)))._2
+    check(
+      "pullImages read by script: both are missing",
+      seen.contains("missing=quay.io/a/one:1,quay.io/a/two:2") &&
+        seen.contains("present=") && !seen.contains("present=quay"),
+      seen
+    )
+    val first = sh(
+      Apply.pullScript(
+        r match
+          case c: ApplyResource.ContainerImages => c.images
+          case _                                => Nil
+        ,
+        "the manifest"
+      )
+    )
+    check("pullImages: the script pulls them", first._1 == 0, first.toString)
     check(
       "pullImages: both were pulled once",
       java.nio.file.Files
@@ -8502,17 +8625,17 @@ exit 3
         .toList == List("quay.io/a/one:1", "quay.io/a/two:2")
     )
     check(
-      "pullImages: present images are not missing",
-      sh(part(r, _.unless))._1 == 0
+      "pullImages read by script: none is missing now",
+      seen.contains("present=quay.io/a/one:1,quay.io/a/two:2") &&
+        !seen.contains("missing=quay"),
+      seen
     )
-    sh(part(r, _.run))
+    sh(Apply.pullScript(List("quay.io/a/one:1", "quay.io/a/two:2"), ""))
     check(
       "pullImages: a run with them present pulls nothing more",
       java.nio.file.Files.readAllLines(state.resolve("log")).size == 2
     )
-    val more =
-      pullImages("images", List("quay.io/a/one:1", "quay.io/a/three:3"))
-    sh(part(more, _.run))
+    sh(Apply.pullScript(List("quay.io/a/one:1", "quay.io/a/three:3"), ""))
     check(
       "pullImages: only the missing one is pulled",
       java.nio.file.Files
@@ -8522,6 +8645,22 @@ exit 3
         .last == "quay.io/a/three:3" &&
         java.nio.file.Files.readAllLines(state.resolve("log")).size == 3
     )
+    val ran = applyTo(
+      new TypedTarget(
+        Map(
+          "quay.io/a/one:1,quay.io/a/two:2" -> Map(
+            "missing" -> "quay.io/a/two:2",
+            "present" -> "quay.io/a/one:1"
+          )
+        )
+      ),
+      List(r)
+    )
+    check(
+      "pullImages: an agent without the call gets the pull as a script",
+      ran.report.failed && ran.lines.mkString("\n").contains("a script ran:"),
+      ran.lines.toString
+    )
     check(
       "pullImages: no images is refused",
       scala.util.Try(pullImages("x", Nil)).isFailure
@@ -8529,6 +8668,10 @@ exit 3
     check(
       "pullImages: a space in a reference is refused",
       scala.util.Try(pullImages("x", List("a b"))).isFailure
+    )
+    check(
+      "pullImages: an option as a reference is refused",
+      scala.util.Try(pullImages("x", List("--tls-verify=false"))).isFailure
     )
 
   private def waitForChecks(): Unit =

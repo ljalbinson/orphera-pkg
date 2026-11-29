@@ -10,10 +10,11 @@ import io.grpc.Metadata
 import orphera.common.*
 
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase, ApplyRabbit) and the role's path limits, as the Go agent's
-  * tests do. Run with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`.
-  * Nothing here needs root: what would change users, mounts or packages is
-  * checked only through its refusals.
+  * ApplyDatabase, ApplyRabbit, ApplyContainers) and the role's path limits, as
+  * the Go agent's tests do. Run with
+  * `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here needs
+  * root: what would change users, mounts or packages is checked only through
+  * its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -879,6 +880,141 @@ object AgentTypedCheck:
     check(
       "rabbit: its own policy operation",
       Policy.operationOf("ApplyRabbit").contains("apply-rabbit")
+    )
+
+    // ApplyContainers and its two reads, with podman replaced by a small node
+    val oldPodman2 = TypedContainers.podman
+    val oldHave = TypedContainers.havePodman
+    val oldPause = TypedContainers.pullPause
+    final class PodmanNode:
+      var present = true
+      var containers = Set.empty[String]
+      var images = Set.empty[String]
+      var pullFails = 0
+      var calls = Vector.empty[String]
+    def withPodman(n: PodmanNode)(body: => Unit): Unit =
+      TypedContainers.havePodman = () => n.present
+      TypedContainers.pullPause =
+        scala.concurrent.duration.FiniteDuration(1, "ms")
+      TypedContainers.podman = (_, args) =>
+        n.calls :+= args.mkString(" ")
+        args match
+          case List("container", "exists", c) =>
+            if n.containers(c) then ("", 0) else ("no such container", 1)
+          case List("image", "exists", i) =>
+            if n.images(i) then ("", 0) else ("no such image", 1)
+          case List("rm", "-f", c)  => n.containers -= c; ("", 0)
+          case List("rmi", "-f", i) => n.images -= i; ("", 0)
+          case List("pull", i)      =>
+            if n.pullFails > 0 then
+              n.pullFails -= 1
+              ("500 from the registry", 1)
+            else
+              n.images += i
+              ("", 0)
+          case _ => ("unexpected", 1)
+      try body
+      finally
+        TypedContainers.podman = oldPodman2
+        TypedContainers.havePodman = oldHave
+        TypedContainers.pullPause = oldPause
+    def containers(a: ContainerAction.Action*): ApplyReply =
+      TypedContainers.apply(a.toList.map(x => ContainerAction(x)))
+    def rmC(n: String) =
+      ContainerAction.Action.RemoveContainer(RemoveContainer(n))
+    def rmI(i: String) = ContainerAction.Action.RemoveImage(RemoveImage(i))
+    def pullI(i: String) =
+      ContainerAction.Action.PullImage(
+        PullImage(image = i, hint = "the manifest")
+      )
+    val p1 = new PodmanNode
+    p1.containers = Set("keystone")
+    p1.images = Set("quay.io/x/keystone:1")
+    withPodman(p1) {
+      val r = containers(rmC("keystone"), rmI("quay.io/x/keystone:1"))
+      check(
+        "containers: a container and an image are removed",
+        r.error.isEmpty && r.completed == 2 && p1.containers.isEmpty &&
+          p1.images.isEmpty,
+        r.toString
+      )
+      p1.calls = Vector.empty
+      val r2 = containers(rmC("keystone"), rmI("quay.io/x/keystone:1"))
+      check(
+        "containers: what is gone is left alone",
+        r2.error.isEmpty && !p1.calls.exists(_.startsWith("rm"))
+      )
+      p1.pullFails = 2
+      val r3 = containers(pullI("quay.io/x/a:1"))
+      check(
+        "containers: a failed pull is tried again",
+        r3.error.isEmpty && p1.images("quay.io/x/a:1"),
+        r3.toString
+      )
+      p1.calls = Vector.empty
+      containers(pullI("quay.io/x/a:1"))
+      check(
+        "containers: an image the node has is not pulled",
+        !p1.calls.exists(_.startsWith("pull"))
+      )
+      p1.pullFails = 5
+      val r4 = containers(rmC("a"), pullI("x/b:1"), rmC("c"))
+      check(
+        "containers: stops at the first failure, with the hint",
+        r4.completed == 1 && r4.error.contains("pull image x/b:1") &&
+          r4.error.contains("after 3 attempts") &&
+          r4.error.contains("the manifest"),
+        r4.toString
+      )
+      p1.containers = Set("k")
+      p1.images = Set("a:1")
+      check(
+        "containers: the reads",
+        TypedContainers.observeContainer("k") == Map("exists" -> "yes") &&
+          TypedContainers.observeContainer("z") == Map("exists" -> "no") &&
+          TypedContainers.observeImages("a:1,b:2,c:3") == Map(
+            "missing" -> "b:2,c:3",
+            "present" -> "a:1"
+          )
+      )
+    }
+    val p2 = new PodmanNode
+    p2.present = false
+    withPodman(p2) {
+      check(
+        "containers: no podman: nothing to remove, a pull says so, the reads say none",
+        containers(rmC("a"), rmI("b")).error.isEmpty && p2.calls.isEmpty &&
+          containers(pullI("q/x:1")).error
+            .contains("podman is not installed") &&
+          TypedContainers.observeImages("a:1") == Map(
+            "missing" -> "a:1",
+            "present" -> ""
+          )
+      )
+    }
+    val p3 = new PodmanNode
+    withPodman(p3) {
+      val bad = List(
+        rmC(""),
+        rmC("-f"),
+        rmC("a b"),
+        rmC("a/b"),
+        rmI(""),
+        rmI("-a"),
+        rmI("a b"),
+        rmI("a'b"),
+        pullI(""),
+        pullI("--tls-verify=false"),
+        pullI("a;b")
+      )
+      check(
+        "containers: bad names are refused before podman runs",
+        bad.forall(a => containers(a).error.nonEmpty) && p3.calls.isEmpty
+      )
+    }
+    check(
+      "containers: its own policy operation",
+      Policy.operationOf("ApplyContainers").contains("apply-containers")
     )
 
     // Path limits

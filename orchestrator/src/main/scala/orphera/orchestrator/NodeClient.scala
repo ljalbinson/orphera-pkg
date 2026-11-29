@@ -777,6 +777,35 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def containerAction(c: ContainerChange): ContainerAction =
+    import orphera.common as pb
+    ContainerAction(c match
+      case ContainerChange.RemoveContainer(n) =>
+        ContainerAction.Action.RemoveContainer(pb.RemoveContainer(n))
+      case ContainerChange.RemoveImage(i) =>
+        ContainerAction.Action.RemoveImage(pb.RemoveImage(i))
+      case ContainerChange.Pull(i, h) =>
+        ContainerAction.Action.PullImage(pb.PullImage(image = i, hint = h)))
+
+  /** The agent's `ApplyContainers`: makes the changes in order and raises,
+    * naming the one that failed, if one does. Raises UNIMPLEMENTED on an agent
+    * that does not have it.
+    */
+  def applyContainers(node: Node, changes: List[ContainerChange]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyContainers(
+          ApplyContainersRequest(changes.map(containerAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def rabbitAction(c: RabbitChange): RabbitAction =
     import orphera.common as pb
     RabbitAction(c match
