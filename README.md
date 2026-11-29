@@ -350,12 +350,12 @@ which nodes; `orphera issue-policy --nodes tst0` puts the part for that node on 
 (`--dry-run` only prints it, `--remove` takes it off again, which allows every call as before). The agent then refuses
 a call, with `PERMISSION_DENIED` and a message naming the role and what it may do, unless the role in the caller's
 certificate may make it; the orchestrator's own `client.crt` has the policy's `default_role`. Operations are `facts`,
-`version`, `uptime`, `thread-info`, `check-file`, `observe`, `apply-files`, `apply-access`, `apply-software`, `fetch`,
+`version`, `uptime`, `thread-info`, `check-file`, `observe`, `apply-files`, `apply-access`, `apply-software`, `apply-database`, `fetch`,
 `copy`, `packages`, `run`, `reboot`, `shutdown`, `network`, or `all`; a call that no operation lists is refused to every
 role but one with `all`. A role with `run` is root on the node. `orphera apply` reads with `observe` and `facts` and
 changes with `apply-files` (files, directories, links, lines, sysctl, modules), `apply-access` (users, groups, keys,
-mounts) and `apply-software` (packages, services), which the Go agent 0.1.216 performs itself from a fixed list of
-actions, so a role can apply descriptions without `run`; only a `command` resource, or a guard on one, needs `run`.
+mounts), `apply-software` (packages, services) and `apply-database` (the databases and user of a MariaDB node, from agent
+0.1.224), which the Go agent performs itself from a fixed list of actions, so a role can apply descriptions without `run`; only a `command` resource, or a guard on one, needs `run`.
 `orphera issue-policy` will not place a policy that names one of these operations on an agent that predates it (it would
 refuse every call). `revoked:` lists serial
 numbers (in quotes, hexadecimal; `openssl x509 -noout -serial -in certs/operators/alice.crt`) to refuse before the

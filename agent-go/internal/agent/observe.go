@@ -102,6 +102,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeKey(it.Target, it.Extra)
 	case "mount":
 		return observeMount(it.Target)
+	case "sql_exists":
+		return observeSQLExists(it.Target, it.Args["user"])
+	case "sql_login":
+		return observeSQLLogin(it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

@@ -8,12 +8,13 @@
 # changes that. `orphera apply` needs facts and observe to read, then the typed
 # operation its kinds use: apply-files (file, directory, symlink, line, sysctl,
 # kernel_module), apply-access (user, group, authorized_key, mount),
-# apply-software (package, service). Only a `command` resource needs run.
+# apply-software (package, service), apply-database (the MariaDB databases and
+# user of a node; Go agent 0.1.224). Only a `command` resource needs run.
 # observe and the apply-* operations need Go agents 0.1.213 / .214 / .215 / .216;
 # issue-policy refuses a node whose agent does not know one the policy names.
 #
 # Operations: facts version uptime thread-info check-file observe apply-files
-#             apply-access apply-software fetch copy packages run reboot
+#             apply-access apply-software apply-database fetch copy packages run reboot
 #             shutdown network, or all.
 
 # The role of a certificate with no role in it: the orchestrator's own

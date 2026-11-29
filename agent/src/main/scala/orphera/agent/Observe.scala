@@ -57,6 +57,9 @@ object Observe:
     case "file_text" => observeFileText(it.target)
     case "key"       => observeKey(it.target, it.extra)
     case "mount"     => observeMount(it.target)
+    case "sql_exists" =>
+      TypedDatabase.observeExists(it.target, it.args.getOrElse("user", ""))
+    case "sql_login" => TypedDatabase.observeLogin(it.target, it.args)
     case other       => fail(s"unknown kind of observation: '$other'")
 
   /** What stat, readlink and sha256sum say of a path. */
