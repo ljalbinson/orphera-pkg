@@ -31,17 +31,6 @@ object TypedRabbit:
     (timeout, args, both) =>
       execute("podman", args, timeout, Map.empty, mergeStderr = both)
 
-  private def runPodman(
-      timeout: FiniteDuration,
-      args: List[String]
-  ): String =
-    val (out, code) = podman(timeout, args, true)
-    if code != 0 then
-      val said = out.trim
-      val tail = if said.length > 2000 then said.takeRight(2000) else said
-      fail(if tail.isEmpty then s"podman: exit status $code" else s"podman: $tail")
-    out
-
   /** rabbitmqctl through the container; what it printed on standard output. */
   private def rabbitctl(timeout: FiniteDuration, args: String*): String =
     val all = List("exec", "rabbitmq", "rabbitmqctl") ++ args

@@ -2585,12 +2585,12 @@ object ApplyCheck:
       val t = new RabbitTarget(values)
       val ran = applyTo(t, List(r))
       (t.changes, ran)
-    val (made, r1) = rabbitFor(Map("svc" -> Map("login" -> "no")), acct)
+    val (madeRabbit, r1) = rabbitFor(Map("svc" -> Map("login" -> "no")), acct)
     check(
       "rabbitAccount: not in place means the agent makes it",
-      made == Vector(RabbitChange.Ensure("svc", "svcuser", "pa'ss")) &&
+      madeRabbit == Vector(RabbitChange.Ensure("svc", "svcuser", "pa'ss")) &&
         !r1.report.failed,
-      s"$made ${r1.lines}"
+      s"$madeRabbit ${r1.lines}"
     )
     check(
       "rabbitAccount: in place means unchanged",
