@@ -10,10 +10,10 @@ import Fixed.*
 
 /** ApplyDatabase: creates or drops the databases and the user of a MariaDB
   * server on this node, by running the `mariadb` client itself as root over the
-  * unix socket with a fixed argument list and the SQL on its standard input:
-  * no shell. It is its own policy operation, `apply-database`, since root on
-  * the database server can read and change everything in it. The same as the
-  * Go agent (`applydatabase.go`); keep the two the same. The two reads
+  * unix socket with a fixed argument list and the SQL on its standard input: no
+  * shell. It is its own policy operation, `apply-database`, since root on the
+  * database server can read and change everything in it. The same as the Go
+  * agent (`applydatabase.go`); keep the two the same. The two reads
   * (`sql_exists`, `sql_login`) are ObserveNode kinds.
   */
 object TypedDatabase:
@@ -27,8 +27,8 @@ object TypedDatabase:
   private val SqlAddress = "^[A-Za-z0-9][A-Za-z0-9.-]*$".r
 
   /** What runs the client (the checks replace it): the SQL on its standard
-    * input, extra environment, its arguments, and what it printed with its
-    * exit code.
+    * input, extra environment, its arguments, and what it printed with its exit
+    * code.
     */
   @volatile private[agent] var mariadb
       : (FiniteDuration, String, Map[String, String], List[String]) => (
@@ -48,7 +48,8 @@ object TypedDatabase:
     if code != 0 then
       val said = out.trim
       val tail = if said.length > 2000 then said.takeRight(2000) else said
-      fail(if tail.isEmpty then s"mariadb: exit status $code" else s"mariadb: $tail")
+      fail(if tail.isEmpty then s"mariadb: exit status $code"
+      else s"mariadb: $tail")
     out
 
   def describe(a: DatabaseAction): String = a.action match
@@ -96,14 +97,19 @@ object TypedDatabase:
     */
   private[agent] def ensureSql(e: EnsureDatabases): String =
     val settings =
-      (if e.charset.isEmpty then "" else s" DEFAULT CHARACTER SET ${e.charset}") +
+      (if e.charset.isEmpty then ""
+       else s" DEFAULT CHARACTER SET ${e.charset}") +
         (if e.collation.isEmpty then "" else s" DEFAULT COLLATE ${e.collation}")
     val user = s"'${e.user}'@'%'"
     val pw = sqlString(e.password)
-    e.databases.map(d => s"CREATE DATABASE IF NOT EXISTS `$d`$settings;\n").mkString +
+    e.databases
+      .map(d => s"CREATE DATABASE IF NOT EXISTS `$d`$settings;\n")
+      .mkString +
       s"CREATE USER IF NOT EXISTS $user IDENTIFIED BY $pw;\n" +
       s"ALTER USER $user IDENTIFIED BY $pw;\n" +
-      e.databases.map(d => s"GRANT ALL PRIVILEGES ON `$d`.* TO $user;\n").mkString +
+      e.databases
+        .map(d => s"GRANT ALL PRIVILEGES ON `$d`.* TO $user;\n")
+        .mkString +
       "FLUSH PRIVILEGES;\n"
 
   private[agent] def dropSql(d: DropDatabases): String =

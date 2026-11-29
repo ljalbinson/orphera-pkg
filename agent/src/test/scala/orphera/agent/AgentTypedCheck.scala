@@ -10,11 +10,10 @@ import io.grpc.Metadata
 import orphera.common.*
 
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase)
-  * and the role's path limits, as the Go agent's tests do. Run with
-  * `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here needs
-  * root: what would change users, mounts or packages is checked only through
-  * its refusals.
+  * ApplyDatabase) and the role's path limits, as the Go agent's tests do. Run
+  * with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here
+  * needs root: what would change users, mounts or packages is checked only
+  * through its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -696,7 +695,9 @@ object AgentTypedCheck:
         "sql_login: logs in to each database, the password only in the environment",
         v == Map("login" -> "yes") && sqlCalls.size == 2 &&
           sqlCalls.lastOption.exists(c =>
-            c._3.mkString(" ") == "-N --connect-timeout=10 -h 10.0.0.5 -u u b -e SELECT 1" &&
+            c._3.mkString(
+              " "
+            ) == "-N --connect-timeout=10 -h 10.0.0.5 -u u b -e SELECT 1" &&
               c._2 == Map("MYSQL_PWD" -> "pw")
           ),
         sqlCalls.toString

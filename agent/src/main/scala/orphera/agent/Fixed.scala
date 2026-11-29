@@ -16,8 +16,7 @@ import scala.util.{Failure, Success, Try}
 import orphera.common.ApplyReply
 
 /** What a typed call (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase)
-  * could not do: its message is the reply's error.
+  * ApplyDatabase) could not do: its message is the reply's error.
   */
 final class ApplyFailure(message: String) extends RuntimeException(message)
 
