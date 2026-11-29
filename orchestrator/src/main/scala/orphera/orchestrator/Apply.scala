@@ -294,10 +294,10 @@ object ApplyResource:
       copy(needs = n, triggers = t)
 
   /** A RabbitMQ vhost and its user on the broker that runs as the container
-    * `rabbitmq` on the node, present (the vhost made, the user given
-    * `password` and full permissions on it) or gone. The agent runs
-    * `rabbitmqctl` itself (ApplyRabbit), so a role needs `apply-rabbit` and not
-    * `run`; an agent without it gets the same steps as a script.
+    * `rabbitmq` on the node, present (the vhost made, the user given `password`
+    * and full permissions on it) or gone. The agent runs `rabbitmqctl` itself
+    * (ApplyRabbit), so a role needs `apply-rabbit` and not `run`; an agent
+    * without it gets the same steps as a script.
     */
   final case class RabbitAccount(
       label: String,
@@ -7780,7 +7780,7 @@ object Apply:
     case l: ApplyResource.LineInFile    => Some(Probe("file_text", l.path))
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
-    case m: ApplyResource.Mount       => Some(Probe("mount", m.path))
+    case m: ApplyResource.Mount         => Some(Probe("mount", m.path))
     case a: ApplyResource.RabbitAccount =>
       Some(
         if a.present then

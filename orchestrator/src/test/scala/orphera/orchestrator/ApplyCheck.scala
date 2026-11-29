@@ -2556,14 +2556,16 @@ object ApplyCheck:
     // The agent's typed call
     check(
       "rabbitAccount: read by the agent, with the password only in the arguments",
-      Apply.probe(acct).contains(
-        Apply.Probe(
-          "rabbit_account",
-          "svc",
-          "",
-          Map("user" -> "svcuser", "password" -> "pa'ss")
-        )
-      ) && Apply
+      Apply
+        .probe(acct)
+        .contains(
+          Apply.Probe(
+            "rabbit_account",
+            "svc",
+            "",
+            Map("user" -> "svcuser", "password" -> "pa'ss")
+          )
+        ) && Apply
         .probe(drop)
         .contains(
           Apply.Probe("rabbit_exists", "svc", "", Map("user" -> "svcuser"))
@@ -2606,8 +2608,7 @@ object ApplyCheck:
       rabbitFor(Map("svc" -> Map("exists" -> "no")), drop)._1.isEmpty
     )
     check(
-      "rabbitAccount: an agent without the call gets the steps as a script",
-      {
+      "rabbitAccount: an agent without the call gets the steps as a script", {
         val ran = applyTo(
           new TypedTarget(Map("svc" -> Map("login" -> "no"))),
           List(acct)

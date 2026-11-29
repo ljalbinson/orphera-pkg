@@ -10,10 +10,10 @@ import io.grpc.Metadata
 import orphera.common.*
 
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase, ApplyRabbit) and the role's path limits, as the Go agent's tests do. Run
-  * with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here
-  * needs root: what would change users, mounts or packages is checked only
-  * through its refusals.
+  * ApplyDatabase, ApplyRabbit) and the role's path limits, as the Go agent's
+  * tests do. Run with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`.
+  * Nothing here needs root: what would change users, mounts or packages is
+  * checked only through its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -740,8 +740,7 @@ object AgentTypedCheck:
       TypedRabbit.podman = (_, args, _) =>
         val line = args.mkString(" ")
         b.calls :+= line
-        if b.failOn.nonEmpty && line.contains(b.failOn) then
-          (s"boom $line", 1)
+        if b.failOn.nonEmpty && line.contains(b.failOn) then (s"boom $line", 1)
         else
           args match
             case "ps" :: _ => (if b.runningNow then "abc\n" else "", 0)

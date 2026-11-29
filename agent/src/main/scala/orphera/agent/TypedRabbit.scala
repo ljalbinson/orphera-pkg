@@ -35,8 +35,7 @@ object TypedRabbit:
   private def rabbitctl(timeout: FiniteDuration, args: String*): String =
     val all = List("exec", "rabbitmq", "rabbitmqctl") ++ args
     val (out, code) = podman(timeout, all, false)
-    if code != 0 then
-      fail(s"podman: ${out.trim.takeRight(2000)}".trim)
+    if code != 0 then fail(s"podman: ${out.trim.takeRight(2000)}".trim)
     out
 
   private def running: Boolean =
@@ -97,7 +96,16 @@ object TypedRabbit:
       rabbitctl(1.minute, "add_vhost", e.vhost)
     val verb = if userExists(e.user) then "change_password" else "add_user"
     rabbitctl(1.minute, verb, e.user, e.password)
-    rabbitctl(1.minute, "set_permissions", "-p", e.vhost, e.user, ".*", ".*", ".*")
+    rabbitctl(
+      1.minute,
+      "set_permissions",
+      "-p",
+      e.vhost,
+      e.user,
+      ".*",
+      ".*",
+      ".*"
+    )
     ()
 
   /** Removes the vhost and the user; one that is already gone, or a node with

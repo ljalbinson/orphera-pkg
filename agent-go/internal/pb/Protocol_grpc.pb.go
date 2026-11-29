@@ -43,6 +43,7 @@ const (
 	Agent_ApplyAccess_FullMethodName       = "/orphera.common.Agent/ApplyAccess"
 	Agent_ApplySoftware_FullMethodName     = "/orphera.common.Agent/ApplySoftware"
 	Agent_ApplyDatabase_FullMethodName     = "/orphera.common.Agent/ApplyDatabase"
+	Agent_ApplyRabbit_FullMethodName       = "/orphera.common.Agent/ApplyRabbit"
 )
 
 // AgentClient is the client API for Agent service.
@@ -71,6 +72,7 @@ type AgentClient interface {
 	ApplyAccess(ctx context.Context, in *ApplyAccessRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplySoftware(ctx context.Context, in *ApplySoftwareRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplyDatabase(ctx context.Context, in *ApplyDatabaseRequest, opts ...grpc.CallOption) (*ApplyReply, error)
+	ApplyRabbit(ctx context.Context, in *ApplyRabbitRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 }
 
 type agentClient struct {
@@ -367,6 +369,16 @@ func (c *agentClient) ApplyDatabase(ctx context.Context, in *ApplyDatabaseReques
 	return out, nil
 }
 
+func (c *agentClient) ApplyRabbit(ctx context.Context, in *ApplyRabbitRequest, opts ...grpc.CallOption) (*ApplyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyReply)
+	err := c.cc.Invoke(ctx, Agent_ApplyRabbit_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -393,6 +405,7 @@ type AgentServer interface {
 	ApplyAccess(context.Context, *ApplyAccessRequest) (*ApplyReply, error)
 	ApplySoftware(context.Context, *ApplySoftwareRequest) (*ApplyReply, error)
 	ApplyDatabase(context.Context, *ApplyDatabaseRequest) (*ApplyReply, error)
+	ApplyRabbit(context.Context, *ApplyRabbitRequest) (*ApplyReply, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -468,6 +481,9 @@ func (UnimplementedAgentServer) ApplySoftware(context.Context, *ApplySoftwareReq
 }
 func (UnimplementedAgentServer) ApplyDatabase(context.Context, *ApplyDatabaseRequest) (*ApplyReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ApplyDatabase not implemented")
+}
+func (UnimplementedAgentServer) ApplyRabbit(context.Context, *ApplyRabbitRequest) (*ApplyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ApplyRabbit not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -826,6 +842,24 @@ func _Agent_ApplyDatabase_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_ApplyRabbit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyRabbitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ApplyRabbit(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ApplyRabbit_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ApplyRabbit(ctx, req.(*ApplyRabbitRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -888,6 +922,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyDatabase",
 			Handler:    _Agent_ApplyDatabase_Handler,
+		},
+		{
+			MethodName: "ApplyRabbit",
+			Handler:    _Agent_ApplyRabbit_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
