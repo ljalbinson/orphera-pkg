@@ -20,28 +20,12 @@ object kolla_build_teardown extends OrpheraApply:
 
   private val node = "tst21"
   private val purge = sys.env.get("KOLLA_BUILD_PURGE").contains("yes")
-  private val units = "orphera-kolla-registry orphera-devpi"
 
   override def nodes: List[String] = List(node)
 
-  // True when ANY unit has a unit file, or is active or enabled, or the registry container exists.
-  private val anyUnit =
-    s"""for u in $units; do if [ -f /etc/systemd/system/$$u.service ] || systemctl is-active --quiet $$u || systemctl is-enabled --quiet $$u; then exit 0; fi; done
-       |command -v podman >/dev/null 2>&1 && podman container exists kolla-registry && exit 0
-       |exit 1""".stripMargin
-  private val stopScript =
-    s"""systemctl disable --now $units 2>/dev/null || true
-       |rm -f /etc/systemd/system/orphera-kolla-registry.service /etc/systemd/system/orphera-devpi.service
-       |systemctl daemon-reload
-       |if command -v podman >/dev/null 2>&1; then podman rm -f kolla-registry 2>/dev/null || true; fi
-       |echo "registry and devpi stopped, units removed"""".stripMargin
-
   def describe(target: Node): List[ApplyResource] =
-    val stopped = command(
-      "stop the Kolla registry and devpi and remove their units",
-      stopScript,
-      onlyIf = anyUnit,
-      timeout = 120
+    val stopped = absentContainerUnits(
+      List("orphera-kolla-registry" -> "kolla-registry", "orphera-devpi" -> "")
     )
     // nginx is reloaded only when the site file was there to remove.
     val reloadNginx = command(
@@ -59,7 +43,7 @@ object kolla_build_teardown extends OrpheraApply:
       absentDirectory("/opt/kolla-build", recursive = true),
       absentDirectory("/opt/devpi", recursive = true),
       absentDirectory("/etc/kolla-build", recursive = true)
-    ).map(_.after(stopped))
+    ).map(_.after(stopped*))
     val installed = cleaned :+ reloadNginx.after(cleaned*)
     if purge then
       // The built images, source tarballs and pip cache (KOLLA_BUILD_PURGE=yes).
@@ -69,5 +53,5 @@ object kolla_build_teardown extends OrpheraApply:
         "/var/lib/orphera/devpi",
         "/var/lib/orphera/kolla-build"
       ).map(d => absentDirectory(d, recursive = true).after(installed*))
-      List(stopped) ++ installed ++ purged
-    else List(stopped) ++ installed
+      stopped ++ installed ++ purged
+    else stopped ++ installed

@@ -49,22 +49,6 @@ object octavia_teardown extends OrpheraApply:
   private val openstackScript =
     s"""$helper teardown || echo "openstack cleanup failed (continuing)""""
 
-  private val unitList = (units :+ "octavia-hm-port").mkString(" ")
-  // True when ANY of the units has a unit file, or is active or enabled.
-  private val anyUnit =
-    s"""for u in $unitList; do if [ -f /etc/systemd/system/orphera-$$u.service ] || systemctl is-active --quiet orphera-$$u || systemctl is-enabled --quiet orphera-$$u; then exit 0; fi; done; exit 1"""
-  private val stopScript =
-    s"""for u in $unitList; do
-       |  systemctl disable --now orphera-$$u 2>/dev/null || true
-       |  rm -f /etc/systemd/system/orphera-$$u.service
-       |done
-       |for u in ${units.mkString(" ")}; do
-       |  if command -v podman >/dev/null 2>&1; then podman rm -f $$u 2>/dev/null || true; fi
-       |done
-       |rm -f /usr/local/sbin/orphera-octavia-hm-port
-       |systemctl daemon-reload
-       |echo "octavia containers and units removed"""".stripMargin
-
   // /etc/kolla/octavia is where the config and the certificates are kept.
   private val directories =
     List(
@@ -119,23 +103,21 @@ object octavia_teardown extends OrpheraApply:
         absentKeystoneEntries("remove Octavia from Keystone", "octavia").after(
           gone*
         )
-      val stopped = command(
-        "stop and remove the octavia containers and units",
-        stopScript,
-        onlyIf = anyUnit,
-        timeout = 240
-      ).after(unregistered)
+      val stopped = absentContainerUnits(
+        units.map(u => s"orphera-$u" -> u) :+ ("orphera-octavia-hm-port" -> "")
+      ).map(_.after(unregistered))
       val unplugged = absentOvsPort(
         "remove the health manager port o-hm0 from br-int",
         "br-int",
         "o-hm0"
       )
-        .after(stopped)
+        .after(stopped*)
       // The helper goes with the files: the first step above needed it, and runs before them.
       val cleaned =
         (directories.map(absentDirectory(_, recursive = true)) ++
           List(
             absentFile(helper),
+            absentFile("/usr/local/sbin/orphera-octavia-hm-port"),
             absentFile(keystoneHelperPath("octavia")),
             absentFile(openstackImageHelperPath("amphora-x64-haproxy-test")),
             absentFile(openstackNetworkHelperPath("lb-mgmt-net", "service")),
@@ -150,8 +132,5 @@ object octavia_teardown extends OrpheraApply:
             ),
             absentFile(openstackFlavorHelperPath("orphera-amphora"))
           )).map(_.after(unplugged))
-      List(openstack) ++ gone ++ List(
-        unregistered,
-        stopped,
-        unplugged
-      ) ++ cleaned
+      List(openstack) ++ gone ++ List(unregistered) ++ stopped ++
+        List(unplugged) ++ cleaned

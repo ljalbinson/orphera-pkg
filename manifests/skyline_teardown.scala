@@ -26,23 +26,6 @@ object skyline_teardown extends OrpheraApply:
 
   override def nodes: List[String] = List(dbNode, node)
 
-  private val anyUnit =
-    """[ -f /etc/systemd/system/orphera-skyline.service ] || systemctl is-active --quiet orphera-skyline || systemctl is-enabled --quiet orphera-skyline || { command -v podman >/dev/null 2>&1 && { podman container exists skyline || podman container exists skyline_bootstrap; }; }"""
-  private val stopScript =
-    """systemctl disable --now orphera-skyline 2>/dev/null || true
-      |rm -f /etc/systemd/system/orphera-skyline.service
-      |systemctl daemon-reload
-      |if command -v podman >/dev/null 2>&1; then
-      |  # One container at a time: with a name that does not exist in the same call, podman can leave the others.
-      |  for c in skyline skyline_bootstrap; do
-      |    if podman container exists $c; then podman rm -f $c; fi
-      |  done
-      |  for c in skyline skyline_bootstrap; do
-      |    if podman container exists $c; then echo "container $c is still there" >&2; exit 1; fi
-      |  done
-      |fi
-      |echo "skyline container and unit removed"""".stripMargin
-
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -57,12 +40,10 @@ object skyline_teardown extends OrpheraApply:
         "remove the Skyline user from Keystone",
         "skyline"
       )
-      val stopped = command(
-        "stop and remove the skyline container and unit",
-        stopScript,
-        onlyIf = anyUnit,
-        timeout = 240
-      ).after(unregistered)
+      val stopped = absentContainerUnits(
+        List("orphera-skyline" -> "skyline"),
+        List("skyline_bootstrap")
+      ).map(_.after(unregistered))
       // Typed removal, no script: the three directories with their contents, the bootstrap log, the helper.
       val cleaned = List(
         absentDirectory("/etc/skyline", recursive = true),
@@ -71,5 +52,5 @@ object skyline_teardown extends OrpheraApply:
         absentFile("/tmp/skyline-bootstrap.log"),
         absentFile(helper),
         absentFile(keystoneHelperPath("skyline"))
-      ).map(_.after(stopped))
-      List(unregistered, stopped) ++ cleaned
+      ).map(_.after(stopped*))
+      List(unregistered) ++ stopped ++ cleaned

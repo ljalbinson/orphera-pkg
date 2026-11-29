@@ -7074,6 +7074,42 @@ exit 3
         case c: ApplyResource.Command if c.onChangeOnly => c
       }.size == 1
     )
+    val mixed = absentContainerUnits(
+      List("orphera-a" -> "a", "orphera-nocontainer" -> ""),
+      List("boot")
+    )
+    check(
+      "absentContainerUnits: a unit without a container removes no container",
+      !mixed.exists(_.id.contains("remove the  container")) &&
+        mixed.count {
+          case c: ApplyResource.Command => c.label.startsWith("remove the")
+          case _                        => false
+        } == 2 &&
+        mixed.exists(
+          _.id == "file[/etc/systemd/system/orphera-nocontainer.service]"
+        ),
+      mixed.map(_.id).toString
+    )
+    check(
+      "absentContainerUnits: a container with no unit is removed when podman has it",
+      mixed.exists {
+        case c: ApplyResource.Command =>
+          c.label == "remove the boot container" &&
+          c.run == "podman rm -f 'boot'" &&
+          c.onlyIf.contains("podman container exists 'boot'")
+        case _ => false
+      },
+      mixed.toString
+    )
+    check(
+      "absentContainerUnits: a description with extra containers is valid",
+      ApplyPlan("gone", mixed).isRight,
+      ApplyPlan("gone", mixed).toString
+    )
+    check(
+      "absentContainerUnits: containers alone are allowed",
+      scala.util.Try(absentContainerUnits(Nil, List("x"))).isSuccess
+    )
     check(
       "absentContainerUnits: no units is refused",
       scala.util.Try(absentContainerUnits(Nil)).isFailure
