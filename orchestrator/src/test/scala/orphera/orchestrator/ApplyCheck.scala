@@ -7085,7 +7085,9 @@ exit 3
           case c: ApplyResource.Command => c.label.startsWith("remove the")
           case _                        => false
         } == 2 &&
-        mixed.exists(_.id == "file[/etc/systemd/system/orphera-nocontainer.service]"),
+        mixed.exists(
+          _.id == "file[/etc/systemd/system/orphera-nocontainer.service]"
+        ),
       mixed.map(_.id).toString
     )
     check(

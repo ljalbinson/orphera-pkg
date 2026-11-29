@@ -4468,9 +4468,9 @@ esac
     * container name means a unit that runs none. The unit is stopped and
     * disabled (nothing happens when it does not exist), its file under
     * /etc/systemd/system is removed, and the container is removed with
-    * `podman rm -f` when podman has it. `extraContainers` are containers with no
-    * unit of their own (a bootstrap container, say), removed the same way, one
-    * name at a time. systemd reloads its units once, when a file went. The
+    * `podman rm -f` when podman has it. `extraContainers` are containers with
+    * no unit of their own (a bootstrap container, say), removed the same way,
+    * one name at a time. systemd reloads its units once, when a file went. The
     * resources are returned in the order they run, and what must follow the
     * removal is made `.after` all of them.
     */
@@ -4486,9 +4486,7 @@ esac
       units.forall((u, c) =>
         u.nonEmpty && !u.exists(ch => ch.isWhitespace || ch == '/') &&
           !c.exists(_.isWhitespace)
-      ) && extraContainers.forall(c =>
-        c.nonEmpty && !c.exists(_.isWhitespace)
-      ),
+      ) && extraContainers.forall(c => c.nonEmpty && !c.exists(_.isWhitespace)),
       s"absentContainerUnits: a unit or container name with a space or a slash in $units $extraContainers"
     )
     def removal(container: String): ApplyResource =
