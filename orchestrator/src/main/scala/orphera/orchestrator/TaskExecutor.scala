@@ -130,8 +130,8 @@ object TaskExecutor:
       applySoftware: (Node, List[SoftwareChange]) => IO[Unit] =
         (node, changes) => NodeClient.applySoftware(node, changes),
       // The agent's ApplyDatabase, likewise.
-      applyDatabase: (Node, List[SqlChange]) => IO[Unit] =
-        (node, changes) => NodeClient.applyDatabase(node, changes)
+      applyDatabase: (Node, List[SqlChange]) => IO[Unit] = (node, changes) =>
+        NodeClient.applyDatabase(node, changes)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */

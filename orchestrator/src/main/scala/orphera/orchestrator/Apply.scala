@@ -295,8 +295,8 @@ object ApplyResource:
 
   /** MariaDB databases and the user who owns them, present (the databases made,
     * the user given `password` and all privileges on each) or gone. `via` is
-    * the address clients use, such as the VIP, for the real login that proves
-    * a present one. The agent runs the `mariadb` client itself (ApplyDatabase),
+    * the address clients use, such as the VIP, for the real login that proves a
+    * present one. The agent runs the `mariadb` client itself (ApplyDatabase),
     * so a role needs `apply-database` and not `run`; an agent without it gets
     * the same statements as a script.
     */
@@ -5142,12 +5142,12 @@ esac
       s"$what must be letters, digits and underscores, not '$text'"
     )
 
-  /** Databases and the user who own them on a MariaDB server, as a
-    * description, for a node where the `mariadb` client logs in as root (the
-    * unix socket, as on a Galera node). The user (`'user'@'%'`, since a proxy
-    * hides the client's address) gets all privileges on each database and the
-    * given password, so a rotated password is applied by running it again. It
-    * is `unchanged` while a real login as the user through `via` (the address
+  /** Databases and the user who own them on a MariaDB server, as a description,
+    * for a node where the `mariadb` client logs in as root (the unix socket, as
+    * on a Galera node). The user (`'user'@'%'`, since a proxy hides the
+    * client's address) gets all privileges on each database and the given
+    * password, so a rotated password is applied by running it again. It is
+    * `unchanged` while a real login as the user through `via` (the address
     * clients use, such as the VIP) reaches every database with that password.
     * `charset` and `collation` apply to databases the run creates. The agent
     * runs `mariadb` itself (`ApplyDatabase`, policy operation
@@ -6627,7 +6627,8 @@ object Apply:
       d: ApplyResource.SqlDatabase
   ): String =
     val settings =
-      (if d.charset.isEmpty then "" else s" DEFAULT CHARACTER SET ${d.charset}") +
+      (if d.charset.isEmpty then ""
+       else s" DEFAULT CHARACTER SET ${d.charset}") +
         (if d.collation.isEmpty then "" else s" DEFAULT COLLATE ${d.collation}")
     val pw = sqlPassword(d.password)
     val statements =
@@ -7379,10 +7380,10 @@ object Apply:
                               )
                             case Right(Right(d)) =>
                               val timeout = r match
-                                case c: ApplyResource.Command => c.timeout
-                                case _: ApplyResource.Package => 900
+                                case c: ApplyResource.Command     => c.timeout
+                                case _: ApplyResource.Package     => 900
                                 case _: ApplyResource.SqlDatabase => 300
-                                case _                        => 120
+                                case _                            => 120
                               d.actions
                                 .traverse_ {
                                   case Action.Write(p, t, o, g, m, h, ow) =>
@@ -7683,7 +7684,7 @@ object Apply:
     case l: ApplyResource.LineInFile    => Some(Probe("file_text", l.path))
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
-    case m: ApplyResource.Mount   => Some(Probe("mount", m.path))
+    case m: ApplyResource.Mount       => Some(Probe("mount", m.path))
     case d: ApplyResource.SqlDatabase =>
       Some(
         if d.present then

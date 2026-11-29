@@ -6947,29 +6947,36 @@ exit 3
       "sqlDatabase: a typed resource, not a command",
       db match
         case d: ApplyResource.SqlDatabase =>
-          d.present && d.databases == List("alpha", "beta") && d.via == "10.0.0.5"
+          d.present && d.databases == List(
+            "alpha",
+            "beta"
+          ) && d.via == "10.0.0.5"
         case _ => false
     )
     check(
       "sqlDatabase: read by a real login through the address",
-      Apply.probe(db).contains(
-        Apply.Probe(
-          "sql_login",
-          "10.0.0.5",
-          "",
-          Map(
-            "user" -> "owner",
-            "password" -> pw.reveal,
-            "databases" -> "alpha,beta"
+      Apply
+        .probe(db)
+        .contains(
+          Apply.Probe(
+            "sql_login",
+            "10.0.0.5",
+            "",
+            Map(
+              "user" -> "owner",
+              "password" -> pw.reveal,
+              "databases" -> "alpha,beta"
+            )
           )
         )
-      )
     )
     check(
       "absentSqlDatabase: read by asking the server as root",
-      Apply.probe(drop).contains(
-        Apply.Probe("sql_exists", "alpha,beta", "", Map("user" -> "owner"))
-      )
+      Apply
+        .probe(drop)
+        .contains(
+          Apply.Probe("sql_exists", "alpha,beta", "", Map("user" -> "owner"))
+        )
     )
     class SqlTarget(values: Map[String, Map[String, String]])
         extends TypedTarget(values):
@@ -7015,15 +7022,16 @@ exit 3
       sqlFor(Map("alpha,beta" -> Map("exists" -> "no")), drop)._1.isEmpty
     )
     check(
-      "sqlDatabase: an agent without the call gets the statements as a script",
-      {
+      "sqlDatabase: an agent without the call gets the statements as a script", {
         val ran = applyTo(
           new TypedTarget(Map("10.0.0.5" -> Map("login" -> "no"))),
           List(db)
         )
-        ran.report.failed && ran.lines.mkString("\n").contains(
-          "a script ran: mariadb -N -e"
-        )
+        ran.report.failed && ran.lines
+          .mkString("\n")
+          .contains(
+            "a script ran: mariadb -N -e"
+          )
       }
     )
 
