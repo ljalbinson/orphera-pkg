@@ -7444,7 +7444,11 @@ exit 3
         |openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 30 >/dev/null 2>&1
         |openssl req -newkey rsa:2048 -nodes -keyout other.key -out other.csr -subj /CN=other >/dev/null 2>&1""".stripMargin
     )
-    check("certificateChain: the test certificates are made", made._1 == 0, made.toString)
+    check(
+      "certificateChain: the test certificates are made",
+      made._1 == 0,
+      made.toString
+    )
     def p(f: String): String = dir.resolve(f).toString
     val r = certificateChain(
       "chain",
@@ -7456,38 +7460,74 @@ exit 3
       chainMode = "0640"
     )
     val c = cmd(r)
-    check("certificateChain: the description is valid", ApplyPlan("c", List(r)).isRight)
-    check("certificateChain: with no chain it is not current", sh(c.unless)._1 != 0)
+    check(
+      "certificateChain: the description is valid",
+      ApplyPlan("c", List(r)).isRight
+    )
+    check(
+      "certificateChain: with no chain it is not current",
+      sh(c.unless)._1 != 0
+    )
     val ran = sh(c.run)
     check("certificateChain: the run succeeds", ran._1 == 0, ran.toString)
     check(
       "certificateChain: the chain is the certificate then the CA",
       Files.readString(dir.resolve("chain.crt")) ==
-        Files.readString(dir.resolve("server.crt")) + Files.readString(dir.resolve("ca.crt"))
+        Files.readString(dir.resolve("server.crt")) + Files.readString(
+          dir.resolve("ca.crt")
+        )
     )
     check(
       "certificateChain: the CA is copied",
-      Files.readString(dir.resolve("ca-copy.crt")) == Files.readString(dir.resolve("ca.crt"))
+      Files.readString(dir.resolve("ca-copy.crt")) == Files.readString(
+        dir.resolve("ca.crt")
+      )
     )
     val mode = sh(s"stat -c %a ${p("chain.crt")}")
-    check("certificateChain: the chain has the mode asked for", mode._2 == "640", mode.toString)
-    check("certificateChain: a second look finds it current", sh(c.unless)._1 == 0)
+    check(
+      "certificateChain: the chain has the mode asked for",
+      mode._2 == "640",
+      mode.toString
+    )
+    check(
+      "certificateChain: a second look finds it current",
+      sh(c.unless)._1 == 0
+    )
     Files.writeString(dir.resolve("chain.crt"), "stale")
-    check("certificateChain: a stale chain is not current", sh(c.unless)._1 != 0)
+    check(
+      "certificateChain: a stale chain is not current",
+      sh(c.unless)._1 != 0
+    )
     sh(c.run)
     check("certificateChain: and is written again", sh(c.unless)._1 == 0)
     val wrongKey = cmd(
-      certificateChain("chain", p("server.crt"), p("ca.crt"), p("chain2.crt"), key = p("other.key"))
+      certificateChain(
+        "chain",
+        p("server.crt"),
+        p("ca.crt"),
+        p("chain2.crt"),
+        key = p("other.key")
+      )
     )
-    check("certificateChain: a key that is not the certificate's is not current", sh(wrongKey.unless)._1 != 0)
+    check(
+      "certificateChain: a key that is not the certificate's is not current",
+      sh(wrongKey.unless)._1 != 0
+    )
     val bad = sh(wrongKey.run)
     check(
       "certificateChain: a key that is not the certificate's fails the step and writes nothing",
-      bad._1 == 1 && bad._2.contains("is not for the key") && !Files.exists(dir.resolve("chain2.crt")),
+      bad._1 == 1 && bad._2.contains("is not for the key") && !Files.exists(
+        dir.resolve("chain2.crt")
+      ),
       bad.toString
     )
     val wrongCa = cmd(
-      certificateChain("chain", p("server.crt"), p("other.csr"), p("chain3.crt"))
+      certificateChain(
+        "chain",
+        p("server.crt"),
+        p("other.csr"),
+        p("chain3.crt")
+      )
     )
     check(
       "certificateChain: a certificate that does not verify against the CA fails and writes nothing",
@@ -7518,7 +7558,10 @@ exit 3
       script.replace("/usr/local/share/ca-certificates", anchors.toString)
     def sh(script: String): (Int, String) =
       runShell(s"PATH=$bin:$$PATH\n${local(script)}")
-    check("trustedCa: the description is valid", ApplyPlan("t", List(c)).isRight)
+    check(
+      "trustedCa: the description is valid",
+      ApplyPlan("t", List(c)).isRight
+    )
     check(
       "trustedCa: names both distributions' directories",
       c.run.contains("/usr/local/share/ca-certificates/test-ca.crt") &&

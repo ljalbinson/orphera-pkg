@@ -1065,12 +1065,13 @@ object Resources:
 
   /** A certificate chain written beside its certificate, as a description:
     * `chain` is the certificate followed by the CA certificate, with mode
-    * `chainMode` (owned by whoever runs the agent, which is root). `caCopy`, when given, is a copy of the CA
-    * certificate at that path. `key`, when given, must be the private key of
-    * the certificate. The certificate must verify against the CA. It is
-    * `unchanged` while the chain (and the copy) are as they should be and the
-    * checks pass; a certificate that is not for the key, or does not verify,
-    * fails the step and leaves the old files. Needs `openssl` on the node.
+    * `chainMode` (owned by whoever runs the agent, which is root). `caCopy`,
+    * when given, is a copy of the CA certificate at that path. `key`, when
+    * given, must be the private key of the certificate. The certificate must
+    * verify against the CA. It is `unchanged` while the chain (and the copy)
+    * are as they should be and the checks pass; a certificate that is not for
+    * the key, or does not verify, fails the step and leaves the old files.
+    * Needs `openssl` on the node.
     */
   def certificateChain(
       label: String,
@@ -1099,7 +1100,8 @@ object Resources:
       if caCopy.isEmpty then "" else s"cmp -s $a ${Apply.quote(caCopy)} && "
     val unless =
       s"""${keyTest}${copyTest}openssl verify -CAfile $a $c >/dev/null 2>&1 && [ -f $ch ] && cat $c $a | cmp -s - $ch"""
-    val mismatch = Apply.quote(s"$label: the certificate $cert is not for the key $key")
+    val mismatch =
+      Apply.quote(s"$label: the certificate $cert is not for the key $key")
     val keyCheck =
       if key.isEmpty then ""
       else
@@ -1120,9 +1122,9 @@ object Resources:
   /** A CA certificate trusted by the whole system, as a description: it is
     * copied to the CA directory of the distribution (under
     * `/usr/local/share/ca-certificates` on Debian-family hosts, under
-    * `/etc/pki/ca-trust/source/anchors` on Red Hat-family ones) as
-    * `<name>.crt` and the system's trust store is rebuilt. It is `unchanged`
-    * while the copy is the same as the certificate.
+    * `/etc/pki/ca-trust/source/anchors` on Red Hat-family ones) as `<name>.crt`
+    * and the system's trust store is rebuilt. It is `unchanged` while the copy
+    * is the same as the certificate.
     */
   def trustedCa(
       label: String,
