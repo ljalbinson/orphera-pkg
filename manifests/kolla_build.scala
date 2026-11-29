@@ -440,11 +440,13 @@ esac
 
     val socket = service("podman.socket").after(podman)
 
-    // kolla-build is installed through devpi, so wait for it first.
+    // kolla-build is installed through devpi, so wait for it first. devpi may answer its root with a redirect.
+    val answerStatus = List(200, 301, 302)
     val devpiAnswers = waitForHttp(
       "devpi answers",
       s"http://localhost:$devpiPort/",
-      timeout = 60,
+      status = answerStatus,
+      timeout = 120,
       interval = 3,
       hint = "see 'journalctl -xeu orphera-devpi'"
     ).after(devpiRunning)
@@ -479,7 +481,6 @@ esac
       byName("curl")
     )
     // curl -f counted any status below 400 as an answer, so redirects count here too.
-    val answerStatus = List(200, 301, 302)
     val registryAnswers = waitForHttp(
       "the registry answers",
       s"http://localhost:$registryPort/v2/",
@@ -496,14 +497,6 @@ esac
       interval = 3,
       hint = "see 'journalctl -xeu nginx'"
     ).after(nginxRunning)
-    val devpiAnswers = waitForHttp(
-      "devpi answers",
-      s"http://localhost:$devpiPort/",
-      status = answerStatus,
-      timeout = 120,
-      interval = 3,
-      hint = "see 'journalctl -xeu orphera-devpi'"
-    ).after(devpiRunning)
 
     tools ++ List(
       pulled,
@@ -530,6 +523,5 @@ esac
       helperFile,
       warmed,
       registryAnswers,
-      sourcesAnswer,
-      devpiAnswers
+      sourcesAnswer
     )
