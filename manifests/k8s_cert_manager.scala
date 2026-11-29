@@ -33,31 +33,46 @@ object k8s_cert_manager extends OrpheraClusterPlaybook:
   private val stateDir = "/etc/kubernetes/orphera"
   private val kc = "kubectl --kubeconfig /etc/kubernetes/admin.conf"
 
-  private val csrScript =
-    s"""set -e
-       |cd $stateDir
-       |if [ ! -f subca.key ]; then
-       |  umask 077
-       |  openssl genrsa -out subca.key 4096
-       |fi
-       |openssl req -new -key subca.key -out subca.csr -subj "/CN=Orphera Kubernetes Sub CA"
-       |echo "sub-CA request written: $$(openssl req -in subca.csr -noout -subject)"
-       |""".stripMargin
+  // The key is made once and kept; the request is made again only when it is missing or is not for the key.
+  private val requestPlan: ApplyPlan =
+    import Resources.*
+    val dir = requirePaths(
+      s"check that $stateDir exists",
+      List(stateDir),
+      hint = "k8s_cluster.scala makes it",
+      directories = true
+    )
+    ApplyPlan.orFail(
+      "sub-ca-request",
+      List(
+        dir,
+        x509Request(
+          "make the sub-CA key and request",
+          s"$stateDir/subca.key",
+          s"$stateDir/subca.csr",
+          "Orphera Kubernetes Sub CA",
+          keyBits = 4096
+        ).after(dir)
+      )
+    )
 
-  private val signScript =
-    s"""set -e
-       |cd $caDir
-       |if [ -f k8s-subca.crt ]; then echo "k8s-subca.crt already exists, kept"; exit 0; fi
-       |cat > k8s-subca.ext <<'EXT'
-       |basicConstraints = critical, CA:TRUE, pathlen:0
-       |keyUsage = critical, keyCertSign, cRLSign
-       |subjectKeyIdentifier = hash
-       |authorityKeyIdentifier = keyid,issuer
-       |EXT
-       |openssl x509 -req -in k8s-subca.csr -CA ca.crt -CAkey ca.key -CAcreateserial \\
-       |  -out k8s-subca.crt -days 1825 -extfile k8s-subca.ext
-       |openssl verify -CAfile ca.crt k8s-subca.crt
-       |""".stripMargin
+  // A sub-CA that may sign only end certificates (pathlen 0). It is signed again when the key in the request is not
+  // the one the certificate is for, the certificate does not verify against the root, or little of it is left.
+  private val signPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "sign-sub-ca",
+      List(
+        Resources.x509Sign(
+          "sign the request with the test CA",
+          s"$caDir/k8s-subca.csr",
+          s"$caDir/k8s-subca.crt",
+          s"$caDir/ca.crt",
+          s"$caDir/ca.key",
+          days = 1825,
+          subCa = true
+        )
+      )
+    )
 
   // The chart as a `helmRelease` (see k8s_metrics_server.scala): installed with `helm upgrade --install --wait`,
   // skipped while the description last installed is the one below and the release is deployed.
@@ -155,7 +170,7 @@ object k8s_cert_manager extends OrpheraClusterPlaybook:
     clusterPlaybook("k8s-cert-manager")(
       stage("sub-ca-request", node)
         .task("make the sub-CA key and request")(
-          Task.RunCommand(List("sh", "-c", csrScript), timeoutSeconds = 120)
+          Task.Apply(requestPlan)
         )
         .build,
       stage("send-request", caNode)
@@ -172,7 +187,7 @@ object k8s_cert_manager extends OrpheraClusterPlaybook:
         .build,
       stage("sign-sub-ca", caNode)
         .task("sign the request with the test CA")(
-          Task.RunCommand(List("sh", "-c", signScript), timeoutSeconds = 60)
+          Task.Apply(signPlan)
         )
         .build,
       stage("fetch-certificates", node)

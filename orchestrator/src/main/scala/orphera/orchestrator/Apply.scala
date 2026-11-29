@@ -1063,6 +1063,44 @@ object Resources:
     val run = s"missing=0\n$reports\nexit $$missing"
     command(label, run, unless = unless)
 
+  // The extensions of a server certificate: the names it is good for, no CA, for a TLS server.
+  private def serverExtensions(
+      dnsNames: List[String],
+      ipAddresses: List[String]
+  ): String =
+    val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i => s"IP:$i")
+    s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth"
+
+  // Shell tests that the certificate at `quotedCert` names every one of the given names (and no name only by its start).
+  private def namesCovered(
+      quotedCert: String,
+      dnsNames: List[String],
+      ipAddresses: List[String]
+  ): List[String] =
+    def literal(text: String): String =
+      text.flatMap(ch => if "*.".contains(ch) then s"\\$ch" else ch.toString)
+    (dnsNames.map(d => s"DNS:${literal(d)}") ++ ipAddresses.map(i =>
+      s"IP Address:${literal(i)}"
+    )).map(n =>
+      s"""openssl x509 -in $quotedCert -noout -text | grep -qE ${Apply.quote(
+          s"(^|[[:space:]])$n(,|$$)"
+        )}"""
+    )
+
+  private def checkNames(
+      what: String,
+      dnsNames: List[String],
+      ipAddresses: List[String]
+  ): Unit =
+    require(
+      dnsNames.forall(_.matches("[A-Za-z0-9*.-]+")),
+      s"$what: a DNS name with other characters than letters, digits and * . - in $dnsNames"
+    )
+    require(
+      ipAddresses.forall(_.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")),
+      s"$what: not an IPv4 address in $ipAddresses"
+    )
+
   /** A certificate authority for a test or lab, as a description: a private key
     * `dir/ca.key` (mode 0600) and a self-signed certificate `dir/ca.crt`, made
     * with `openssl` when neither is there. The CA is made once and then reused,
@@ -1162,18 +1200,8 @@ object Resources:
     val c = Apply.quote(cert)
     val ca = Apply.quote(caCert)
     val cak = Apply.quote(caKey)
-    val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i => s"IP:$i")
-    val ext =
-      s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth"
-    def literal(text: String): String =
-      text.flatMap(ch => if "*.".contains(ch) then s"\\$ch" else ch.toString)
-    val covers = (dnsNames.map(d => s"DNS:${literal(d)}") ++ ipAddresses.map(
-      i => s"IP Address:${literal(i)}"
-    )).map(n =>
-      s"""openssl x509 -in $c -noout -text | grep -qE ${Apply.quote(
-          s"(^|[[:space:]])$n(,|$$)"
-        )}"""
-    )
+    val ext = serverExtensions(dnsNames, ipAddresses)
+    val covers = namesCovered(c, dnsNames, ipAddresses)
     val unless = (List(
       s"[ -f $k ]",
       s"[ -f $c ]",
@@ -1203,6 +1231,128 @@ object Resources:
          |echo ${Apply.quote(
           s"certificate made for $commonName"
         )}""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
+  /** A private key and a certificate request for it, as a description, to be
+    * signed elsewhere (see `x509Sign`). The key is made once, with the mode
+    * `keyMode`, and kept; the request (`commonName`, mode `csrMode`) is made
+    * from it when it is missing or is not for that key. It is `unchanged` while
+    * both exist and belong together. The directory must exist.
+    */
+  def x509Request(
+      label: String,
+      key: String,
+      csr: String,
+      commonName: String,
+      keyBits: Int = 2048,
+      keyMode: String = "0600",
+      csrMode: String = "0644"
+  ): ApplyResource =
+    List(key, csr).foreach(absoluteClean("path", _))
+    require(
+      commonName.matches("[A-Za-z0-9 ._-]+"),
+      s"x509Request: a common name with other characters than letters, digits, spaces and . _ - : '$commonName'"
+    )
+    require(
+      Set(2048, 3072, 4096).contains(keyBits),
+      s"x509Request: key bits must be 2048, 3072 or 4096, not $keyBits"
+    )
+    require(
+      keyMode.matches("0[0-7]{3}") && csrMode.matches("0[0-7]{3}"),
+      s"x509Request: not file modes: '$keyMode', '$csrMode'"
+    )
+    val k = Apply.quote(key)
+    val r = Apply.quote(csr)
+    val unless =
+      s"""[ -f $k ] && [ -f $r ] && openssl req -in $r -noout -verify >/dev/null 2>&1 && [ "$$(openssl req -in $r -noout -pubkey)" = "$$(openssl pkey -in $k -pubout)" ]"""
+    val run =
+      s"""set -e
+         |if [ ! -f $k ]; then ( umask 077; openssl genrsa -out $k $keyBits >/dev/null 2>&1 ); fi
+         |chmod ${keyMode.drop(1)} $k
+         |openssl req -new -key $k -out $r -subj ${Apply.quote(
+          s"/CN=$commonName"
+        )}
+         |chmod ${csrMode.drop(1)} $r
+         |echo ${Apply.quote(s"key and certificate request ready: $csr")}""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
+  /** A certificate request signed with a CA on this node, as a description: the
+    * request in `csr` (made elsewhere with `x509Request`) is signed with the
+    * CA's key and the certificate written to `cert`, for `days`. By default it
+    * is a server certificate naming `dnsNames` and `ipAddresses`; with `subCa`
+    * it is a sub-CA certificate (a CA that may sign only end certificates,
+    * `pathlen:0`) and needs no names. `caCopy`, when given, is a copy of the CA
+    * certificate at that path. It is `unchanged` while the certificate belongs
+    * to the key in the request, verifies against the CA, names every name, has
+    * at least `renewDays` left and the copy is the CA certificate; otherwise a
+    * new certificate is signed for the request. A request that does not verify
+    * fails the step.
+    */
+  def x509Sign(
+      label: String,
+      csr: String,
+      cert: String,
+      caCert: String,
+      caKey: String,
+      dnsNames: List[String] = Nil,
+      ipAddresses: List[String] = Nil,
+      days: Int = 825,
+      renewDays: Int = 30,
+      caCopy: String = "",
+      subCa: Boolean = false
+  ): ApplyResource =
+    (List(csr, cert, caCert, caKey) ++ List(caCopy).filter(_.nonEmpty))
+      .foreach(absoluteClean("path", _))
+    checkNames("x509Sign", dnsNames, ipAddresses)
+    require(
+      subCa || dnsNames.nonEmpty || ipAddresses.nonEmpty,
+      "x509Sign needs at least one DNS name or IP address, or subCa"
+    )
+    require(
+      !subCa || (dnsNames.isEmpty && ipAddresses.isEmpty),
+      "x509Sign: a sub-CA certificate has no names"
+    )
+    require(
+      days >= 1 && days <= 36500 && renewDays >= 0 && renewDays < days,
+      s"x509Sign: days $days and renewDays $renewDays out of range"
+    )
+    val r = Apply.quote(csr)
+    val c = Apply.quote(cert)
+    val ca = Apply.quote(caCert)
+    val cak = Apply.quote(caKey)
+    val ext =
+      if subCa then
+        "basicConstraints = critical, CA:TRUE, pathlen:0\nkeyUsage = critical, keyCertSign, cRLSign\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid,issuer"
+      else serverExtensions(dnsNames, ipAddresses)
+    val copyTest =
+      if caCopy.isEmpty then Nil
+      else List(s"cmp -s $ca ${Apply.quote(caCopy)}")
+    val unless = (List(
+      s"[ -f $c ]",
+      s"""[ "$$(openssl x509 -in $c -noout -pubkey)" = "$$(openssl req -in $r -noout -pubkey)" ]""",
+      s"openssl verify -CAfile $ca $c >/dev/null 2>&1",
+      s"openssl x509 -in $c -noout -checkend ${renewDays * 86400} >/dev/null"
+    ) ++ namesCovered(c, dnsNames, ipAddresses) ++ copyTest).mkString(" && ")
+    val work = Apply.quote(s"$cert.work")
+    val copy =
+      if caCopy.isEmpty then "" else s"cp $ca ${Apply.quote(caCopy)}\n"
+    val run =
+      s"""set -e
+         |[ -f $ca ] && [ -f $cak ] || { echo ${Apply.quote(
+          s"$label: the CA certificate $caCert or its key $caKey is missing"
+        )} >&2; exit 1; }
+         |openssl req -in $r -noout -verify
+         |W=$work
+         |rm -rf "$$W"; mkdir -m 700 "$$W"
+         |trap 'rm -rf "$$W"' EXIT
+         |cat > "$$W/ext" <<'EXT'
+         |$ext
+         |EXT
+         |openssl x509 -req -in $r -CA $ca -CAkey $cak -CAcreateserial -out "$$W/crt" -days $days -sha256 -extfile "$$W/ext" >/dev/null 2>&1
+         |openssl verify -CAfile $ca "$$W/crt" >/dev/null
+         |chmod 644 "$$W/crt"
+         |mv "$$W/crt" $c
+         |${copy}echo ${Apply.quote(s"signed a certificate for $csr")}""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
   /** A certificate chain written beside its certificate, as a description:
