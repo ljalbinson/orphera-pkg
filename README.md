@@ -1193,6 +1193,8 @@ reads and compares only, and shows what would change, with a diff for files. Des
 [docs/APPLY-DESIGN.md](docs/APPLY-DESIGN.md). A walk-through of one description, `kolla_cache.scala`:
 [docs/TUTORIAL-APPLY-KOLLA-CACHE.md](docs/TUTORIAL-APPLY-KOLLA-CACHE.md).
 
+A plan for a library of public apply modules (not built): [docs/MODULES-PLAN.md](docs/MODULES-PLAN.md).
+
 ```scala
 object chrony extends OrpheraApply:
   import Resources.*
