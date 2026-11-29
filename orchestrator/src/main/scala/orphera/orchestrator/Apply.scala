@@ -1063,6 +1063,148 @@ object Resources:
     val run = s"missing=0\n$reports\nexit $$missing"
     command(label, run, unless = unless)
 
+  /** A certificate authority for a test or lab, as a description: a private key
+    * `dir/ca.key` (mode 0600) and a self-signed certificate `dir/ca.crt`, made
+    * with `openssl` when neither is there. The CA is made once and then reused,
+    * so the CA that clients already trust never changes under them. It is
+    * `unchanged` while both files exist. If only one exists the step fails and
+    * touches neither: the other is to be restored or the survivor removed by
+    * hand. The directory must exist (make it with `directory`, mode 0700). It
+    * is not a CA for production: its key sits on the node that signs.
+    */
+  def x509Ca(
+      label: String,
+      dir: String,
+      commonName: String,
+      days: Int = 3650,
+      keyBits: Int = 4096
+  ): ApplyResource =
+    absoluteClean("dir", dir)
+    require(
+      commonName.matches("[A-Za-z0-9 ._-]+"),
+      s"x509Ca: a common name with other characters than letters, digits, spaces and . _ - : '$commonName'"
+    )
+    require(days >= 1 && days <= 36500, s"x509Ca: days out of range: $days")
+    require(
+      Set(2048, 3072, 4096).contains(keyBits),
+      s"x509Ca: key bits must be 2048, 3072 or 4096, not $keyBits"
+    )
+    val key = Apply.quote(s"$dir/ca.key")
+    val crt = Apply.quote(s"$dir/ca.crt")
+    val half =
+      Apply.quote(
+        s"$label: only one of ca.key and ca.crt is in $dir - restore the other, or remove this one and run again"
+      )
+    val run =
+      s"""set -e
+         |if [ -e $key ] || [ -e $crt ]; then echo $half >&2; exit 1; fi
+         |openssl req -x509 -newkey rsa:$keyBits -nodes -keyout $key -out $crt -days $days -subj ${Apply
+          .quote(s"/CN=$commonName")} >/dev/null 2>&1
+         |chmod 600 $key
+         |echo ${Apply.quote(s"test CA made in $dir")}""".stripMargin
+    command(
+      label,
+      run,
+      unless = s"[ -f $key ] && [ -f $crt ]",
+      timeout = 120
+    )
+
+  /** A server key and a certificate for it signed by a CA on the same node (one
+    * made with `x509Ca`), as a description. The key is made on the spot (mode
+    * 0600), a request for `commonName` with the subject alternative names
+    * `dnsNames` and `ipAddresses` is signed with the CA's key for `days`, and
+    * both files go in place together. It is `unchanged` while the key and
+    * certificate exist, the certificate verifies against the CA, belongs to the
+    * key, names every one of the given names, and is good for at least
+    * `renewDays` more; otherwise a new key and certificate are made, so a
+    * changed address, an expired certificate or a key that does not fit is put
+    * right. The CA's certificate and key must be there.
+    */
+  def x509Certificate(
+      label: String,
+      key: String,
+      cert: String,
+      caCert: String,
+      caKey: String,
+      commonName: String,
+      dnsNames: List[String] = Nil,
+      ipAddresses: List[String] = Nil,
+      days: Int = 825,
+      renewDays: Int = 30,
+      keyBits: Int = 2048
+  ): ApplyResource =
+    List(key, cert, caCert, caKey).foreach(absoluteClean("path", _))
+    require(
+      commonName.matches("[A-Za-z0-9 ._-]+"),
+      s"x509Certificate: a common name with other characters than letters, digits, spaces and . _ - : '$commonName'"
+    )
+    require(
+      dnsNames.nonEmpty || ipAddresses.nonEmpty,
+      "x509Certificate needs at least one DNS name or IP address"
+    )
+    require(
+      dnsNames.forall(_.matches("[A-Za-z0-9*.-]+")),
+      s"x509Certificate: a DNS name with other characters than letters, digits and * . - in $dnsNames"
+    )
+    require(
+      ipAddresses.forall(_.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")),
+      s"x509Certificate: not an IPv4 address in $ipAddresses"
+    )
+    require(
+      days >= 1 && days <= 3650 && renewDays >= 0 && renewDays < days,
+      s"x509Certificate: days $days and renewDays $renewDays out of range"
+    )
+    require(
+      Set(2048, 3072, 4096).contains(keyBits),
+      s"x509Certificate: key bits must be 2048, 3072 or 4096, not $keyBits"
+    )
+    val k = Apply.quote(key)
+    val c = Apply.quote(cert)
+    val ca = Apply.quote(caCert)
+    val cak = Apply.quote(caKey)
+    val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i =>
+      s"IP:$i"
+    )
+    val ext =
+      s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth"
+    def literal(text: String): String =
+      text.flatMap(ch => if "*.".contains(ch) then s"\\$ch" else ch.toString)
+    val covers = (dnsNames.map(d => s"DNS:${literal(d)}") ++ ipAddresses.map(
+      i => s"IP Address:${literal(i)}"
+    )).map(n =>
+      s"""openssl x509 -in $c -noout -text | grep -qE ${Apply.quote(
+          s"(^|[[:space:]])$n(,|$$)"
+        )}"""
+    )
+    val unless = (List(
+      s"[ -f $k ]",
+      s"[ -f $c ]",
+      s"openssl verify -CAfile $ca $c >/dev/null 2>&1",
+      s"""[ "$$(openssl x509 -in $c -noout -pubkey)" = "$$(openssl pkey -in $k -pubout)" ]""",
+      s"openssl x509 -in $c -noout -checkend ${renewDays * 86400} >/dev/null"
+    ) ++ covers).mkString(" && ")
+    val tmpBase = Apply.quote(s"$cert.work")
+    val run =
+      s"""set -e
+         |[ -f $ca ] && [ -f $cak ] || { echo ${Apply.quote(
+          s"$label: the CA certificate $caCert or its key $caKey is missing"
+        )} >&2; exit 1; }
+         |W=$tmpBase
+         |rm -rf "$$W"; mkdir -m 700 "$$W"
+         |trap 'rm -rf "$$W"' EXIT
+         |cat > "$$W/ext" <<'EXT'
+         |$ext
+         |EXT
+         |openssl req -newkey rsa:$keyBits -nodes -keyout "$$W/key" -out "$$W/csr" -subj ${Apply
+          .quote(s"/CN=$commonName")} >/dev/null 2>&1
+         |openssl x509 -req -in "$$W/csr" -CA $ca -CAkey $cak -CAcreateserial -out "$$W/crt" -days $days -extfile "$$W/ext" >/dev/null 2>&1
+         |chmod 600 "$$W/key"
+         |chmod 644 "$$W/crt"
+         |mv "$$W/key" $k
+         |mv "$$W/crt" $c
+         |echo ${Apply.quote(s"certificate made for $commonName")}""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
   /** A certificate chain written beside its certificate, as a description:
     * `chain` is the certificate followed by the CA certificate, with mode
     * `chainMode` (owned by whoever runs the agent, which is root). `caCopy`,
