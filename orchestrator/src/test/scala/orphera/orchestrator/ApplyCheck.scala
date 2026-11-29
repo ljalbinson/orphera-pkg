@@ -7730,7 +7730,7 @@ exit 3
     check("x509Request: and then it is current", sh(req.unless)._1 == 0)
     check(
       "x509Request: the key and request have the modes asked for",
-      sh(s"stat -c '%a %a' ${p("server.key")} ${p("server.csr")}")._2 == "640 644"
+      sh(s"stat -c %a ${p("server.key")} ${p("server.csr")}")._2 == "640\n644"
     )
     check(
       "x509Request: the request is for the host",
