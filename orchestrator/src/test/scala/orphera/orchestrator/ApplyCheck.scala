@@ -7950,6 +7950,93 @@ exit 3
       scala.util.Try(trustedCa("x", "/a", name = "a/b")).isFailure
     )
 
+  private def contentStampAndRndcChecks(): Unit =
+    val dir = Files.createTempDirectory("stamp")
+    val a = dir.resolve("a.crt")
+    val b = dir.resolve("b.key")
+    Files.writeString(a, "A\n")
+    Files.writeString(b, "B\n")
+    val stamp = dir.resolve("tls.stamp")
+    val c = cmd(
+      contentStamp("note", stamp.toString, List(a.toString, b.toString))
+    )
+    check(
+      "contentStamp: the description is valid",
+      ApplyPlan("t", List(c)).isRight
+    )
+    check(
+      "contentStamp: not current before the first run",
+      runShell(c.unless)._1 != 0
+    )
+    val ran = runShell(c.run)
+    check("contentStamp: the run succeeds", ran._1 == 0, ran.toString)
+    check("contentStamp: current after the run", runShell(c.unless)._1 == 0)
+    check(
+      "contentStamp: no temporary file is left",
+      !Files.exists(dir.resolve("tls.stamp.new"))
+    )
+    Files.writeString(b, "B2\n")
+    check(
+      "contentStamp: a changed file is not current",
+      runShell(c.unless)._1 != 0
+    )
+    runShell(c.run)
+    check(
+      "contentStamp: current again after a rerun",
+      runShell(c.unless)._1 == 0
+    )
+    Files.delete(a)
+    check(
+      "contentStamp: a missing file is not current",
+      runShell(c.unless)._1 != 0
+    )
+    val before = Files.readString(stamp)
+    check("contentStamp: a missing file fails the run", runShell(c.run)._1 != 0)
+    check(
+      "contentStamp: and keeps the old note",
+      Files.readString(stamp) == before
+    )
+    check(
+      "contentStamp: no files is refused",
+      scala.util.Try(contentStamp("x", "/s", Nil)).isFailure
+    )
+    // rndcKey
+    val key = dir.resolve("rndc.key")
+    val r = cmd(bindRndcKey("rndc", key.toString))
+    check(
+      "bindRndcKey: the description is valid",
+      ApplyPlan("t", List(r)).isRight
+    )
+    check(
+      "bindRndcKey: not current without the file",
+      runShell(r.unless)._1 != 0
+    )
+    val made = runShell(r.run)
+    check("bindRndcKey: the run succeeds", made._1 == 0, made.toString)
+    val text = Files.readString(key)
+    check(
+      "bindRndcKey: BIND key form with a secret",
+      text.startsWith("key \"designate\" {") &&
+        text.contains("algorithm hmac-sha256;") &&
+        """secret "[A-Za-z0-9+/=]{40,}";""".r.findFirstIn(text).isDefined &&
+        text.trim.endsWith("};"),
+      text
+    )
+    check(
+      "bindRndcKey: mode 0600",
+      runShell(s"[ \"$$(stat -c %a $key)\" = 600 ]")._1 == 0
+    )
+    check("bindRndcKey: current after the run", runShell(r.unless)._1 == 0)
+    check(
+      "bindRndcKey: no temporary file is left",
+      !Files.exists(dir.resolve("rndc.key.new"))
+    )
+    check(
+      "bindRndcKey: a bad name or algorithm is refused",
+      scala.util.Try(bindRndcKey("x", "/k", name = "a b")).isFailure &&
+        scala.util.Try(bindRndcKey("x", "/k", algorithm = "md5")).isFailure
+    )
+
   private def pythonPackagesInImageChecks(): Unit =
     val dir = Files.createTempDirectory("pyimage")
     val bin = dir.resolve("bin")
@@ -8376,6 +8463,7 @@ exit 3
     pythonPackagesInImageChecks()
     certificateChainChecks()
     trustedCaChecks()
+    contentStampAndRndcChecks()
     x509Checks()
     x509SignChecks()
     sqlChecks()

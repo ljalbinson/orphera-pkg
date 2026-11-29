@@ -25,7 +25,7 @@ cephadm_teardown.scala	2	migration, image-derived config, join or bootstrap, tes
 cinder_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 control_host.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 control_host_handover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-designate_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+designate_single_node.scala	6	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 disable_unattended_upgrades.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 etcd_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 etcd_grow_cluster.scala	5	migration, image-derived config, join or bootstrap, test, report or demo
@@ -67,7 +67,7 @@ k8s_oidc.scala	6	migration, image-derived config, join or bootstrap, test, repor
 k8s_pod_security.scala	5	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_registry_mirrors.scala	1	typed kind designed but not built (container image)
 k8s_upgrade.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
-keycloak_single_node.scala	5	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+keycloak_single_node.scala	4	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keycloak_teardown.scala	1	guarded product helper, action or large script
 keycloak_tls.scala	1	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
 keystone_single_node.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
