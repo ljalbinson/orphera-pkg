@@ -392,32 +392,6 @@ object keystone_single_node extends OrpheraApply:
        |insecure = true
        |""".stripMargin
 
-  // CA and server certificate are created once and then reused, so the CA
-  // clients already trust never changes under them. SAN: FQDN, short name, IP.
-  private val caExists = s"[ -f $caDir/ca.key ] && [ -f $caDir/ca.crt ]"
-  private val caScript =
-    s"""set -e
-       |cd $caDir
-       |openssl req -x509 -newkey rsa:4096 -nodes -keyout ca.key -out ca.crt -days 3650 -subj "/CN=Orphera Test CA"
-       |chmod 600 ca.key
-       |echo "test CA made in $caDir"""".stripMargin
-
-  private val serverExists =
-    s"[ -f $sslDir/server.key ] && [ -f $sslDir/server.crt ]"
-  private val serverScript =
-    s"""set -e
-       |cd $sslDir
-       |cat > server.ext <<EXT
-       |subjectAltName=DNS:$fqdn,DNS:$node,IP:$nodeIp
-       |basicConstraints=CA:FALSE
-       |keyUsage=digitalSignature,keyEncipherment
-       |extendedKeyUsage=serverAuth
-       |EXT
-       |openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=$fqdn"
-       |openssl x509 -req -in server.csr -CA $caDir/ca.crt -CAkey $caDir/ca.key -CAcreateserial -out server.crt -days 825 -extfile server.ext
-       |chmod 600 server.key
-       |echo "server certificate made in $sslDir"""".stripMargin
-
   // The CA next to the key Apache serves, and the chain Apache serves (the
   // server certificate, then the CA).
   // The vhost and config.json are generated into `out` (the real directory, or
@@ -476,17 +450,21 @@ object keystone_single_node extends OrpheraApply:
     val confDirectory = directory(confDir, mode = "0755")
     val sslDirectory = directory(sslDir, mode = "0755").after(confDirectory)
     val logDirectory = directory(logDir, mode = "0755")
-    val ca = command(
+    val ca = x509Ca(
       "create the test CA",
-      caScript,
-      unless = caExists,
-      timeout = 120
+      caDir,
+      "Orphera Test CA"
     ).after(caDirectory, podman)
-    val server = command(
+    // SAN: the FQDN, the short name and the node's address.
+    val server = x509Certificate(
       "create the server certificate",
-      serverScript,
-      unless = serverExists,
-      timeout = 120
+      s"$sslDir/server.key",
+      s"$sslDir/server.crt",
+      caCert,
+      s"$caDir/ca.key",
+      commonName = fqdn,
+      dnsNames = List(fqdn, node),
+      ipAddresses = List(nodeIp)
     ).after(ca, sslDirectory)
     val chain = certificateChain(
       "put the CA and the certificate chain beside the key",

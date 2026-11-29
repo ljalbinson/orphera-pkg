@@ -7540,6 +7540,173 @@ exit 3
         .isFailure
     )
 
+  private def x509Checks(): Unit =
+    val dir = Files.createTempDirectory("x509")
+    def p(f: String): String = dir.resolve(f).toString
+    def sh(script: String): (Int, String) = runShell(script)
+    val ca = x509Ca("ca", dir.toString, "Test CA", days = 30, keyBits = 2048)
+    val cac = cmd(ca)
+    check("x509Ca: the description is valid", ApplyPlan("c", List(ca)).isRight)
+    check("x509Ca: with no CA it is not current", sh(cac.unless)._1 != 0)
+    val made = sh(cac.run)
+    check("x509Ca: the run succeeds", made._1 == 0, made.toString)
+    check("x509Ca: both files are there", sh(cac.unless)._1 == 0)
+    check(
+      "x509Ca: the key is private to its owner",
+      sh(s"stat -c %a ${p("ca.key")}")._2 == "600"
+    )
+    check(
+      "x509Ca: the certificate is a CA named as asked",
+      sh(s"openssl x509 -in ${p("ca.crt")} -noout -subject")._2
+        .contains("Test CA")
+    )
+    Files.delete(dir.resolve("ca.crt"))
+    val half = sh(cac.run)
+    val keyBefore = Files.readString(dir.resolve("ca.key"))
+    check(
+      "x509Ca: half a CA fails the step and touches nothing",
+      half._1 == 1 && half._2.contains("only one of ca.key and ca.crt") &&
+        Files.readString(dir.resolve("ca.key")) == keyBefore &&
+        !Files.exists(dir.resolve("ca.crt")),
+      half.toString
+    )
+    Files.delete(dir.resolve("ca.key"))
+    sh(cac.run)
+    check("x509Ca: made again from nothing", sh(cac.unless)._1 == 0)
+
+    def cert(
+        names: List[String] = List("host.example.org", "host"),
+        ips: List[String] = List("10.1.2.3"),
+        renew: Int = 30
+    ): ApplyResource.Command =
+      cmd(
+        x509Certificate(
+          "cert",
+          p("server.key"),
+          p("server.crt"),
+          p("ca.crt"),
+          p("ca.key"),
+          commonName = "host.example.org",
+          dnsNames = names,
+          ipAddresses = ips,
+          days = 60,
+          renewDays = renew
+        )
+      )
+    val cc = cert()
+    check(
+      "x509Certificate: the description is valid",
+      ApplyPlan("c", List(cc)).isRight
+    )
+    check(
+      "x509Certificate: with no certificate it is not current",
+      sh(cc.unless)._1 != 0
+    )
+    val issued = sh(cc.run)
+    check("x509Certificate: the run succeeds", issued._1 == 0, issued.toString)
+    check("x509Certificate: and then it is current", sh(cc.unless)._1 == 0)
+    check(
+      "x509Certificate: the key is private to its owner",
+      sh(s"stat -c %a ${p("server.key")}")._2 == "600"
+    )
+    check(
+      "x509Certificate: the certificate verifies against the CA",
+      sh(s"openssl verify -CAfile ${p("ca.crt")} ${p("server.crt")}")._1 == 0
+    )
+    val text = sh(s"openssl x509 -in ${p("server.crt")} -noout -text")._2
+    check(
+      "x509Certificate: it names the host, the short name and the address",
+      text.contains("DNS:host.example.org") && text.contains("DNS:host") &&
+        text.contains("IP Address:10.1.2.3") && text.contains("CA:FALSE")
+    )
+    check(
+      "x509Certificate: no work files are left",
+      !Files.exists(dir.resolve("server.crt.work"))
+    )
+    val before = Files.readString(dir.resolve("server.crt"))
+    sh(cc.run)
+    check(
+      "x509Certificate: a name added is not current, and the certificate is made again",
+      sh(
+        cert(names = List("host.example.org", "host", "other")).unless
+      )._1 != 0 &&
+        sh(cert(ips = List("10.1.2.30")).unless)._1 != 0
+    )
+    check(
+      "x509Certificate: a name that is only the start of another is not covered",
+      sh(cert(names = List("host.example")).unless)._1 != 0
+    )
+    val longLived = cmd(
+      x509Certificate(
+        "cert",
+        p("server.key"),
+        p("server.crt"),
+        p("ca.crt"),
+        p("ca.key"),
+        commonName = "host.example.org",
+        dnsNames = List("host.example.org", "host"),
+        ipAddresses = List("10.1.2.3"),
+        days = 1000,
+        renewDays = 900
+      )
+    )
+    check(
+      "x509Certificate: a certificate with less than renewDays left is not current",
+      sh(cert(renew = 59).unless)._1 == 0 && sh(longLived.unless)._1 != 0
+    )
+    check(
+      "x509Certificate: renewDays not below days is refused",
+      scala.util.Try(cert(renew = 61)).isFailure
+    )
+    val moved = sh(
+      s"openssl req -newkey rsa:2048 -nodes -keyout ${p("server.key")} -out ${p("x.csr")} -subj /CN=x >/dev/null 2>&1"
+    )
+    check(
+      "x509Certificate: a key that is not the certificate's is not current",
+      moved._1 == 0 && sh(cc.unless)._1 != 0
+    )
+    val again = sh(cc.run)
+    check(
+      "x509Certificate: and a new key and certificate put it right",
+      again._1 == 0 && sh(cc.unless)._1 == 0 &&
+        Files.readString(dir.resolve("server.crt")) != before
+    )
+    Files.delete(dir.resolve("ca.key"))
+    val noCa = sh(cc.run)
+    check(
+      "x509Certificate: without the CA key it fails and says so",
+      noCa._1 == 1 && noCa._2.contains("is missing"),
+      noCa.toString
+    )
+    check(
+      "x509Certificate: no names is refused",
+      scala.util
+        .Try(
+          x509Certificate("x", "/a", "/b", "/c", "/d", commonName = "h")
+        )
+        .isFailure
+    )
+    check(
+      "x509Certificate: a name with a quote is refused",
+      scala.util
+        .Try(
+          x509Certificate(
+            "x",
+            "/a",
+            "/b",
+            "/c",
+            "/d",
+            "h",
+            dnsNames = List("a'b")
+          )
+        )
+        .isFailure
+    )
+    check(
+      "x509Ca: a common name with a quote is refused",
+      scala.util.Try(x509Ca("x", "/a", "it's")).isFailure
+    )
+
   private def trustedCaChecks(): Unit =
     val dir = Files.createTempDirectory("trust")
     val bin = dir.resolve("bin")
@@ -8010,6 +8177,7 @@ exit 3
     pythonPackagesInImageChecks()
     certificateChainChecks()
     trustedCaChecks()
+    x509Checks()
     sqlChecks()
     rabbitChecks()
     serverCaChecks()
