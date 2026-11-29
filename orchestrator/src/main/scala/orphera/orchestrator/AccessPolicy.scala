@@ -368,7 +368,7 @@ object AccessPolicy:
         }
         val software = !check && rs.exists {
           case _: Package | _: Service | _: SystemdReload => true
-          case _                       => false
+          case _                                          => false
         }
         val database = !check && rs.exists {
           case _: SqlDatabase => true

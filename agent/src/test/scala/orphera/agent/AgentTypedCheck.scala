@@ -10,11 +10,11 @@ import io.grpc.Metadata
 import orphera.common.*
 
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase, ApplyRabbit,
-  * ApplyContainers) and the role's path limits, as the Go agent's
-  * tests do. Run with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`.
-  * Nothing here needs root: what would change users, mounts or packages is
-  * checked only through its refusals.
+  * ApplyDatabase, ApplyRabbit, ApplyContainers) and the role's path limits, as
+  * the Go agent's tests do. Run with
+  * `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here needs
+  * root: what would change users, mounts or packages is checked only through
+  * its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -894,7 +894,8 @@ object AgentTypedCheck:
       var calls = Vector.empty[String]
     def withPodman(n: PodmanNode)(body: => Unit): Unit =
       TypedContainers.havePodman = () => n.present
-      TypedContainers.pullPause = scala.concurrent.duration.FiniteDuration(1, "ms")
+      TypedContainers.pullPause =
+        scala.concurrent.duration.FiniteDuration(1, "ms")
       TypedContainers.podman = (_, args) =>
         n.calls :+= args.mkString(" ")
         args match
@@ -902,9 +903,9 @@ object AgentTypedCheck:
             if n.containers(c) then ("", 0) else ("no such container", 1)
           case List("image", "exists", i) =>
             if n.images(i) then ("", 0) else ("no such image", 1)
-          case List("rm", "-f", c) => n.containers -= c; ("", 0)
+          case List("rm", "-f", c)  => n.containers -= c; ("", 0)
           case List("rmi", "-f", i) => n.images -= i; ("", 0)
-          case List("pull", i) =>
+          case List("pull", i)      =>
             if n.pullFails > 0 then
               n.pullFails -= 1
               ("500 from the registry", 1)
@@ -923,7 +924,9 @@ object AgentTypedCheck:
       ContainerAction.Action.RemoveContainer(RemoveContainer(n))
     def rmI(i: String) = ContainerAction.Action.RemoveImage(RemoveImage(i))
     def pullI(i: String) =
-      ContainerAction.Action.PullImage(PullImage(image = i, hint = "the manifest"))
+      ContainerAction.Action.PullImage(
+        PullImage(image = i, hint = "the manifest")
+      )
     val p1 = new PodmanNode
     p1.containers = Set("keystone")
     p1.images = Set("quay.io/x/keystone:1")
@@ -981,7 +984,8 @@ object AgentTypedCheck:
       check(
         "containers: no podman: nothing to remove, a pull says so, the reads say none",
         containers(rmC("a"), rmI("b")).error.isEmpty && p2.calls.isEmpty &&
-          containers(pullI("q/x:1")).error.contains("podman is not installed") &&
+          containers(pullI("q/x:1")).error
+            .contains("podman is not installed") &&
           TypedContainers.observeImages("a:1") == Map(
             "missing" -> "a:1",
             "present" -> ""

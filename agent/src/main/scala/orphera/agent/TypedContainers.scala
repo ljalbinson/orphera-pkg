@@ -45,11 +45,12 @@ object TypedContainers:
     val (out, code) = podman(timeout, args)
     if code != 0 then
       val said = out.trim.takeRight(2000)
-      fail(if said.isEmpty then s"podman: exit status $code" else s"podman: $said")
+      fail(
+        if said.isEmpty then s"podman: exit status $code" else s"podman: $said"
+      )
 
   private def needContainer(s: String): Unit =
-    if !ContainerWord.matches(s) then
-      fail(s"not a valid container name: '$s'")
+    if !ContainerWord.matches(s) then fail(s"not a valid container name: '$s'")
 
   private def needImage(s: String): Unit =
     if !ImageWord.matches(s) then fail(s"not a valid image reference: '$s'")

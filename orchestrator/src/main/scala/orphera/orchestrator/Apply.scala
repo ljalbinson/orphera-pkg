@@ -5253,7 +5253,9 @@ esac
       units.forall((u, c) =>
         u.nonEmpty && !u.exists(ch => ch.isWhitespace || ch == '/') &&
           !c.exists(_.isWhitespace)
-      ) && extraContainers.forall(c => c.nonEmpty && !c.exists(_.isWhitespace)) &&
+      ) && extraContainers.forall(c =>
+        c.nonEmpty && !c.exists(_.isWhitespace)
+      ) &&
         (units.map(_._2) ++ extraContainers).forall(c =>
           c.isEmpty || c.matches("[A-Za-z0-9][A-Za-z0-9_.-]*")
         ),
@@ -6461,15 +6463,15 @@ object Apply:
           case u: User    => IO.pure(compareUser(u, seen))
           case g: Group   => IO.pure(compareGroup(g, seen))
           case v: Sysctl  => IO.pure(compareSysctl(v, seen))
-          case m: KernelModule  => IO.pure(compareModule(m, seen))
-          case l: LineInFile    => IO.pure(compareLine(l, seen))
-          case k: AuthorizedKey => IO.pure(compareKey(k, seen))
-          case m: Mount         => IO.pure(compareMount(m, seen))
-          case d: SqlDatabase   => IO.pure(compareSql(d, seen))
-          case a: RabbitAccount => IO.pure(compareRabbit(a, seen))
+          case m: KernelModule    => IO.pure(compareModule(m, seen))
+          case l: LineInFile      => IO.pure(compareLine(l, seen))
+          case k: AuthorizedKey   => IO.pure(compareKey(k, seen))
+          case m: Mount           => IO.pure(compareMount(m, seen))
+          case d: SqlDatabase     => IO.pure(compareSql(d, seen))
+          case a: RabbitAccount   => IO.pure(compareRabbit(a, seen))
           case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
           case c: ContainerImages => IO.pure(compareImages(c, seen))
-          case _: SystemdReload =>
+          case _: SystemdReload   =>
             IO.pure(
               Right(
                 Difference(
@@ -7615,7 +7617,7 @@ object Apply:
                                 case _: ApplyResource.SqlDatabase => 300
                                 case c: ApplyResource.ContainerImages =>
                                   c.timeout
-                                case _                            => 120
+                                case _ => 120
                               d.actions
                                 .traverse_ {
                                   case Action.Write(p, t, o, g, m, h, ow) =>
@@ -7868,7 +7870,9 @@ object Apply:
          |    if podman image exists "$$img"; then present="$$present,$$img"; else missing="$$missing,$$img"; fi
          |  done
          |  echo "missing=$${missing#,}"; echo "present=$${present#,}"
-         |else echo "missing=${quote(all).stripPrefix("'").stripSuffix("'")}"; echo present=; fi""".stripMargin
+         |else echo "missing=${quote(all)
+          .stripPrefix("'")
+          .stripSuffix("'")}"; echo present=; fi""".stripMargin
     def rabbitObs(i: Int, a: ApplyResource.RabbitAccount): String =
       val g = rabbitScripts(a).guard
       val (yes, no) =
@@ -7877,24 +7881,24 @@ object Apply:
       s"""echo '$Marker$i'
          |if $g; then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
-      case (i, f: ApplyResource.File)          => pathState(i, f.path)
-      case (i, d: ApplyResource.Directory)     => pathState(i, d.path)
-      case (i, s: ApplyResource.Symlink)       => pathState(i, s.path)
-      case (i, c: ApplyResource.Command)       => guard(i, c)
-      case (i, p: ApplyResource.Package)       => pkg(i, p)
-      case (i, u: ApplyResource.Service)       => unit(i, u)
-      case (i, u: ApplyResource.User)          => user(i, u)
-      case (i, g: ApplyResource.Group)         => group(i, g)
-      case (i, v: ApplyResource.Sysctl)        => sysctlObs(i, v)
-      case (i, m: ApplyResource.KernelModule)  => moduleObs(i, m)
-      case (i, l: ApplyResource.LineInFile)    => lineObs(i, l)
-      case (i, k: ApplyResource.AuthorizedKey) => keyObs(i, k)
-      case (i, m: ApplyResource.Mount)         => mountObs(i, m)
-      case (i, d: ApplyResource.SqlDatabase)   => sqlObs(i, d)
-      case (i, a: ApplyResource.RabbitAccount) => rabbitObs(i, a)
+      case (i, f: ApplyResource.File)            => pathState(i, f.path)
+      case (i, d: ApplyResource.Directory)       => pathState(i, d.path)
+      case (i, s: ApplyResource.Symlink)         => pathState(i, s.path)
+      case (i, c: ApplyResource.Command)         => guard(i, c)
+      case (i, p: ApplyResource.Package)         => pkg(i, p)
+      case (i, u: ApplyResource.Service)         => unit(i, u)
+      case (i, u: ApplyResource.User)            => user(i, u)
+      case (i, g: ApplyResource.Group)           => group(i, g)
+      case (i, v: ApplyResource.Sysctl)          => sysctlObs(i, v)
+      case (i, m: ApplyResource.KernelModule)    => moduleObs(i, m)
+      case (i, l: ApplyResource.LineInFile)      => lineObs(i, l)
+      case (i, k: ApplyResource.AuthorizedKey)   => keyObs(i, k)
+      case (i, m: ApplyResource.Mount)           => mountObs(i, m)
+      case (i, d: ApplyResource.SqlDatabase)     => sqlObs(i, d)
+      case (i, a: ApplyResource.RabbitAccount)   => rabbitObs(i, a)
       case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
       case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
-      case (i, _: ApplyResource.SystemdReload) => s"echo '$Marker$i'"
+      case (i, _: ApplyResource.SystemdReload)   => s"echo '$Marker$i'"
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */
@@ -7956,7 +7960,7 @@ object Apply:
     case l: ApplyResource.LineInFile    => Some(Probe("file_text", l.path))
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
-    case m: ApplyResource.Mount         => Some(Probe("mount", m.path))
+    case m: ApplyResource.Mount           => Some(Probe("mount", m.path))
     case c: ApplyResource.ContainerAbsent =>
       Some(Probe("container", c.container))
     case c: ApplyResource.ContainerImages =>
@@ -8107,7 +8111,8 @@ object Apply:
           case _: ApplyResource.Sysctl | _: ApplyResource.KernelModule |
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
-              _: ApplyResource.RabbitAccount | _: ApplyResource.ContainerAbsent |
+              _: ApplyResource.RabbitAccount |
+              _: ApplyResource.ContainerAbsent |
               _: ApplyResource.ContainerImages =>
             Observed.Facts(kv)
           case _ =>

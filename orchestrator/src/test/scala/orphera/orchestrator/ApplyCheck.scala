@@ -7261,7 +7261,9 @@ exit 3
     check(
       "absentContainerUnits: a container is removed by the agent, by its name",
       removal.exists(_.container == "a") &&
-        removal.flatMap(c => Apply.probe(c)).contains(Apply.Probe("container", "a")),
+        removal
+          .flatMap(c => Apply.probe(c))
+          .contains(Apply.Probe("container", "a")),
       removal.toString
     )
     check(
@@ -7346,7 +7348,9 @@ exit 3
     val imgs = pullImages("images", List("i1:1", "i2:2"), hint = "the manifest")
     check(
       "pullImages: read by the agent, and only the missing one is pulled",
-      Apply.probe(imgs).contains(Apply.Probe("container_images", "i1:1,i2:2")) &&
+      Apply
+        .probe(imgs)
+        .contains(Apply.Probe("container_images", "i1:1,i2:2")) &&
         containersFor(
           Map("i1:1,i2:2" -> Map("missing" -> "i2:2", "present" -> "i1:1")),
           imgs
@@ -7363,11 +7367,18 @@ exit 3
     check(
       "absentContainerImage: there means the agent removes it",
       containersFor(
-        Map("localhost/x:1" -> Map("missing" -> "", "present" -> "localhost/x:1")),
+        Map(
+          "localhost/x:1" -> Map("missing" -> "", "present" -> "localhost/x:1")
+        ),
         gone
       ) == Vector(ContainerChange.RemoveImage("localhost/x:1")) &&
         containersFor(
-          Map("localhost/x:1" -> Map("missing" -> "localhost/x:1", "present" -> "")),
+          Map(
+            "localhost/x:1" -> Map(
+              "missing" -> "localhost/x:1",
+              "present" -> ""
+            )
+          ),
           gone
         ).isEmpty
     )
@@ -8596,10 +8607,15 @@ exit 3
         seen.contains("present=") && !seen.contains("present=quay"),
       seen
     )
-    val first = sh(Apply.pullScript(r match
-      case c: ApplyResource.ContainerImages => c.images
-      case _                                => Nil
-    , "the manifest"))
+    val first = sh(
+      Apply.pullScript(
+        r match
+          case c: ApplyResource.ContainerImages => c.images
+          case _                                => Nil
+        ,
+        "the manifest"
+      )
+    )
     check("pullImages: the script pulls them", first._1 == 0, first.toString)
     check(
       "pullImages: both were pulled once",
