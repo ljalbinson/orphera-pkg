@@ -210,6 +210,11 @@ message Event {
 // args has user, password and databases (comma separated); for sql_exists
 // (whether any of the databases or the user is there, read as root over the
 // unix socket) target is the databases (comma separated) and args has user.
+// For rabbit_account (the guard of a RabbitMQ account: the vhost is there, the
+// user authenticates and has full permissions on it) target is the vhost and
+// args has user and password; for rabbit_exists (the vhost or the user is
+// there; a node with no running `rabbitmq` container has neither) target is
+// the vhost and args has user.
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -480,6 +485,36 @@ message ApplyDatabaseRequest {
   repeated DatabaseAction actions = 1;
 }
 
+// Makes or removes a RabbitMQ vhost and its user, on a broker that runs as the
+// container `rabbitmq` on the node, by running `podman exec rabbitmq
+// rabbitmqctl ...` itself with fixed argument lists (no shell). It is its own
+// policy operation, `apply-rabbit`, since the broker's administrator can read
+// and change every queue. A vhost and a user are letters, digits, underscores,
+// hyphens and dots (not starting with a hyphen); `/` is the default vhost,
+// which is never made or removed. The user gets the password and full
+// permissions on the vhost.
+message EnsureRabbitAccount {
+  string vhost = 1;
+  string user = 2;
+  string password = 3;
+}
+
+message DropRabbitAccount {
+  string vhost = 1;
+  string user = 2;
+}
+
+message RabbitAction {
+  oneof action {
+    EnsureRabbitAccount ensure = 1;
+    DropRabbitAccount drop = 2;
+  }
+}
+
+message ApplyRabbitRequest {
+  repeated RabbitAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -503,5 +538,6 @@ service Agent {
   rpc ApplyAccess(ApplyAccessRequest) returns (ApplyReply);
   rpc ApplySoftware(ApplySoftwareRequest) returns (ApplyReply);
   rpc ApplyDatabase(ApplyDatabaseRequest) returns (ApplyReply);
+  rpc ApplyRabbit(ApplyRabbitRequest) returns (ApplyReply);
 }
 

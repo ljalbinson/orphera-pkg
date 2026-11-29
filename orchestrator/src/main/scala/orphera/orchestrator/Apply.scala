@@ -293,6 +293,25 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A RabbitMQ vhost and its user on the broker that runs as the container
+    * `rabbitmq` on the node, present (the vhost made, the user given `password`
+    * and full permissions on it) or gone. The agent runs `rabbitmqctl` itself
+    * (ApplyRabbit), so a role needs `apply-rabbit` and not `run`; an agent
+    * without it gets the same steps as a script.
+    */
+  final case class RabbitAccount(
+      label: String,
+      vhost: String,
+      user: String,
+      password: Secret,
+      present: Boolean,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"rabbit_account[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** MariaDB databases and the user who owns them, present (the databases made,
     * the user given `password` and all privileges on each) or gone. `via` is
     * the address clients use, such as the VIP, for the real login that proves a
@@ -624,14 +643,11 @@ object Resources:
 
   private def rabbitName(what: String, text: String): Unit =
     require(
-      text.nonEmpty && text.forall(c =>
+      text.nonEmpty && !text.startsWith("-") && text.forall(c =>
         c.isLetterOrDigit || c == '_' || c == '-' || c == '.'
       ),
-      s"$what must be letters, digits, underscores, hyphens and dots, not '$text'"
+      s"$what must be letters, digits, underscores, hyphens and dots (not starting with a hyphen), not '$text'"
     )
-
-  private val RabbitUp =
-    "podman ps -q --filter 'name=^rabbitmq$' 2>/dev/null | grep -q ."
 
   /** A vhost and its user on a RabbitMQ broker that runs as the container
     * `rabbitmq` on the node, as a description. The user has the password and
@@ -640,7 +656,8 @@ object Resources:
     * authenticate with the password and has full permissions on it. With the
     * vhost `/` (always there) only the user is made. The broker is not touched
     * otherwise; with no running `rabbitmq` container the step fails and says
-    * so.
+    * so. The agent runs `rabbitmqctl` itself (`ApplyRabbit`, policy operation
+    * `apply-rabbit`); an agent without it gets the same steps as a script.
     */
   def rabbitAccount(
       label: String,
@@ -650,40 +667,7 @@ object Resources:
   ): ApplyResource =
     rabbitName("a vhost", if vhost == "/" then "default" else vhost)
     rabbitName("a user", user)
-    val vh = Apply.quote(vhost)
-    val u = Apply.quote(user)
-    val pw = Apply.quote(password.reveal)
-    val vhostCheck =
-      s"podman exec rabbitmq rabbitmqctl list_vhosts -q | grep -qx $vh"
-    val makeVhost =
-      if vhost == "/" then ""
-      else s"""if ! $vhostCheck; then
-           |  podman exec rabbitmq rabbitmqctl add_vhost $vh
-           |fi
-           |""".stripMargin
-    val run =
-      s"""set -e
-         |if ! podman ps -q --filter 'name=^rabbitmq$$' | grep -q .; then
-         |  echo "no running 'rabbitmq' container on this node - apply rabbitmq_single_node.scala first" >&2
-         |  exit 1
-         |fi
-         |$makeVhost""".stripMargin +
-        s"""if podman exec rabbitmq rabbitmqctl list_users -q | awk '{print $$1}' | grep -qx $u; then
-           |  podman exec rabbitmq rabbitmqctl change_password $u $pw
-           |else
-           |  podman exec rabbitmq rabbitmqctl add_user $u $pw
-           |fi
-           |podman exec rabbitmq rabbitmqctl set_permissions -p $vh $u '.*' '.*' '.*'""".stripMargin
-    val canAuthenticate =
-      s"podman exec rabbitmq rabbitmqctl authenticate_user $u $pw >/dev/null 2>&1"
-    val hasFullPermissions =
-      s"""podman exec rabbitmq rabbitmqctl list_permissions -p $vh -q | awk -F'\t' '$$1=="$user" && $$2==".*" && $$3==".*" && $$4==".*" {found=1} END {exit !found}'"""
-    val inPlace =
-      (if vhost == "/" then Nil else List(vhostCheck)) ::: List(
-        canAuthenticate,
-        hasFullPermissions
-      )
-    command(label, run, unless = inPlace.mkString(" && "), timeout = 120)
+    RabbitAccount(label, vhost, user, password, present = true)
 
   /** The vhost and the user gone from the broker, as a description: removed
     * when either exists in a running broker. With no running broker there is
@@ -700,17 +684,7 @@ object Resources:
     )
     rabbitName("a vhost", vhost)
     rabbitName("a user", user)
-    val vh = Apply.quote(vhost)
-    val u = Apply.quote(user)
-    val exists =
-      s"""$RabbitUp && { podman exec rabbitmq rabbitmqctl list_vhosts -q | grep -qx $vh || podman exec rabbitmq rabbitmqctl list_users -q | awk '{print $$1}' | grep -qx $u; }"""
-    command(
-      label,
-      s"""podman exec rabbitmq rabbitmqctl delete_vhost $vh || true
-         |podman exec rabbitmq rabbitmqctl delete_user $u || true""".stripMargin,
-      onlyIf = exists,
-      timeout = 60
-    )
+    RabbitAccount(label, vhost, user, Secret(""), present = false)
 
   /** The CA behind a TLS server, as a description: the last certificate the
     * server presents (trust on first use), which must be self-signed and must
@@ -5634,6 +5608,8 @@ object ApplyPlan:
             _.exists(_.isWhitespace)
           )
         then problems += s"${m.id}: no whitespace in an fstab field"
+      case a: ApplyResource.RabbitAccount =>
+        if a.label.trim.isEmpty then problems += "a rabbit account has no label"
       case d: ApplyResource.SqlDatabase =>
         if d.databases.isEmpty then problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
@@ -5897,6 +5873,11 @@ enum SqlChange:
   )
   case Drop(databases: List[String], user: String)
 
+/** A change the agent's `ApplyRabbit` makes itself (see Protocol.proto). */
+enum RabbitChange:
+  case Ensure(vhost: String, user: String, password: String)
+  case Drop(vhost: String, user: String)
+
 /** One node, as the engine sees it: how to read it and change it. The real one
   * runs shell commands and writes files through the agent; checks use a fake.
   */
@@ -5956,6 +5937,14 @@ trait ApplyTarget:
   def software(
       label: String,
       @scala.annotation.unused changes: List[SoftwareChange],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
+  /** The same for RabbitMQ vhosts and users (`ApplyRabbit`). */
+  def rabbit(
+      label: String,
+      @scala.annotation.unused changes: List[RabbitChange],
       fallback: String,
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
@@ -6078,6 +6067,9 @@ object Apply:
 
     /** The same through `ApplySoftware`. */
     case Software(changes: List[SoftwareChange], fallback: String)
+
+    /** The same through `ApplyRabbit`. */
+    case Rabbit(changes: List[RabbitChange], fallback: String)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -6427,6 +6419,7 @@ object Apply:
           case k: AuthorizedKey => IO.pure(compareKey(k, seen))
           case m: Mount         => IO.pure(compareMount(m, seen))
           case d: SqlDatabase   => IO.pure(compareSql(d, seen))
+          case a: RabbitAccount => IO.pure(compareRabbit(a, seen))
 
   private def shellOf(
       changes: List[String],
@@ -6607,6 +6600,94 @@ object Apply:
         detail
       )
     )
+
+  private val RabbitUp =
+    "podman ps -q --filter 'name=^rabbitmq$' 2>/dev/null | grep -q ."
+
+  /** What an agent without `ApplyRabbit` runs: `run` makes (or removes) the
+    * account, and `guard` is the test of whether that is needed: for a present
+    * account, "all in place" (the old `unless`); for a gone one, "something is
+    * there" (the old `onlyIf`).
+    */
+  private[orchestrator] final case class RabbitScripts(
+      run: String,
+      guard: String
+  )
+
+  private[orchestrator] def rabbitScripts(
+      a: ApplyResource.RabbitAccount
+  ): RabbitScripts =
+    val vh = quote(a.vhost)
+    val u = quote(a.user)
+    if !a.present then
+      RabbitScripts(
+        s"""podman exec rabbitmq rabbitmqctl delete_vhost $vh || true
+           |podman exec rabbitmq rabbitmqctl delete_user $u || true""".stripMargin,
+        s"""$RabbitUp && { podman exec rabbitmq rabbitmqctl list_vhosts -q | grep -qx $vh || podman exec rabbitmq rabbitmqctl list_users -q | awk '{print $$1}' | grep -qx $u; }"""
+      )
+    else
+      val pw = quote(a.password.reveal)
+      val vhostCheck =
+        s"podman exec rabbitmq rabbitmqctl list_vhosts -q | grep -qx $vh"
+      val makeVhost =
+        if a.vhost == "/" then ""
+        else s"""if ! $vhostCheck; then
+             |  podman exec rabbitmq rabbitmqctl add_vhost $vh
+             |fi
+             |""".stripMargin
+      val run =
+        s"""set -e
+           |if ! podman ps -q --filter 'name=^rabbitmq$$' | grep -q .; then
+           |  echo "no running 'rabbitmq' container on this node - apply rabbitmq_single_node.scala first" >&2
+           |  exit 1
+           |fi
+           |$makeVhost""".stripMargin +
+          s"""if podman exec rabbitmq rabbitmqctl list_users -q | awk '{print $$1}' | grep -qx $u; then
+             |  podman exec rabbitmq rabbitmqctl change_password $u $pw
+             |else
+             |  podman exec rabbitmq rabbitmqctl add_user $u $pw
+             |fi
+             |podman exec rabbitmq rabbitmqctl set_permissions -p $vh $u '.*' '.*' '.*'""".stripMargin
+      val canAuthenticate =
+        s"podman exec rabbitmq rabbitmqctl authenticate_user $u $pw >/dev/null 2>&1"
+      val hasFullPermissions =
+        s"""podman exec rabbitmq rabbitmqctl list_permissions -p $vh -q | awk -F'\t' '$$1=="${a.user}" && $$2==".*" && $$3==".*" && $$4==".*" {found=1} END {exit !found}'"""
+      val inPlace =
+        (if a.vhost == "/" then Nil else List(vhostCheck)) ::: List(
+          canAuthenticate,
+          hasFullPermissions
+        )
+      RabbitScripts(run, inPlace.mkString(" && "))
+
+  private def compareRabbit(
+      a: ApplyResource.RabbitAccount,
+      seen: Observed
+  ): Either[String, Difference] =
+    def change(label: String, c: RabbitChange) =
+      Right(
+        Difference(
+          List(label),
+          List(Action.Rabbit(List(c), rabbitScripts(a).run)),
+          Nil
+        )
+      )
+    seen match
+      case Observed.Facts(kv) if a.present =>
+        kv.get("login") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  =>
+            change(
+              "created or updated",
+              RabbitChange.Ensure(a.vhost, a.user, a.password.reveal)
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            change("removed", RabbitChange.Drop(a.vhost, a.user))
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
 
   /** The password as SQL text between single quotes, inside a shell string
     * between double quotes.
@@ -7404,6 +7485,13 @@ object Apply:
                                       fallback,
                                       timeout
                                     )
+                                  case Action.Rabbit(changes, fallback) =>
+                                    target.rabbit(
+                                      r.id,
+                                      changes,
+                                      fallback,
+                                      timeout
+                                    )
                                   case Action.Database(changes, fallback) =>
                                     target.database(
                                       r.id,
@@ -7608,6 +7696,13 @@ object Apply:
            |if OUT=$$(mariadb -N -e "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ($names) UNION SELECT 1 FROM mysql.user WHERE User='${d.user}'" 2>/dev/null); then
            |  if [ -n "$$OUT" ]; then echo exists=yes; else echo exists=no; fi
            |else echo error=cannot-query; fi""".stripMargin
+    def rabbitObs(i: Int, a: ApplyResource.RabbitAccount): String =
+      val g = rabbitScripts(a).guard
+      val (yes, no) =
+        if a.present then ("login=yes", "login=no")
+        else ("exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if $g; then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)          => pathState(i, f.path)
       case (i, d: ApplyResource.Directory)     => pathState(i, d.path)
@@ -7623,6 +7718,7 @@ object Apply:
       case (i, k: ApplyResource.AuthorizedKey) => keyObs(i, k)
       case (i, m: ApplyResource.Mount)         => mountObs(i, m)
       case (i, d: ApplyResource.SqlDatabase)   => sqlObs(i, d)
+      case (i, a: ApplyResource.RabbitAccount) => rabbitObs(i, a)
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */
@@ -7684,7 +7780,18 @@ object Apply:
     case l: ApplyResource.LineInFile    => Some(Probe("file_text", l.path))
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
-    case m: ApplyResource.Mount       => Some(Probe("mount", m.path))
+    case m: ApplyResource.Mount         => Some(Probe("mount", m.path))
+    case a: ApplyResource.RabbitAccount =>
+      Some(
+        if a.present then
+          Probe(
+            "rabbit_account",
+            a.vhost,
+            "",
+            Map("user" -> a.user, "password" -> a.password.reveal)
+          )
+        else Probe("rabbit_exists", a.vhost, "", Map("user" -> a.user))
+      )
     case d: ApplyResource.SqlDatabase =>
       Some(
         if d.present then
@@ -7818,7 +7925,8 @@ object Apply:
               case _ => Observed.Unreadable(kv.mkString(" "))
           case _: ApplyResource.Sysctl | _: ApplyResource.KernelModule |
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
-              _: ApplyResource.Mount | _: ApplyResource.SqlDatabase =>
+              _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
+              _: ApplyResource.RabbitAccount =>
             Observed.Facts(kv)
           case _ =>
             kv.get("type") match

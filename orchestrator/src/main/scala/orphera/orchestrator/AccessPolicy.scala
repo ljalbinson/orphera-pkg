@@ -374,11 +374,16 @@ object AccessPolicy:
           case _: SqlDatabase => true
           case _              => false
         }
+        val rabbit = !check && rs.exists {
+          case _: RabbitAccount => true
+          case _                => false
+        }
         reads ++ List(
           Option.when(files)("ApplyFiles"),
           Option.when(access)("ApplyAccess"),
           Option.when(software)("ApplySoftware"),
           Option.when(database)("ApplyDatabase"),
+          Option.when(rabbit)("ApplyRabbit"),
           Option.when(runs)("ExecuteCommand")
         ).flatten
 
@@ -481,7 +486,8 @@ object AccessPolicy:
     "apply-files" -> "0.1.214",
     "apply-access" -> "0.1.215",
     "apply-software" -> "0.1.216",
-    "apply-database" -> "0.1.224"
+    "apply-database" -> "0.1.224",
+    "apply-rabbit" -> "0.1.225"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of

@@ -53,6 +53,7 @@ var Operations = map[string][]string{
 	"apply-access":   {"ApplyAccess"},
 	"apply-software": {"ApplySoftware"},
 	"apply-database": {"ApplyDatabase"},
+	"apply-rabbit":   {"ApplyRabbit"},
 	"fetch":          {"RemoteFetchFile"},
 	"copy":           {"CopyFile", "CheckFile"},
 	"packages":       {"Install", "Remove", "RunAutoRemove", "RunDistUpgrade", "InstallDebPackage"},

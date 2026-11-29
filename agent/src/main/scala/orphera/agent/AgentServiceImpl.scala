@@ -164,6 +164,12 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     IO.blocking(TypedDatabase.apply(request.actions.toList))
 
+  def applyRabbit(
+      request: ApplyRabbitRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.blocking(TypedRabbit.apply(request.actions.toList))
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

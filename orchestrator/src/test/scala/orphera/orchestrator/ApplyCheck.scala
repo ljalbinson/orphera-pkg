@@ -2450,16 +2450,16 @@ object ApplyCheck:
       val _ = Files.writeString(dir.resolve(n), text)
     }
     def gone(n: String): Unit = { val _ = Files.deleteIfExists(dir.resolve(n)) }
-    def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
+    def part(r: ApplyResource, pick: Apply.RabbitScripts => String): String =
       r match
-        case c: ApplyResource.Command => pick(c)
-        case other                    => s"not a command: $other"
+        case a: ApplyResource.RabbitAccount => pick(Apply.rabbitScripts(a))
+        case other                          => s"not a rabbit account: $other"
     val acct = rabbitAccount("acct", "svc", "svcuser", Secret("pa'ss"))
     put("vhosts", "/\n")
     put("users", "guest\t[administrator]\n")
     check(
       "rabbitAccount: no vhost means it is needed",
-      sh(part(acct, _.unless))._1 != 0
+      sh(part(acct, _.guard))._1 != 0
     )
     put("vhosts", "/\nsvc\n")
     put("users", "guest\t[administrator]\nsvcuser\t[]\n")
@@ -2467,12 +2467,12 @@ object ApplyCheck:
     put("perms", "svcuser\t.*\t.*\t.*\n")
     check(
       "rabbitAccount: vhost, login and permissions mean unchanged",
-      sh(part(acct, _.unless))._1 == 0
+      sh(part(acct, _.guard))._1 == 0
     )
     put("perms", "svcuser\t.*\t.*\t\n")
     check(
       "rabbitAccount: lesser permissions mean it is needed",
-      sh(part(acct, _.unless))._1 != 0
+      sh(part(acct, _.guard))._1 != 0
     )
     gone("up")
     val down = sh(part(acct, _.run))
@@ -2516,7 +2516,7 @@ object ApplyCheck:
     val root = rabbitAccount("root", "/", "svcuser", Secret("x"))
     check(
       "rabbitAccount: the default vhost is not made",
-      !part(root, _.run).contains("add_vhost") && !part(root, _.unless)
+      !part(root, _.run).contains("add_vhost") && !part(root, _.guard)
         .contains("list_vhosts")
     )
     check(
@@ -2528,17 +2528,17 @@ object ApplyCheck:
     put("users", "guest\t[administrator]\n")
     check(
       "absentRabbitAccount: nothing there means nothing to do",
-      sh(part(drop, _.onlyIf))._1 != 0
+      sh(part(drop, _.guard))._1 != 0
     )
     put("users", "guest\t[administrator]\nsvcuser\t[]\n")
     check(
       "absentRabbitAccount: the user there means it runs",
-      sh(part(drop, _.onlyIf))._1 == 0
+      sh(part(drop, _.guard))._1 == 0
     )
     gone("up")
     check(
       "absentRabbitAccount: no running broker means nothing to do",
-      sh(part(drop, _.onlyIf))._1 != 0
+      sh(part(drop, _.guard))._1 != 0
     )
     put("calls", "")
     sh(part(drop, _.run))
@@ -2551,6 +2551,103 @@ object ApplyCheck:
     check(
       "absentRabbitAccount: the default vhost is refused",
       scala.util.Try(absentRabbitAccount("x", "/", "u")).isFailure
+    )
+
+    // The agent's typed call
+    check(
+      "rabbitAccount: read by the agent, with the password only in the arguments",
+      Apply
+        .probe(acct)
+        .contains(
+          Apply.Probe(
+            "rabbit_account",
+            "svc",
+            "",
+            Map("user" -> "svcuser", "password" -> "pa'ss")
+          )
+        ) && Apply
+        .probe(drop)
+        .contains(
+          Apply.Probe("rabbit_exists", "svc", "", Map("user" -> "svcuser"))
+        )
+    )
+    class RabbitTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var changes: Vector[RabbitChange] = Vector.empty
+      override def rabbit(
+          label: String,
+          cs: List[RabbitChange],
+          fallback: String,
+          timeout: Int
+      ): IO[Unit] = IO { changes ++= cs }
+    def rabbitFor(
+        values: Map[String, Map[String, String]],
+        r: ApplyResource
+    ): (Vector[RabbitChange], Ran) =
+      val t = new RabbitTarget(values)
+      val ran = applyTo(t, List(r))
+      (t.changes, ran)
+    val (madeRabbit, r1) = rabbitFor(Map("svc" -> Map("login" -> "no")), acct)
+    check(
+      "rabbitAccount: not in place means the agent makes it",
+      madeRabbit == Vector(RabbitChange.Ensure("svc", "svcuser", "pa'ss")) &&
+        !r1.report.failed,
+      s"$madeRabbit ${r1.lines}"
+    )
+    check(
+      "rabbitAccount: in place means unchanged",
+      rabbitFor(Map("svc" -> Map("login" -> "yes")), acct)._1.isEmpty
+    )
+    check(
+      "absentRabbitAccount: something there means the agent removes it",
+      rabbitFor(Map("svc" -> Map("exists" -> "yes")), drop)._1 ==
+        Vector(RabbitChange.Drop("svc", "svcuser"))
+    )
+    check(
+      "absentRabbitAccount: nothing there means nothing to do",
+      rabbitFor(Map("svc" -> Map("exists" -> "no")), drop)._1.isEmpty
+    )
+    check(
+      "rabbitAccount: an agent without the call gets the steps as a script", {
+        val ran = applyTo(
+          new TypedTarget(Map("svc" -> Map("login" -> "no"))),
+          List(acct)
+        )
+        ran.report.failed && ran.lines
+          .mkString("\n")
+          .contains("a script ran:")
+      }
+    )
+    def observedBy(r: ApplyResource): String =
+      sh(Apply.observeScript(List(0 -> r)))._2
+    put("up", "")
+    put("vhosts", "/\nsvc\n")
+    put("users", "svcuser\t[]\n")
+    put("authok", "")
+    put("perms", "svcuser\t.*\t.*\t.*\n")
+    check(
+      "rabbitAccount read by script: in place",
+      observedBy(acct).contains("login=yes"),
+      observedBy(acct)
+    )
+    put("perms", "")
+    check(
+      "rabbitAccount read by script: not in place",
+      observedBy(acct).contains("login=no")
+    )
+    check(
+      "absentRabbitAccount read by script: something there",
+      observedBy(drop).contains("exists=yes")
+    )
+    gone("up")
+    check(
+      "absentRabbitAccount read by script: no broker, nothing there",
+      observedBy(drop).contains("exists=no")
+    )
+    check(
+      "rabbitAccount: a name that starts with a hyphen is refused",
+      scala.util.Try(rabbitAccount("x", "-p", "u", Secret("x"))).isFailure &&
+        scala.util.Try(rabbitAccount("x", "v", "-u", Secret("x"))).isFailure
     )
 
   private def serverCaChecks(): Unit =

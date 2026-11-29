@@ -10,10 +10,10 @@ import io.grpc.Metadata
 import orphera.common.*
 
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
-  * ApplyDatabase) and the role's path limits, as the Go agent's tests do. Run
-  * with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here
-  * needs root: what would change users, mounts or packages is checked only
-  * through its refusals.
+  * ApplyDatabase, ApplyRabbit) and the role's path limits, as the Go agent's
+  * tests do. Run with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`.
+  * Nothing here needs root: what would change users, mounts or packages is
+  * checked only through its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -725,6 +725,160 @@ object AgentTypedCheck:
     check(
       "database: its own policy operation",
       Policy.operationOf("ApplyDatabase").contains("apply-database")
+    )
+
+    // ApplyRabbit and its two reads, with podman replaced by a small broker
+    val oldPodman = TypedRabbit.podman
+    final class Broker:
+      var runningNow = true
+      var vhosts = Set("/")
+      var users = Map.empty[String, String]
+      var perms = Set.empty[(String, String)]
+      var calls = Vector.empty[String]
+      var failOn = ""
+    def withBroker(b: Broker)(body: => Unit): Unit =
+      TypedRabbit.podman = (_, args, _) =>
+        val line = args.mkString(" ")
+        b.calls :+= line
+        if b.failOn.nonEmpty && line.contains(b.failOn) then (s"boom $line", 1)
+        else
+          args match
+            case "ps" :: _ => (if b.runningNow then "abc\n" else "", 0)
+            case "exec" :: "rabbitmq" :: "rabbitmqctl" :: cmd :: rest =>
+              (cmd, rest) match
+                case ("list_vhosts", _) =>
+                  (b.vhosts.toList.sorted.mkString("\n") + "\n", 0)
+                case ("list_users", _) =>
+                  (
+                    b.users.keys.toList.sorted
+                      .map(_ + "\t[]")
+                      .mkString("\n") + "\n",
+                    0
+                  )
+                case ("add_vhost", v :: _) => b.vhosts += v; ("", 0)
+                case ("add_user" | "change_password", u :: p :: _) =>
+                  b.users += (u -> p); ("", 0)
+                case ("set_permissions", "-p" :: v :: u :: _) =>
+                  b.perms += (v -> u); ("", 0)
+                case ("authenticate_user", u :: p :: _) =>
+                  if b.users.get(u).contains(p) then ("", 0)
+                  else ("authentication failed", 1)
+                case ("list_permissions", "-p" :: v :: _) =>
+                  (
+                    b.perms
+                      .filter(_._1 == v)
+                      .map(_._2 + "\t.*\t.*\t.*")
+                      .mkString("\n") + "\n",
+                    0
+                  )
+                case ("delete_vhost", v :: _) => b.vhosts -= v; ("", 0)
+                case ("delete_user", u :: _)  => b.users -= u; ("", 0)
+                case _                        => ("unknown", 1)
+            case _ => ("unexpected", 1)
+      try body
+      finally TypedRabbit.podman = oldPodman
+    def rabbit(a: RabbitAction.Action*): ApplyReply =
+      TypedRabbit.apply(a.toList.map(x => RabbitAction(x)))
+    def ensureR(v: String, u: String, p: String) =
+      RabbitAction.Action.Ensure(EnsureRabbitAccount(v, u, p))
+    def dropR(v: String, u: String) =
+      RabbitAction.Action.Drop(DropRabbitAccount(v, u))
+    val b1 = new Broker
+    withBroker(b1) {
+      val r = rabbit(ensureR("nova", "nova", "pw1"))
+      check(
+        "rabbit: ensure makes the vhost, the user and its permissions",
+        r.error.isEmpty && r.completed == 1 && b1.vhosts("nova") &&
+          b1.users.get("nova").contains("pw1") &&
+          b1.perms(("nova", "nova")),
+        r.toString
+      )
+      b1.calls = Vector.empty
+      val r2 = rabbit(ensureR("nova", "nova", "pw2"))
+      val joined = b1.calls.mkString("|")
+      check(
+        "rabbit: a repeat changes the password and makes nothing again",
+        r2.error.isEmpty && b1.users.get("nova").contains("pw2") &&
+          !joined.contains("add_vhost") && !joined.contains("add_user") &&
+          joined.contains("change_password nova pw2"),
+        joined
+      )
+      val r3 = rabbit(ensureR("/", "other", "pw"))
+      check(
+        "rabbit: the default vhost is not made",
+        r3.error.isEmpty && b1.users.contains("other") &&
+          !b1.calls.exists(_.contains("add_vhost /")) &&
+          b1.perms(("/", "other"))
+      )
+      check(
+        "rabbit: observe account is yes when made, no for a wrong password",
+        TypedRabbit.observeAccount(
+          "nova",
+          Map("user" -> "nova", "password" -> "pw2")
+        ) == Map("login" -> "yes") &&
+          TypedRabbit.observeAccount(
+            "nova",
+            Map("user" -> "nova", "password" -> "x")
+          ) == Map("login" -> "no")
+      )
+      check(
+        "rabbit: observe exists sees the vhost or the user",
+        TypedRabbit.observeExists("nova", "nova") == Map("exists" -> "yes") &&
+          TypedRabbit.observeExists("zzz", "zzz") == Map("exists" -> "no")
+      )
+      val d = rabbit(dropR("nova", "nova"), dropR("nova", "nova"))
+      check(
+        "rabbit: drop removes the vhost and the user; removing again succeeds",
+        d.error.isEmpty && d.completed == 2 && !b1.vhosts("nova") &&
+          !b1.users.contains("nova")
+      )
+    }
+    val b2 = new Broker
+    b2.runningNow = false
+    withBroker(b2) {
+      check(
+        "rabbit: no broker: ensure says so, drop and the reads are quiet",
+        rabbit(ensureR("v", "u", "p")).error.contains(
+          "no running 'rabbitmq' container"
+        ) && rabbit(dropR("v", "u")).error.isEmpty &&
+          TypedRabbit.observeExists("v", "u") == Map("exists" -> "no") &&
+          TypedRabbit.observeAccount("v", Map("user" -> "u")) == Map(
+            "login" -> "no"
+          )
+      )
+    }
+    val b3 = new Broker
+    withBroker(b3) {
+      val bad = List(
+        ensureR("", "u", "p"),
+        ensureR("v", "", "p"),
+        ensureR("-p", "u", "p"),
+        ensureR("v", "-u", "p"),
+        ensureR("v w", "u", "p"),
+        ensureR("v", "u;x", "p"),
+        ensureR("v", "u", "p\u0000"),
+        dropR("/", "u"),
+        dropR("v", "u w")
+      )
+      check(
+        "rabbit: bad names are refused before podman runs",
+        bad.forall(a => rabbit(a).error.nonEmpty) && b3.calls.isEmpty
+      )
+    }
+    val b4 = new Broker
+    b4.failOn = "add_user"
+    withBroker(b4) {
+      val r = rabbit(ensureR("v", "u", "secret-pw"))
+      check(
+        "rabbit: the password is not in the error",
+        r.error.nonEmpty && !r.error.contains("secret-pw") &&
+          r.error.contains("***"),
+        r.error
+      )
+    }
+    check(
+      "rabbit: its own policy operation",
+      Policy.operationOf("ApplyRabbit").contains("apply-rabbit")
     )
 
     // Path limits

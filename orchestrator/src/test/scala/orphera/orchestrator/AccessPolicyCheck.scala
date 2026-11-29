@@ -140,7 +140,11 @@ object AccessPolicyCheck:
         AccessPolicy.unknownOperations(
           "role d apply-database\n",
           "0.1.224+go"
-        ) == Nil
+        ) == Nil &&
+        AccessPolicy.unknownOperations(
+          "role d apply-rabbit\n",
+          "0.1.224+go"
+        ) == List("apply-rabbit")
     )
     check(
       "limitsPaths sees a paths line",

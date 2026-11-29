@@ -131,7 +131,10 @@ object TaskExecutor:
         (node, changes) => NodeClient.applySoftware(node, changes),
       // The agent's ApplyDatabase, likewise.
       applyDatabase: (Node, List[SqlChange]) => IO[Unit] = (node, changes) =>
-        NodeClient.applyDatabase(node, changes)
+        NodeClient.applyDatabase(node, changes),
+      // The agent's ApplyRabbit, likewise.
+      applyRabbit: (Node, List[RabbitChange]) => IO[Unit] = (node, changes) =>
+        NodeClient.applyRabbit(node, changes)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -928,6 +931,18 @@ object TaskExecutor:
         timeout: Int
     ): IO[Unit] =
       env.applyFiles(n, changes).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
+      }
+
+    override def rabbit(
+        label: String,
+        changes: List[RabbitChange],
+        fallback: String,
+        timeout: Int
+    ): IO[Unit] =
+      env.applyRabbit(n, changes).handleErrorWith {
         case e if NodeError.isUnimplemented(e) =>
           shell(label, fallback, timeout)
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
