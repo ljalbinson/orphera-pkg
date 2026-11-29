@@ -73,7 +73,7 @@ keycloak_teardown.scala	1	guarded product helper, action or large script
 keycloak_tls.scala	4	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
 keystone_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keystone_teardown.scala	1	typed kind designed but not built (container image)
-kolla_build.scala	4	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
+kolla_build.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build_teardown.scala	1	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo
 kvm_native_vm_provision.scala	4	guarded product helper, action or large script
 kvm_shutdown_all.scala	1	guarded product helper, action or large script
@@ -107,12 +107,12 @@ rgw_single_node.scala	3	typed kind designed but not built (wait for port/HTTP); 
 rpm_cache.scala	2	check or wait against an API or an image
 rpm_cache_clients.scala	2	demonstration, or a rename with no typed kind; migration, image-derived config, join or bootstrap, test, report or demo
 rpm_cache_teardown.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
-skyline_single_node.scala	6	typed kind designed but not built (apt repository / download); typed kind designed but not built (wait for port/HTTP); typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+skyline_single_node.scala	4	typed kind designed but not built (apt repository / download); typed kind designed but not built (wait for port/HTTP); typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 telemetry_prometheus.scala	2	migration, image-derived config, join or bootstrap, test, report or demo; check or wait against an API or an image
 telemetry_single_node.scala	4	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 telemetry_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 trove_datastore.scala	2	guarded product helper, action or large script; check or wait against an API or an image
-trove_guest_image.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
+trove_guest_image.scala	1	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 trove_guest_image_teardown.scala	2	guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo
 trove_single_node.scala	4	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 virtualbmc.scala	2	typed kind designed but not built (apt repository / download)

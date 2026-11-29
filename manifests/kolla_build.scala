@@ -203,29 +203,12 @@ object kolla_build extends OrpheraApply:
        |WantedBy=multi-user.target
        |""".stripMargin
 
-  private val installDevpiScript =
-    """set -e
-      |python3 -m venv /opt/devpi
-      |/opt/devpi/bin/pip install --quiet devpi-server
-      |echo "devpi installed"""".stripMargin
   private val initDevpiScript =
     """set -e
       |/opt/devpi/bin/devpi-init --serverdir /var/lib/orphera/devpi
       |echo "devpi initialised"""".stripMargin
   // The image list is written once; after that it is the user's to edit.
   private val imageListText = images.mkString("", "\n", "\n")
-  // kolla-build is installed through devpi, so wait for it first.
-  private val installKollaScript =
-    s"""set -e
-       |for i in $$(seq 1 20); do
-       |  curl -sf -o /dev/null http://localhost:$devpiPort/ && break
-       |  sleep 3
-       |done
-       |python3 -m venv /opt/kolla-build
-       |/opt/kolla-build/bin/pip install --quiet --index-url http://localhost:$devpiPort/root/pypi/+simple/ --trusted-host localhost 'kolla>=20,<21' podman
-       |/opt/kolla-build/bin/kolla-build --version
-       |echo "kolla-build installed"""".stripMargin
-
   private val helper: String =
     """#!/usr/bin/env bash
 set -euo pipefail
@@ -423,11 +406,11 @@ esac
 
     // devpi, the PyPI cache.
     val devpiUnit0 = service("orphera-devpi.service")
-    val devpiInstalled = command(
+    val devpiInstalled = pythonVenv(
       "install devpi",
-      installDevpiScript,
-      creates = "/opt/devpi/bin/devpi-server",
-      timeout = 900
+      "/opt/devpi",
+      List("devpi-server"),
+      binary = "devpi-server"
     ).after((devpiDir :: venvTools)*)
     val devpiInit = command(
       "initialise the devpi store",
@@ -457,12 +440,22 @@ esac
 
     val socket = service("podman.socket").after(podman)
 
-    val kollaInstalled = command(
+    // kolla-build is installed through devpi, so wait for it first.
+    val devpiAnswers = waitForHttp(
+      "devpi answers",
+      s"http://localhost:$devpiPort/",
+      timeout = 60,
+      interval = 3,
+      hint = "see 'journalctl -xeu orphera-devpi'"
+    ).after(devpiRunning)
+    val kollaInstalled = pythonVenv(
       "install kolla-build through the devpi cache",
-      installKollaScript,
-      creates = "/opt/kolla-build/bin/kolla-build",
-      timeout = 900
-    ).after((devpiRunning :: podman :: venvTools)*)
+      "/opt/kolla-build",
+      List("kolla>=20,<21", "podman"),
+      binary = "kolla-build",
+      indexUrl = s"http://localhost:$devpiPort/root/pypi/+simple/",
+      verify = List("kolla-build", "--version")
+    ).after((devpiAnswers :: podman :: venvTools)*)
 
     val helperFile = file(
       helperPath,
@@ -529,6 +522,7 @@ esac
       devpiInit,
       devpiUnitFile,
       devpiRunning,
+      devpiAnswers,
       registryUnitFile,
       registryRunning,
       socket,

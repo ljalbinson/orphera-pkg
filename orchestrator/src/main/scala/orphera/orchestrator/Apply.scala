@@ -950,6 +950,166 @@ object Resources:
          |ls -l ${Apply.quote(path)}""".stripMargin
     command(label, run, unless = unless, timeout = timeout)
 
+  /** A Python virtual environment with packages installed, as a description:
+    * `python3 -m venv path`, then (when `upgrade` is not empty) those packages
+    * upgraded, then `packages` installed with pip, from `indexUrl` when given
+    * (a local PyPI cache, say; its host is trusted). `verify` is a command to
+    * run afterwards, its first word a file in the environment's `bin` (such as
+    * `List("kolla-build", "--version")`). It is `unchanged` while
+    * `path/bin/<binary>` exists. The node needs python3 with venv and pip.
+    */
+  def pythonVenv(
+      label: String,
+      path: String,
+      packages: List[String],
+      binary: String,
+      upgrade: List[String] = Nil,
+      indexUrl: String = "",
+      verify: List[String] = Nil,
+      timeout: Int = 900
+  ): ApplyResource =
+    absoluteClean("path", path)
+    val spec = "[A-Za-z0-9._<>=!~,\\[\\]-]+"
+    require(packages.nonEmpty, "pythonVenv needs at least one package")
+    require(
+      (packages ++ upgrade).forall(_.matches(spec)),
+      s"pythonVenv: a package with other characters than letters, digits and . _ < > = ! ~ , [ ] - in ${packages ++ upgrade}"
+    )
+    require(
+      binary.matches("[A-Za-z0-9._-]+"),
+      s"pythonVenv: not a plain file name: '$binary'"
+    )
+    require(
+      verify.forall(_.matches("[A-Za-z0-9._=/-]+")),
+      s"pythonVenv: a verify word with other characters than letters, digits and . _ = / - in $verify"
+    )
+    require(
+      verify.isEmpty || verify.head.matches("[A-Za-z0-9._-]+"),
+      s"pythonVenv: the first word of verify must be a plain file name in bin: $verify"
+    )
+    val q = Apply.quote(path)
+    val pip = Apply.quote(s"$path/bin/pip")
+    val index =
+      if indexUrl.isEmpty then ""
+      else
+        plainUrl(indexUrl)
+        val host = java.net.URI(indexUrl).getHost
+        require(host != null, s"pythonVenv: no host in '$indexUrl'")
+        s"--index-url ${Apply.quote(indexUrl)} --trusted-host ${Apply.quote(host)} "
+    val upgradeWords = upgrade.map(Apply.quote).mkString(" ")
+    val upgrading =
+      if upgrade.isEmpty then ""
+      else s"$pip install --quiet --upgrade $upgradeWords\n"
+    val verifyBinary =
+      Apply.quote(s"$path/bin/${verify.headOption.getOrElse("")}")
+    val verifyWords = verify.drop(1).map(Apply.quote).mkString(" ")
+    val verifying =
+      if verify.isEmpty then "" else s"$verifyBinary $verifyWords\n"
+    val packageWords = packages.map(Apply.quote).mkString(" ")
+    val done = Apply.quote(s"$label: installed in $path")
+    val run =
+      s"""set -e
+         |python3 -m venv $q
+         |$upgrading$pip install --quiet $index$packageWords
+         |$verifying""".stripMargin + s"echo $done"
+    command(label, run, creates = s"$path/bin/$binary", timeout = timeout)
+
+  /** A shallow clone of one branch of a git repository, as a description:
+    * `git clone --depth 1 -b branch url path`. It is `unchanged` while
+    * `path/.git` exists; an existing clone is left as it is, never updated.
+    */
+  def gitCheckout(
+      label: String,
+      url: String,
+      path: String,
+      branch: String,
+      timeout: Int = 600
+  ): ApplyResource =
+    plainUrl(url)
+    absoluteClean("path", path)
+    require(
+      branch.matches("[A-Za-z0-9._/-]+"),
+      s"gitCheckout: a branch name with other characters than letters, digits and . _ / - in '$branch'"
+    )
+    command(
+      label,
+      s"git clone -q --depth 1 -b ${Apply.quote(branch)} ${Apply.quote(url)} ${Apply.quote(path)}",
+      creates = s"$path/.git",
+      timeout = timeout
+    )
+
+  /** A check that files (or, with `directories`, directories) are there, as a
+    * description: it changes nothing, reports `unchanged` while every path
+    * exists, and otherwise fails naming the ones that are missing, with `hint`
+    * (what to run to make them).
+    */
+  def requirePaths(
+      label: String,
+      paths: List[String],
+      hint: String = "",
+      directories: Boolean = false
+  ): ApplyResource =
+    require(paths.nonEmpty, "requirePaths needs at least one path")
+    paths.foreach(absoluteClean("path", _))
+    val test = if directories then "-d" else "-f"
+    val unless =
+      paths.map(p => s"[ $test ${Apply.quote(p)} ]").mkString(" && ")
+    val kind = if directories then "directory" else "file"
+    val tail = if hint.isEmpty then "" else s" - $hint"
+    def report(p: String): String =
+      val message = s"$label: the $kind $p is missing$tail"
+      s"[ $test ${Apply.quote(p)} ] || { echo ${Apply.quote(message)} >&2; missing=1; }"
+    val reports = paths.map(report).mkString("\n")
+    val run = s"missing=0\n$reports\nexit $$missing"
+    command(label, run, unless = unless)
+
+  /** Python packages installed with the Python of a container image, as a
+    * description, so they match the Python in that image: `podman run` of
+    * `image` runs `pip install --no-deps --upgrade --target /out packages` with
+    * `target` mounted as `/out`, makes it world-readable and checks that
+    * `module` can be imported from there. It is `unchanged` while
+    * `target/<module>/__init__.py` exists. The image's own
+    * `/var/lib/kolla/venv/bin/python` is used when it has one, python3
+    * otherwise.
+    */
+  def pythonPackagesInImage(
+      label: String,
+      image: String,
+      target: String,
+      packages: List[String],
+      module: String,
+      timeout: Int = 300
+  ): ApplyResource =
+    absoluteClean("target", target)
+    require(
+      image.nonEmpty && !image.exists(c => c.isWhitespace || c == '\''),
+      s"pythonPackagesInImage: an image reference with a space or a quote in '$image'"
+    )
+    require(
+      packages.nonEmpty && packages.forall(_.matches("[A-Za-z0-9._<>=!~,-]+")),
+      s"pythonPackagesInImage: no packages, or a package with other characters than letters, digits and . _ < > = ! ~ , - in $packages"
+    )
+    require(
+      module.matches("[A-Za-z_][A-Za-z0-9_]*"),
+      s"pythonPackagesInImage: not a module name: '$module'"
+    )
+    val pkgs = packages.mkString(" ")
+    val mount = Apply.quote(s"$target:/out:z")
+    val img = Apply.quote(image)
+    val run =
+      s"""set -e
+         |podman run --rm --user root --entrypoint sh -v $mount $img -c '
+         |PY=/var/lib/kolla/venv/bin/python; [ -x "$$PY" ] || PY=$$(command -v python3)
+         |"$$PY" -m pip install --no-deps --upgrade --target /out $pkgs || { echo "pip is not usable in the image" >&2; exit 1; }
+         |chmod -R a+rX /out
+         |PYTHONPATH=/out "$$PY" -c "import $module; print(\\"$module\\", \\"installed\\")"'""".stripMargin
+    command(
+      label,
+      run,
+      creates = s"$target/$module/__init__.py",
+      timeout = timeout
+    )
+
   /** Files taken out of a `.tar.gz` archive from `url` and installed with
     * `mode`, as a description: each pair is the path inside the archive and the
     * file to make (its directory is made). It is `unchanged` while every target
