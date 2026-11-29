@@ -1625,7 +1625,9 @@ object Resources:
       s"""podman image exists $img && $who && """ +
         files
           .map((src, _) =>
-            s"""cmp -s ${Apply.quote(src)} ${target(src)} && [ "$$(stat -c %u:%g ${target(
+            s"""cmp -s ${Apply.quote(src)} ${target(
+                src
+              )} && [ "$$(stat -c %u:%g ${target(
                 src
               )})" = "$$U:$$G" ]"""
           )
@@ -1641,7 +1643,9 @@ object Resources:
           )
           .mkString("\n")}
          |chown $$U:$$G $d ${files.map((src, _) => target(src)).mkString(" ")}
-         |echo ${Apply.quote(s"files for the image user in $dir")}""".stripMargin
+         |echo ${Apply.quote(
+          s"files for the image user in $dir"
+        )}""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
   /** Python packages installed with the Python of a container image, as a

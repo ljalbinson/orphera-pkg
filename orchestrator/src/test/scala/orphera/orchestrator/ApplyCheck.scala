@@ -8103,7 +8103,9 @@ exit 3
       "mutualTlsCertificates: another passphrase makes new authorities",
       Files.readString(certs.resolve("server_ca.cert.pem")) != before &&
         runShell(
-          cmd(mutualTlsCertificates("c", certs.toString, Secret("other"))).unless
+          cmd(
+            mutualTlsCertificates("c", certs.toString, Secret("other"))
+          ).unless
         )._1 == 0
     )
     Files.delete(certs.resolve("client.cert-and-key.pem"))
