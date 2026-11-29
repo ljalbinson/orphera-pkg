@@ -30,28 +30,31 @@ object dashboard_tls extends OrpheraClusterPlaybook:
   private val tlsDir = "/etc/orphera/tls"
   private val signDir = s"$ksCaDir/issued/$node"
 
-  private val tlsRequestScript =
-    s"""set -e
-       |mkdir -p $tlsDir
-       |chmod 750 $tlsDir
-       |cd $tlsDir
-       |if [ ! -f server.key ] || [ ! -f server.csr ]; then
-       |  openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=$fqdn"
-       |fi
-       |chown root:root server.key server.csr
-       |chmod 600 server.key
-       |chmod 644 server.csr
-       |echo "key and certificate request ready in $tlsDir"""".stripMargin
+  // The key is made once and kept, so the certificate only changes when it has to.
+  private val requestPlan: ApplyPlan =
+    import Resources.*
+    val dir = directory(tlsDir, mode = "0750", owner = "root", group = "root")
+    ApplyPlan.orFail(
+      "dashboard-tls-request",
+      List(
+        dir,
+        x509Request(
+          "make the TLS key and certificate request",
+          s"$tlsDir/server.key",
+          s"$tlsDir/server.csr",
+          fqdn
+        ).after(dir)
+      )
+    )
 
   // The CA key must be there (keystone_single_node.scala makes it); then the directory for the certificates
   // of this node, readable by root only.
   private val signDirPlan: ApplyPlan =
-    import Resources.{command, directory}
-    val caKey = command(
+    import Resources.{directory, requirePaths}
+    val caKey = requirePaths(
       s"check that the CA key exists in $ksCaDir",
-      s"""echo "no CA key in $ksCaDir: keystone_single_node.scala makes it" >&2
-         |exit 1""".stripMargin,
-      unless = s"[ -f $ksCaDir/ca.key ]"
+      List(s"$ksCaDir/ca.key"),
+      hint = "keystone_single_node.scala makes it"
     )
     ApplyPlan.orFail(
       "dashboard-tls-signdir",
@@ -63,33 +66,23 @@ object dashboard_tls extends OrpheraClusterPlaybook:
     )
 
   // Signs only when needed: no certificate yet, one for another key, one that does not verify against the CA,
-  // lacks the name, or expires within 30 days.
-  private val signScript =
-    s"""set -e
-       |cd $signDir
-       |openssl req -in server.csr -noout -verify
-       |NEED=1
-       |if [ -f server.crt ] \\
-       |   && [ "$$(openssl x509 -in server.crt -noout -pubkey)" = "$$(openssl req -in server.csr -noout -pubkey)" ] \\
-       |   && openssl verify -CAfile $ksCaDir/ca.crt server.crt >/dev/null 2>&1 \\
-       |   && openssl x509 -in server.crt -noout -checkend 2592000 >/dev/null \\
-       |   && openssl x509 -in server.crt -noout -ext subjectAltName | grep -q "DNS:$fqdn"; then
-       |  NEED=0
-       |fi
-       |if [ "$$NEED" = "1" ]; then
-       |  cat > server.ext <<EXT
-       |subjectAltName=DNS:$fqdn,DNS:$node,IP:$nodeIp
-       |basicConstraints=CA:FALSE
-       |keyUsage=digitalSignature,keyEncipherment
-       |extendedKeyUsage=serverAuth
-       |EXT
-       |  openssl x509 -req -in server.csr -CA $ksCaDir/ca.crt -CAkey $ksCaDir/ca.key -CAcreateserial -out server.crt -days 825 -sha256 -extfile server.ext
-       |  echo "signed a new certificate for $fqdn"
-       |else
-       |  echo "the certificate for $fqdn is still good"
-       |fi
-       |cp $ksCaDir/ca.crt ca.crt
-       |openssl x509 -in server.crt -noout -subject -enddate""".stripMargin
+  // lacks a name, or expires within 30 days. The CA certificate is copied beside it.
+  private val signPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "dashboard-tls-sign",
+      List(
+        Resources.x509Sign(
+          s"sign the certificate for $fqdn with the test CA",
+          s"$signDir/server.csr",
+          s"$signDir/server.crt",
+          s"$ksCaDir/ca.crt",
+          s"$ksCaDir/ca.key",
+          dnsNames = List(fqdn, node),
+          ipAddresses = List(nodeIp),
+          caCopy = s"$signDir/ca.crt"
+        )
+      )
+    )
 
   private val installPlan: ApplyPlan =
     ApplyPlan.orFail(
@@ -109,8 +102,7 @@ object dashboard_tls extends OrpheraClusterPlaybook:
     clusterPlaybook("dashboard-tls")(
       stage("dashboard-tls-request", node)
         .task("make the TLS key and certificate request")(
-          Task
-            .RunCommand(List("sh", "-c", tlsRequestScript), timeoutSeconds = 60)
+          Task.Apply(requestPlan)
         )
         .build,
       stage("dashboard-tls-sign", ksNode)
@@ -128,7 +120,7 @@ object dashboard_tls extends OrpheraClusterPlaybook:
           )
         )
         .task(s"sign the certificate for $fqdn with the test CA")(
-          Task.RunCommand(List("sh", "-c", signScript), timeoutSeconds = 60)
+          Task.Apply(signPlan)
         )
         .build,
       stage("dashboard-tls-install", node)

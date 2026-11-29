@@ -25,7 +25,6 @@ cephadm_teardown.scala	2	migration, image-derived config, join or bootstrap, tes
 cinder_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 control_host.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 control_host_handover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-dashboard_tls.scala	2	typed kind designed but not built (x509 cert/CA)
 designate_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 disable_unattended_upgrades.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 etcd_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
@@ -46,7 +45,7 @@ k8s_alertmanager.scala	4	migration, image-derived config, join or bootstrap, tes
 k8s_api_vip.scala	3	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
 k8s_argocd.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_ceph_csi.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-k8s_cert_manager.scala	4	typed kind designed but not built (x509 cert/CA); migration, image-derived config, join or bootstrap, test, report or demo
+k8s_cert_manager.scala	2	typed kind designed but not built (x509 cert/CA); migration, image-derived config, join or bootstrap, test, report or demo
 k8s_cilium.scala	4	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 k8s_cilium_metrics.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_cluster.scala	7	typed kind designed but not built (container image); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
@@ -70,7 +69,7 @@ k8s_registry_mirrors.scala	1	typed kind designed but not built (container image)
 k8s_upgrade.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
 keycloak_single_node.scala	5	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keycloak_teardown.scala	1	guarded product helper, action or large script
-keycloak_tls.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
+keycloak_tls.scala	1	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
 keystone_single_node.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keystone_teardown.scala	1	typed kind designed but not built (container image)
 kolla_build.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
