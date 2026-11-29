@@ -8037,6 +8037,154 @@ exit 3
         scala.util.Try(bindRndcKey("x", "/k", algorithm = "md5")).isFailure
     )
 
+  private def mutualTlsAndImageUserChecks(): Unit =
+    val dir = Files.createTempDirectory("mtls")
+    val certs = dir.resolve("certs")
+    val c = cmd(
+      mutualTlsCertificates("certs", certs.toString, Secret("pa ss$1"))
+    )
+    check(
+      "mutualTlsCertificates: the description is valid",
+      ApplyPlan("t", List(c)).isRight
+    )
+    check(
+      "mutualTlsCertificates: not current before the first run",
+      runShell(c.unless)._1 != 0
+    )
+    val ran = runShell(c.run)
+    check("mutualTlsCertificates: the run succeeds", ran._1 == 0, ran.toString)
+    check(
+      "mutualTlsCertificates: current after the run",
+      runShell(c.unless)._1 == 0
+    )
+    check(
+      "mutualTlsCertificates: the directory is 0700 and every file 0600",
+      runShell(
+        s"""[ "$$(stat -c %a $certs)" = 700 ] && [ -z "$$(find $certs -type f ! -perm 600)" ]"""
+      )._1 == 0
+    )
+    check(
+      "mutualTlsCertificates: no request, extension file or serial is left",
+      runShell(
+        s"ls $certs | grep -E 'csr|ext|srl'"
+      )._1 != 0
+    )
+    check(
+      "mutualTlsCertificates: the CA keys are encrypted",
+      runShell(
+        s"grep -q 'ENCRYPTED PRIVATE KEY' $certs/server_ca.key.pem && grep -q 'ENCRYPTED PRIVATE KEY' $certs/client_ca.key.pem"
+      )._1 == 0
+    )
+    check(
+      "mutualTlsCertificates: the client certificate is for client authentication and verifies against the client CA only",
+      runShell(
+        s"""openssl x509 -in $certs/client.cert.pem -noout -text | grep -q 'TLS Web Client Authentication' &&
+           |openssl verify -CAfile $certs/client_ca.cert.pem $certs/client.cert.pem >/dev/null &&
+           |! openssl verify -CAfile $certs/server_ca.cert.pem $certs/client.cert.pem >/dev/null 2>&1""".stripMargin
+      )._1 == 0
+    )
+    check(
+      "mutualTlsCertificates: the combined file is the certificate then the key",
+      runShell(
+        s"cat $certs/client.cert.pem $certs/client.key.pem | cmp -s - $certs/client.cert-and-key.pem"
+      )._1 == 0
+    )
+    val before = Files.readString(certs.resolve("server_ca.cert.pem"))
+    check(
+      "mutualTlsCertificates: another passphrase is not current",
+      runShell(
+        cmd(mutualTlsCertificates("c", certs.toString, Secret("other"))).unless
+      )._1 != 0
+    )
+    runShell(
+      cmd(mutualTlsCertificates("c", certs.toString, Secret("other"))).run
+    )
+    check(
+      "mutualTlsCertificates: another passphrase makes new authorities",
+      Files.readString(certs.resolve("server_ca.cert.pem")) != before &&
+        runShell(
+          cmd(
+            mutualTlsCertificates("c", certs.toString, Secret("other"))
+          ).unless
+        )._1 == 0
+    )
+    Files.delete(certs.resolve("client.cert-and-key.pem"))
+    check(
+      "mutualTlsCertificates: a missing file is not current",
+      runShell(
+        cmd(mutualTlsCertificates("c", certs.toString, Secret("other"))).unless
+      )._1 != 0
+    )
+    check(
+      "mutualTlsCertificates: an empty passphrase is refused",
+      scala.util.Try(mutualTlsCertificates("x", "/d", Secret(""))).isFailure
+    )
+    // copyForImageUser
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val podman = bin.resolve("podman")
+    Files.writeString(
+      podman,
+      """#!/bin/sh
+        |case "$1 $2" in
+        |  "image exists") exit 0 ;;
+        |esac
+        |case "$*" in
+        |  *" -u") id -u ;;
+        |  *" -g") id -g ;;
+        |esac
+        |""".stripMargin
+    )
+    podman.toFile.setExecutable(true)
+    val src = dir.resolve("src")
+    Files.createDirectory(src)
+    Files.writeString(src.resolve("server-chain.crt"), "CHAIN\n")
+    Files.writeString(src.resolve("server.key"), "KEY\n")
+    val dest = dir.resolve("skyline-tls")
+    val u = cmd(
+      copyForImageUser(
+        "copy",
+        "localhost/skyline:1",
+        dest.toString,
+        List(
+          s"$src/server-chain.crt" -> "0644",
+          s"$src/server.key" -> "0600"
+        )
+      )
+    )
+    def sh(script: String): (Int, String) =
+      runShell(s"PATH=$bin:$$PATH\n$script")
+    check(
+      "copyForImageUser: the description is valid",
+      ApplyPlan("t", List(u)).isRight
+    )
+    check("copyForImageUser: not current at first", sh(u.unless)._1 != 0)
+    val copied = sh(u.run)
+    check("copyForImageUser: the run succeeds", copied._1 == 0, copied.toString)
+    check("copyForImageUser: current after the run", sh(u.unless)._1 == 0)
+    check(
+      "copyForImageUser: contents and modes",
+      Files.readString(dest.resolve("server.key")) == "KEY\n" &&
+        sh(
+          s"""[ "$$(stat -c %a $dest/server.key)" = 600 ] && [ "$$(stat -c %a $dest/server-chain.crt)" = 644 ] && [ "$$(stat -c %a $dest)" = 750 ]"""
+        )._1 == 0
+    )
+    check(
+      "copyForImageUser: owned by the image's user",
+      sh(
+        s"""[ "$$(stat -c %u:%g $dest/server.key)" = "$$(id -u):$$(id -g)" ]"""
+      )._1 == 0
+    )
+    Files.writeString(src.resolve("server.key"), "KEY2\n")
+    check(
+      "copyForImageUser: a changed source is not current",
+      sh(u.unless)._1 != 0
+    )
+    check(
+      "copyForImageUser: no files is refused",
+      scala.util.Try(copyForImageUser("x", "img", "/d", Nil)).isFailure
+    )
+
   private def pythonPackagesInImageChecks(): Unit =
     val dir = Files.createTempDirectory("pyimage")
     val bin = dir.resolve("bin")
@@ -8464,6 +8612,7 @@ exit 3
     certificateChainChecks()
     trustedCaChecks()
     contentStampAndRndcChecks()
+    mutualTlsAndImageUserChecks()
     x509Checks()
     x509SignChecks()
     sqlChecks()
