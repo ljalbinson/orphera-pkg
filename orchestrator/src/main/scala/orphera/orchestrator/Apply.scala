@@ -1162,9 +1162,7 @@ object Resources:
     val c = Apply.quote(cert)
     val ca = Apply.quote(caCert)
     val cak = Apply.quote(caKey)
-    val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i =>
-      s"IP:$i"
-    )
+    val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i => s"IP:$i")
     val ext =
       s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth"
     def literal(text: String): String =
@@ -1202,7 +1200,9 @@ object Resources:
          |chmod 644 "$$W/crt"
          |mv "$$W/key" $k
          |mv "$$W/crt" $c
-         |echo ${Apply.quote(s"certificate made for $commonName")}""".stripMargin
+         |echo ${Apply.quote(
+          s"certificate made for $commonName"
+        )}""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
   /** A certificate chain written beside its certificate, as a description:

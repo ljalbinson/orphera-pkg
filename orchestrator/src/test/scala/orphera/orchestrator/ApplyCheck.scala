@@ -7557,7 +7557,8 @@ exit 3
     )
     check(
       "x509Ca: the certificate is a CA named as asked",
-      sh(s"openssl x509 -in ${p("ca.crt")} -noout -subject")._2.contains("Test CA")
+      sh(s"openssl x509 -in ${p("ca.crt")} -noout -subject")._2
+        .contains("Test CA")
     )
     Files.delete(dir.resolve("ca.crt"))
     val half = sh(cac.run)
@@ -7597,7 +7598,10 @@ exit 3
       "x509Certificate: the description is valid",
       ApplyPlan("c", List(cc)).isRight
     )
-    check("x509Certificate: with no certificate it is not current", sh(cc.unless)._1 != 0)
+    check(
+      "x509Certificate: with no certificate it is not current",
+      sh(cc.unless)._1 != 0
+    )
     val issued = sh(cc.run)
     check("x509Certificate: the run succeeds", issued._1 == 0, issued.toString)
     check("x509Certificate: and then it is current", sh(cc.unless)._1 == 0)
@@ -7623,7 +7627,9 @@ exit 3
     sh(cc.run)
     check(
       "x509Certificate: a name added is not current, and the certificate is made again",
-      sh(cert(names = List("host.example.org", "host", "other")).unless)._1 != 0 &&
+      sh(
+        cert(names = List("host.example.org", "host", "other")).unless
+      )._1 != 0 &&
         sh(cert(ips = List("10.1.2.30")).unless)._1 != 0
     )
     check(
@@ -7655,7 +7661,10 @@ exit 3
     val moved = sh(
       s"openssl req -newkey rsa:2048 -nodes -keyout ${p("server.key")} -out ${p("x.csr")} -subj /CN=x >/dev/null 2>&1"
     )
-    check("x509Certificate: a key that is not the certificate's is not current", moved._1 == 0 && sh(cc.unless)._1 != 0)
+    check(
+      "x509Certificate: a key that is not the certificate's is not current",
+      moved._1 == 0 && sh(cc.unless)._1 != 0
+    )
     val again = sh(cc.run)
     check(
       "x509Certificate: and a new key and certificate put it right",
@@ -7681,7 +7690,15 @@ exit 3
       "x509Certificate: a name with a quote is refused",
       scala.util
         .Try(
-          x509Certificate("x", "/a", "/b", "/c", "/d", "h", dnsNames = List("a'b"))
+          x509Certificate(
+            "x",
+            "/a",
+            "/b",
+            "/c",
+            "/d",
+            "h",
+            dnsNames = List("a'b")
+          )
         )
         .isFailure
     )
