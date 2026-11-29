@@ -326,10 +326,6 @@ if __name__ == '__main__':
   private val daemonListed =
     s"cephadm shell -- ceph orch ps --daemon-type rgw 2>/dev/null | grep -q 'rgw.$serviceId'"
 
-  // One answer from the Swift capabilities document (the step that follows waits for three in a row).
-  private val swiftAnswers =
-    s"""[ "$$(curl -s -o /dev/null -w '%{http_code}' http://$rgwIp:$rgwPort/info || true)" = "200" ] || [ "$$(curl -s -o /dev/null -w '%{http_code}' http://$rgwIp:$rgwPort/swift/info || true)" = "200" ]"""
-
   def describe(target: Node): List[ApplyResource] =
     val tools = hostPackages.map(p => pkg(p, updateCache = true))
 
@@ -397,11 +393,15 @@ if __name__ == '__main__':
       onChangeOnly = true,
       timeout = 600
     ).after(service)
-    val waited = command(
+    val waited = waitForHttp(
       s"wait for RGW to serve Swift on $rgwIp:$rgwPort",
-      waitForSwift,
-      unless = swiftAnswers,
-      timeout = 360
+      s"http://$rgwIp:$rgwPort/info",
+      alsoUrls = List(s"http://$rgwIp:$rgwPort/swift/info"),
+      consecutive = 3,
+      timeout = 300,
+      interval = 3,
+      hint =
+        s"check 'ceph orch ps --daemon-type rgw' and 'cephadm logs --name rgw.$serviceId...'"
     ).after(restarted)
     val registeredAndNotifying = registered.notifies(restarted)
     val configAndNotifying = config.notifies(restarted)
