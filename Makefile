@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-scan-vm-sizes gh-check
+.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-manifests check-manifests-test check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-scan-vm-sizes gh-check
 
 VERSION_FILE := VERSION
 VERSION      := $(shell cat $(VERSION_FILE))
@@ -148,6 +148,16 @@ check-commands:
 
 check-commands-test:
 	utils/test-check-commands.sh
+
+# Compiles every manifest in manifests/*.scala the way `orphera apply` does at run time (it runs nothing and needs no
+# lab), so a mistake in a manifest nobody has run lately shows here and not when someone needs it. It builds the two
+# assembled jars first, which takes a while. `make check-manifests-test` tests the script with a stand-in compiler.
+check-manifests:
+	sbt orchestrator/assembly scripting/assembly
+	utils/check-manifests.sh
+
+check-manifests-test:
+	utils/test-check-manifests.sh
 
 # Tests utils/ilo.py against a mock iLO on localhost (no iLO and no lab needed).
 check-ilo:

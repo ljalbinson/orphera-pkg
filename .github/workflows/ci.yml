@@ -19,6 +19,8 @@ jobs:
         run: utils/test-shell-sources.sh
       - name: No new shell commands in the manifests (the ratchet)
         run: utils/test-check-commands.sh
+      - name: The manifest compile check itself
+        run: utils/test-check-manifests.sh
       - name: Command-line package layout and launcher
         run: utils/test-cli-package.sh
       - uses: actions/setup-java@v4
@@ -29,3 +31,5 @@ jobs:
       - name: Formatted with scalafmt
         run: make fmt-check
       - run: sbt clean compile "scalafixAll --check" test
+      - name: Every manifest compiles, as it does when run
+        run: make check-manifests
