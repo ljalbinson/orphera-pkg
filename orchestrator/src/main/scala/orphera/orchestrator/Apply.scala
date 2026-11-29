@@ -293,6 +293,29 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** MariaDB databases and the user who owns them, present (the databases made,
+    * the user given `password` and all privileges on each) or gone. `via` is
+    * the address clients use, such as the VIP, for the real login that proves
+    * a present one. The agent runs the `mariadb` client itself (ApplyDatabase),
+    * so a role needs `apply-database` and not `run`; an agent without it gets
+    * the same statements as a script.
+    */
+  final case class SqlDatabase(
+      label: String,
+      databases: List[String],
+      user: String,
+      password: Secret,
+      via: String,
+      charset: String,
+      collation: String,
+      present: Boolean,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"sql_database[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
 /** The functions a description is written with. `mode` is octal text ("0644");
   * an empty `mode`, `owner` or `group` is left as it is.
   */
@@ -5119,26 +5142,17 @@ esac
       s"$what must be letters, digits and underscores, not '$text'"
     )
 
-  /** The password as SQL text between single quotes, inside a shell string
-    * between double quotes.
-    */
-  private def sqlPassword(password: Secret): String =
-    password.reveal
-      .replace("\\", "\\\\")
-      .replace("'", "\\'")
-      .flatMap {
-        case c @ ('\\' | '"' | '$' | '`') => s"\\$c"
-        case c                            => c.toString
-      }
-
-  /** Databases and the user who owns them on a MariaDB server, as a
+  /** Databases and the user who own them on a MariaDB server, as a
     * description, for a node where the `mariadb` client logs in as root (the
     * unix socket, as on a Galera node). The user (`'user'@'%'`, since a proxy
     * hides the client's address) gets all privileges on each database and the
     * given password, so a rotated password is applied by running it again. It
     * is `unchanged` while a real login as the user through `via` (the address
     * clients use, such as the VIP) reaches every database with that password.
-    * `charset` and `collation` apply to databases the run creates.
+    * `charset` and `collation` apply to databases the run creates. The agent
+    * runs `mariadb` itself (`ApplyDatabase`, policy operation
+    * `apply-database`); an agent without it gets the same statements as a
+    * script.
     */
   def sqlDatabase(
       label: String,
@@ -5164,31 +5178,21 @@ esac
         s"sqlDatabase: not a character set or collation: '$w'"
       )
     )
-    val settings =
-      (if charset.isEmpty then "" else s" DEFAULT CHARACTER SET $charset") +
-        (if collation.isEmpty then "" else s" DEFAULT COLLATE $collation")
-    val pw = sqlPassword(password)
-    val statements =
-      databases
-        .map(d => s"CREATE DATABASE IF NOT EXISTS $d$settings; ")
-        .mkString +
-        s"CREATE USER IF NOT EXISTS '$user'@'%' IDENTIFIED BY '$pw'; " +
-        s"ALTER USER '$user'@'%' IDENTIFIED BY '$pw'; " +
-        databases
-          .map(d => s"GRANT ALL PRIVILEGES ON $d.* TO '$user'@'%'; ")
-          .mkString +
-        "FLUSH PRIVILEGES;"
-    val login = databases
-      .map(d =>
-        s"MYSQL_PWD=${Apply.quote(password.reveal)} mariadb -N -h $via -u $user $d -e 'SELECT 1' >/dev/null 2>&1"
-      )
-      .mkString(" && ")
-    command(label, s"""mariadb -N -e "$statements"""", unless = login)
+    SqlDatabase(
+      label,
+      databases,
+      user,
+      password,
+      via,
+      charset,
+      collation,
+      present = true
+    )
 
   /** The same databases and user gone, as a description: dropped when either
-    * exists. When MariaDB cannot be queried the guard says yes, so the drop
-    * runs and fails with MariaDB's own message: a database that is down is not
-    * "nothing to remove".
+    * exists. When MariaDB cannot be queried the resource is reported as one
+    * that could not be read (with an agent, the agent's own message), so a
+    * database that is down is not "nothing to remove".
     */
   def absentSqlDatabase(
       label: String,
@@ -5198,14 +5202,15 @@ esac
     require(databases.nonEmpty, "absentSqlDatabase needs at least one database")
     databases.foreach(sqlName("a database name", _))
     sqlName("a user name", user)
-    val drops = databases.map(d => s"DROP DATABASE IF EXISTS $d; ").mkString
-    val names = databases.map(d => s"'$d'").mkString(",")
-    val exists =
-      s"""OUT=$$(mariadb -N -e "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ($names) UNION SELECT 1 FROM mysql.user WHERE User='$user'" 2>/dev/null) || exit 0; [ -n "$$OUT" ]"""
-    command(
+    SqlDatabase(
       label,
-      s"""mariadb -N -e "${drops}DROP USER IF EXISTS '$user'@'%'; FLUSH PRIVILEGES;"""",
-      onlyIf = exists
+      databases,
+      user,
+      Secret(""),
+      "",
+      "",
+      "",
+      present = false
     )
 
   /** Services gone from the node, as a description. Each pair is a systemd unit
@@ -5629,6 +5634,9 @@ object ApplyPlan:
             _.exists(_.isWhitespace)
           )
         then problems += s"${m.id}: no whitespace in an fstab field"
+      case d: ApplyResource.SqlDatabase =>
+        if d.databases.isEmpty then problems += s"${d.id}: no databases"
+        if d.label.trim.isEmpty then problems += "a sql database has no label"
       case c: ApplyResource.Command =>
         if c.label.trim.isEmpty then problems += "a command has no label"
         if c.run.trim.isEmpty && !c.gate then
@@ -5876,6 +5884,19 @@ enum SoftwareChange:
   case ControlUnit(unit: String, verb: String)
   case ReloadUnits
 
+/** A change the agent's `ApplyDatabase` makes itself: MariaDB databases and
+  * their user (see Protocol.proto).
+  */
+enum SqlChange:
+  case Ensure(
+      databases: List[String],
+      charset: String,
+      collation: String,
+      user: String,
+      password: String
+  )
+  case Drop(databases: List[String], user: String)
+
 /** One node, as the engine sees it: how to read it and change it. The real one
   * runs shell commands and writes files through the agent; checks use a fake.
   */
@@ -5935,6 +5956,14 @@ trait ApplyTarget:
   def software(
       label: String,
       @scala.annotation.unused changes: List[SoftwareChange],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
+  /** The same for MariaDB databases and users (`ApplyDatabase`). */
+  def database(
+      label: String,
+      @scala.annotation.unused changes: List[SqlChange],
       fallback: String,
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
@@ -6049,6 +6078,9 @@ object Apply:
 
     /** The same through `ApplySoftware`. */
     case Software(changes: List[SoftwareChange], fallback: String)
+
+    /** The same through `ApplyDatabase`. */
+    case Database(changes: List[SqlChange], fallback: String)
 
   // What it takes to bring a resource to its wanted state: what differs (for
   // the plan), the actions, and the lines of a content diff.
@@ -6394,6 +6426,7 @@ object Apply:
           case l: LineInFile    => IO.pure(compareLine(l, seen))
           case k: AuthorizedKey => IO.pure(compareKey(k, seen))
           case m: Mount         => IO.pure(compareMount(m, seen))
+          case d: SqlDatabase   => IO.pure(compareSql(d, seen))
 
   private def shellOf(
       changes: List[String],
@@ -6574,6 +6607,95 @@ object Apply:
         detail
       )
     )
+
+  /** The password as SQL text between single quotes, inside a shell string
+    * between double quotes.
+    */
+  private def sqlPassword(password: Secret): String =
+    password.reveal
+      .replace("\\", "\\\\")
+      .replace("'", "\\'")
+      .flatMap {
+        case c @ ('\\' | '"' | '$' | '`') => s"\\$c"
+        case c                            => c.toString
+      }
+
+  /** What an agent without `ApplyDatabase` runs to make the databases and the
+    * user: the same statements as the agent's, through `mariadb -N -e`.
+    */
+  private[orchestrator] def sqlEnsureScript(
+      d: ApplyResource.SqlDatabase
+  ): String =
+    val settings =
+      (if d.charset.isEmpty then "" else s" DEFAULT CHARACTER SET ${d.charset}") +
+        (if d.collation.isEmpty then "" else s" DEFAULT COLLATE ${d.collation}")
+    val pw = sqlPassword(d.password)
+    val statements =
+      d.databases
+        .map(n => s"CREATE DATABASE IF NOT EXISTS $n$settings; ")
+        .mkString +
+        s"CREATE USER IF NOT EXISTS '${d.user}'@'%' IDENTIFIED BY '$pw'; " +
+        s"ALTER USER '${d.user}'@'%' IDENTIFIED BY '$pw'; " +
+        d.databases
+          .map(n => s"GRANT ALL PRIVILEGES ON $n.* TO '${d.user}'@'%'; ")
+          .mkString +
+        "FLUSH PRIVILEGES;"
+    s"""mariadb -N -e "$statements""""
+
+  private[orchestrator] def sqlDropScript(
+      d: ApplyResource.SqlDatabase
+  ): String =
+    val drops = d.databases.map(n => s"DROP DATABASE IF EXISTS $n; ").mkString
+    s"""mariadb -N -e "${drops}DROP USER IF EXISTS '${d.user}'@'%'; FLUSH PRIVILEGES;""""
+
+  private def compareSql(
+      d: ApplyResource.SqlDatabase,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) if d.present =>
+        kv.get("login") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  =>
+            Right(
+              Difference(
+                List("created or updated"),
+                List(
+                  Action.Database(
+                    List(
+                      SqlChange.Ensure(
+                        d.databases,
+                        d.charset,
+                        d.collation,
+                        d.user,
+                        d.password.reveal
+                      )
+                    ),
+                    sqlEnsureScript(d)
+                  )
+                ),
+                Nil
+              )
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            Right(
+              Difference(
+                List("removed"),
+                List(
+                  Action.Database(
+                    List(SqlChange.Drop(d.databases, d.user)),
+                    sqlDropScript(d)
+                  )
+                ),
+                Nil
+              )
+            )
+          case _ => Left("MariaDB cannot be queried on this node")
+      case other => Left(s"unexpected state: $other")
 
   private def compareUser(
       u: ApplyResource.User,
@@ -7259,6 +7381,7 @@ object Apply:
                               val timeout = r match
                                 case c: ApplyResource.Command => c.timeout
                                 case _: ApplyResource.Package => 900
+                                case _: ApplyResource.SqlDatabase => 300
                                 case _                        => 120
                               d.actions
                                 .traverse_ {
@@ -7275,6 +7398,13 @@ object Apply:
                                     )
                                   case Action.Software(changes, fallback) =>
                                     target.software(
+                                      r.id,
+                                      changes,
+                                      fallback,
+                                      timeout
+                                    )
+                                  case Action.Database(changes, fallback) =>
+                                    target.database(
                                       r.id,
                                       changes,
                                       fallback,
@@ -7462,6 +7592,21 @@ object Apply:
          |if mountpoint -q ${quote(
           m.path
         )} 2>/dev/null; then echo mounted=yes; else echo mounted=no; fi""".stripMargin
+    def sqlObs(i: Int, d: ApplyResource.SqlDatabase): String =
+      if d.present then
+        val login = d.databases
+          .map(n =>
+            s"MYSQL_PWD=${quote(d.password.reveal)} mariadb -N -h ${d.via} -u ${d.user} $n -e 'SELECT 1' >/dev/null 2>&1"
+          )
+          .mkString(" && ")
+        s"""echo '$Marker$i'
+           |if $login; then echo login=yes; else echo login=no; fi""".stripMargin
+      else
+        val names = d.databases.map(n => s"'$n'").mkString(",")
+        s"""echo '$Marker$i'
+           |if OUT=$$(mariadb -N -e "SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ($names) UNION SELECT 1 FROM mysql.user WHERE User='${d.user}'" 2>/dev/null); then
+           |  if [ -n "$$OUT" ]; then echo exists=yes; else echo exists=no; fi
+           |else echo error=cannot-query; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)          => pathState(i, f.path)
       case (i, d: ApplyResource.Directory)     => pathState(i, d.path)
@@ -7476,6 +7621,7 @@ object Apply:
       case (i, l: ApplyResource.LineInFile)    => lineObs(i, l)
       case (i, k: ApplyResource.AuthorizedKey) => keyObs(i, k)
       case (i, m: ApplyResource.Mount)         => mountObs(i, m)
+      case (i, d: ApplyResource.SqlDatabase)   => sqlObs(i, d)
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */
@@ -7510,7 +7656,12 @@ object Apply:
     * `kind` is one of path, package, unit, user, group, sysctl, module,
     * file_text, key, mount (see Protocol.proto).
     */
-  final case class Probe(kind: String, target: String, extra: String = "")
+  final case class Probe(
+      kind: String,
+      target: String,
+      extra: String = "",
+      args: Map[String, String] = Map.empty
+  )
 
   /** What `ObserveNode` reads for a resource, or None for one that has no typed
     * read (a command's guard is a script, so it is read by `observeScript`).
@@ -7533,6 +7684,27 @@ object Apply:
     case k: ApplyResource.AuthorizedKey =>
       Some(Probe("key", k.user, k.keyId))
     case m: ApplyResource.Mount   => Some(Probe("mount", m.path))
+    case d: ApplyResource.SqlDatabase =>
+      Some(
+        if d.present then
+          Probe(
+            "sql_login",
+            d.via,
+            "",
+            Map(
+              "user" -> d.user,
+              "password" -> d.password.reveal,
+              "databases" -> d.databases.mkString(",")
+            )
+          )
+        else
+          Probe(
+            "sql_exists",
+            d.databases.mkString(","),
+            "",
+            Map("user" -> d.user)
+          )
+      )
     case _: ApplyResource.Command => None
 
   /** What the agent read for a line resource, as the lines `observeScript`
@@ -7645,7 +7817,7 @@ object Apply:
               case _ => Observed.Unreadable(kv.mkString(" "))
           case _: ApplyResource.Sysctl | _: ApplyResource.KernelModule |
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
-              _: ApplyResource.Mount =>
+              _: ApplyResource.Mount | _: ApplyResource.SqlDatabase =>
             Observed.Facts(kv)
           case _ =>
             kv.get("type") match
