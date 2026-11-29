@@ -4626,8 +4626,14 @@ esac
       resolve: String = "",
       timeout: Int = 120,
       interval: Int = 5,
-      hint: String = ""
+      hint: String = "",
+      alsoUrls: List[String] = Nil,
+      consecutive: Int = 1
   ): ApplyResource =
+    require(
+      consecutive >= 1,
+      s"waitForHttp needs consecutive >= 1, not $consecutive"
+    )
     require(
       status.nonEmpty && status.forall(c => c >= 100 && c <= 599),
       s"waitForHttp needs status codes between 100 and 599, not $status"
@@ -4644,11 +4650,43 @@ esac
       if contains.isEmpty then ""
       else s"""printf '%s' "$$OUT" | grep -qF -- ${Apply.quote(contains)} && """
     val codes = status.mkString("|")
+    def probe(u: String): String =
+      s"""OUT=$$(curl -s --max-time 10 ${caOption}-w '\\n%{http_code}' ${Apply
+          .quote(
+            u
+          )}); CODE=$$(printf '%s' "$$OUT" | tail -n 1); ${body}case "$$CODE" in $codes) true;; *) false;; esac"""
+    val urls = url :: alsoUrls
     val check =
-      s"""OUT=$$(curl -s --max-time 10 ${caOption}-w '\\n%{http_code}' ${Apply.quote(
-          url
-        )}); CODE=$$(printf '%s' "$$OUT" | tail -n 1); ${body}case "$$CODE" in $codes) true;; *) false;; esac"""
-    waiting(label, check, url, timeout, interval, hint)
+      if alsoUrls.isEmpty then probe(url)
+      else urls.map(u => s"{ ${probe(u)}; }").mkString(" || ")
+    val what =
+      if alsoUrls.isEmpty then url else urls.mkString(" or ")
+    waiting(label, check, what, timeout, interval, hint, consecutive)
+
+  /** Waits until RabbitMQ in a container reports that it is running, as a
+    * description: `podman exec <container> rabbitmq-diagnostics -q
+    * check_running` is tried every `interval` seconds, for up to `timeout`, and
+    * the step fails with `hint` (where to look) when it never passes. It
+    * changes nothing; when RabbitMQ already runs it reports `unchanged`.
+    */
+  def waitForRabbitmq(
+      label: String,
+      container: String,
+      timeout: Int = 90,
+      interval: Int = 3,
+      hint: String = ""
+  ): ApplyResource =
+    require(
+      container.matches("[A-Za-z0-9_.-]+"),
+      s"waitForRabbitmq needs a plain container name, not '$container'"
+    )
+    require(
+      interval > 0 && timeout >= interval,
+      s"waitForRabbitmq needs 0 < interval <= timeout, not $interval and $timeout"
+    )
+    val check =
+      s"podman exec $container rabbitmq-diagnostics -q check_running >/dev/null 2>&1"
+    waiting(label, check, s"RabbitMQ in $container", timeout, interval, hint)
 
   /** Waits until a TCP port accepts a connection, as a description (see
     * `waitForHttp`).
@@ -4682,15 +4720,26 @@ esac
       what: String,
       timeout: Int,
       interval: Int,
-      hint: String
+      hint: String,
+      consecutive: Int = 1
   ): ApplyResource =
     val tries = (timeout + interval - 1) / interval
     val failure =
       s"$label: no answer from $what after $timeout s" +
         (if hint.isEmpty then "" else s" - $hint")
+    // With `consecutive` above one, the endpoint must answer that many times in a row (a service that answers
+    // while it starts or stops is not yet up).
     val run =
-      s"""for i in $$(seq 1 $tries); do
+      if consecutive == 1 then s"""for i in $$(seq 1 $tries); do
          |  { $check; } && exit 0
+         |  sleep $interval
+         |done
+         |echo ${Apply.quote(failure)} >&2
+         |exit 1""".stripMargin
+      else s"""OK=0
+         |for i in $$(seq 1 $tries); do
+         |  if { $check; }; then OK=$$((OK + 1)); else OK=0; fi
+         |  [ "$$OK" -ge $consecutive ] && exit 0
          |  sleep $interval
          |done
          |echo ${Apply.quote(failure)} >&2

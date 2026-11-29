@@ -7425,6 +7425,63 @@ exit 3
           guard(waitForHttp("r", s"http://named.invalid:$port/ok"))
         )._1 != 0
       )
+      val flaps = new java.util.concurrent.atomic.AtomicInteger(0)
+      server.createContext(
+        "/flap",
+        exchange =>
+          val code = if flaps.incrementAndGet() % 2 == 1 then 200 else 503
+          exchange.sendResponseHeaders(code, -1L)
+          exchange.close()
+      )
+      check(
+        "waitForHttp: any of the listed URLs answering counts",
+        runShell(
+          guard(
+            waitForHttp("any", s"$base/down", alsoUrls = List(s"$base/ok"))
+          )
+        )._1 == 0
+      )
+      check(
+        "waitForHttp: none of the URLs answering is not an answer",
+        runShell(
+          guard(
+            waitForHttp("none", s"$base/down", alsoUrls = List(s"$base/multi"))
+          )
+        )._1 != 0
+      )
+      val steady = runShell(
+        body(
+          waitForHttp(
+            "steady",
+            s"$base/ok",
+            consecutive = 3,
+            timeout = 10,
+            interval = 1
+          )
+        )
+      )
+      check(
+        "waitForHttp: three answers in a row are found",
+        steady._1 == 0,
+        steady.toString
+      )
+      val unsteady = runShell(
+        body(
+          waitForHttp(
+            "unsteady",
+            s"$base/flap",
+            consecutive = 2,
+            timeout = 4,
+            interval = 1,
+            hint = "flapping"
+          )
+        )
+      )
+      check(
+        "waitForHttp: an endpoint that answers every other time never has two in a row",
+        unsteady._1 == 1 && unsteady._2.contains("after 4 s - flapping"),
+        unsteady.toString
+      )
       check(
         "waitForPort: an open port answers",
         runShell(guard(waitForPort("port", "127.0.0.1", port)))._1 == 0
@@ -7447,6 +7504,55 @@ exit 3
         closed.toString
       )
     finally server.stop(0)
+    def guard2(r: ApplyResource): String = r match
+      case c: ApplyResource.Command => c.unless
+      case other                    => s"not a command: $other"
+    def body2(r: ApplyResource): String = r match
+      case c: ApplyResource.Command => c.run
+      case other                    => s"not a command: $other"
+    val rdir = Files.createTempDirectory("waitrabbit")
+    val rbin = rdir.resolve("bin")
+    Files.createDirectory(rbin)
+    val up = rdir.resolve("up")
+    val rfake = rbin.resolve("podman")
+    // A stand-in podman: `exec <container> rabbitmq-diagnostics -q check_running` passes once the file `up` exists.
+    Files.writeString(
+      rfake,
+      s"""#!/bin/sh
+         |[ "$$1" = exec ] && [ "$$2" = rabbitmq ] && [ "$$3" = rabbitmq-diagnostics ] && [ "$$4" = -q ] && [ "$$5" = check_running ] && [ -e "${up}" ]
+         |""".stripMargin
+    )
+    rfake.toFile.setExecutable(true)
+    val rw = waitForRabbitmq(
+      "rabbit",
+      "rabbitmq",
+      timeout = 2,
+      interval = 1,
+      hint = "the unit log"
+    )
+    def rsh(script: String): (Int, String) =
+      runShell(s"PATH=$rbin:$$PATH\n$script")
+    check(
+      "waitForRabbitmq: not running is not an answer",
+      rsh(guard2(rw))._1 != 0
+    )
+    val rgave = rsh(body2(rw))
+    check(
+      "waitForRabbitmq: gives up with the hint",
+      rgave._1 == 1 && rgave._2.contains(
+        "rabbit: no answer from RabbitMQ in rabbitmq after 2 s - the unit log"
+      ),
+      rgave.toString
+    )
+    Files.writeString(up, "")
+    check(
+      "waitForRabbitmq: running is an answer",
+      rsh(guard2(rw))._1 == 0 && rsh(body2(rw))._1 == 0
+    )
+    check(
+      "waitForRabbitmq: a container name with a space is refused",
+      scala.util.Try(waitForRabbitmq("x", "a b")).isFailure
+    )
     check(
       "waitForHttp: no status codes is refused",
       scala.util.Try(waitForHttp("x", "http://h/", status = Nil)).isFailure

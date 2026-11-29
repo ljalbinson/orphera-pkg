@@ -54,22 +54,9 @@ object rabbitmq_single_node extends OrpheraApply:
 
   // No {{...}} in any command: Orphera renders those as a template before
   // running the command. Use filters, not --format.
-  // `ping` passes as soon as the Erlang node is up, before the `rabbit` application
-  // has started; `check_running` passes only when it is running, which the
-  // `rabbitmqctl` commands below need.
-  private val ping =
-    "podman exec rabbitmq rabbitmq-diagnostics -q check_running >/dev/null 2>&1"
-  private val waitScript =
-    s"""for i in $$(seq 1 30); do
-       |  if $ping; then
-       |    echo "rabbitmq up"
-       |    exit 0
-       |  fi
-       |  sleep 3
-       |done
-       |echo "rabbitmq did not come up - see 'journalctl -xeu orphera-rabbitmq'" >&2
-       |exit 1""".stripMargin
-
+  // The wait below uses `check_running`, which passes only when the `rabbit`
+  // application is running (a plain ping passes as soon as the Erlang node is
+  // up), which the `rabbitmqctl` commands that follow need.
   def describe(target: Node): List[ApplyResource] =
     val podman = pkg("podman", updateCache = true)
     val pulled = pullImages(
@@ -89,11 +76,12 @@ object rabbitmq_single_node extends OrpheraApply:
       group = "root"
     ).notifies(unitService)
     val running = unitService.after(pulled, data, unitFile)
-    val answering = command(
+    val answering = waitForRabbitmq(
       "RabbitMQ answers",
-      waitScript,
-      unless = ping,
-      timeout = 150
+      "rabbitmq",
+      timeout = 90,
+      interval = 3,
+      hint = "see 'journalctl -xeu orphera-rabbitmq'"
     ).after(running)
     val user = rabbitAccount(
       s"the $rabbitUser user and its permissions on RabbitMQ",
