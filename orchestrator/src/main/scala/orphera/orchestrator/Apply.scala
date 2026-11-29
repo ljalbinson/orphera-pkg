@@ -1273,7 +1273,9 @@ object Resources:
           s"/CN=$commonName"
         )}
          |chmod ${csrMode.drop(1)} $r
-         |echo ${Apply.quote(s"key and certificate request ready: $csr")}""".stripMargin
+         |echo ${Apply.quote(
+          s"key and certificate request ready: $csr"
+        )}""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
   /** A certificate request signed with a CA on this node, as a description: the
@@ -1352,7 +1354,9 @@ object Resources:
          |openssl verify -CAfile $ca "$$W/crt" >/dev/null
          |chmod 644 "$$W/crt"
          |mv "$$W/crt" $c
-         |${copy}echo ${Apply.quote(s"signed a certificate for $csr")}""".stripMargin
+         |${copy}echo ${Apply.quote(
+          s"signed a certificate for $csr"
+        )}""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
   /** A certificate chain written beside its certificate, as a description:

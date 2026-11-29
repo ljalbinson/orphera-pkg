@@ -7712,7 +7712,9 @@ exit 3
     def p(f: String): String = dir.resolve(f).toString
     def sh(script: String): (Int, String) = runShell(script)
     sh(
-      s"""openssl req -x509 -newkey rsa:2048 -nodes -keyout ${p("ca.key")} -out ${p("ca.crt")} -subj /CN=testca -days 30 >/dev/null 2>&1"""
+      s"""openssl req -x509 -newkey rsa:2048 -nodes -keyout ${p(
+          "ca.key"
+        )} -out ${p("ca.crt")} -subj /CN=testca -days 30 >/dev/null 2>&1"""
     )
     val req = cmd(
       x509Request(
@@ -7723,8 +7725,14 @@ exit 3
         keyMode = "0640"
       )
     )
-    check("x509Request: the description is valid", ApplyPlan("r", List(req)).isRight)
-    check("x509Request: with nothing there it is not current", sh(req.unless)._1 != 0)
+    check(
+      "x509Request: the description is valid",
+      ApplyPlan("r", List(req)).isRight
+    )
+    check(
+      "x509Request: with nothing there it is not current",
+      sh(req.unless)._1 != 0
+    )
     val made = sh(req.run)
     check("x509Request: the run succeeds", made._1 == 0, made.toString)
     check("x509Request: and then it is current", sh(req.unless)._1 == 0)
@@ -7734,7 +7742,8 @@ exit 3
     )
     check(
       "x509Request: the request is for the host",
-      sh(s"openssl req -in ${p("server.csr")} -noout -subject")._2.contains("host.example.org")
+      sh(s"openssl req -in ${p("server.csr")} -noout -subject")._2
+        .contains("host.example.org")
     )
     val keyBefore = Files.readString(dir.resolve("server.key"))
     Files.delete(dir.resolve("server.csr"))
@@ -7742,15 +7751,25 @@ exit 3
     sh(req.run)
     check(
       "x509Request: it is made again from the key that was kept",
-      sh(req.unless)._1 == 0 && Files.readString(dir.resolve("server.key")) == keyBefore
+      sh(req.unless)._1 == 0 && Files.readString(
+        dir.resolve("server.key")
+      ) == keyBefore
     )
     sh(s"openssl genrsa -out ${p("server.key")} 2048 >/dev/null 2>&1")
-    check("x509Request: a key that is not the request's is not current", sh(req.unless)._1 != 0)
+    check(
+      "x509Request: a key that is not the request's is not current",
+      sh(req.unless)._1 != 0
+    )
     sh(req.run)
-    check("x509Request: and the request is made for the new key", sh(req.unless)._1 == 0)
+    check(
+      "x509Request: and the request is made for the new key",
+      sh(req.unless)._1 == 0
+    )
     check(
       "x509Request: key bits that are not allowed are refused",
-      scala.util.Try(x509Request("x", "/a", "/b", "h", keyBits = 1024)).isFailure
+      scala.util
+        .Try(x509Request("x", "/a", "/b", "h", keyBits = 1024))
+        .isFailure
     )
 
     def sign(
@@ -7774,19 +7793,28 @@ exit 3
         )
       )
     val sc = sign()
-    check("x509Sign: the description is valid", ApplyPlan("s", List(sc)).isRight)
-    check("x509Sign: with no certificate it is not current", sh(sc.unless)._1 != 0)
+    check(
+      "x509Sign: the description is valid",
+      ApplyPlan("s", List(sc)).isRight
+    )
+    check(
+      "x509Sign: with no certificate it is not current",
+      sh(sc.unless)._1 != 0
+    )
     val signed = sh(sc.run)
     check("x509Sign: the run succeeds", signed._1 == 0, signed.toString)
     check("x509Sign: and then it is current", sh(sc.unless)._1 == 0)
     check(
       "x509Sign: the certificate verifies against the CA and names the host",
       sh(s"openssl verify -CAfile ${p("ca.crt")} ${p("server.crt")}")._1 == 0 &&
-        sh(s"openssl x509 -in ${p("server.crt")} -noout -text")._2.contains("IP Address:10.1.2.3")
+        sh(s"openssl x509 -in ${p("server.crt")} -noout -text")._2
+          .contains("IP Address:10.1.2.3")
     )
     check(
       "x509Sign: the CA certificate is copied beside it",
-      Files.readString(dir.resolve("issued-ca.crt")) == Files.readString(dir.resolve("ca.crt"))
+      Files.readString(dir.resolve("issued-ca.crt")) == Files.readString(
+        dir.resolve("ca.crt")
+      )
     )
     check(
       "x509Sign: no work files are left",
@@ -7802,7 +7830,9 @@ exit 3
         sh(sign(days = 1000, renew = 900).unless)._1 != 0
     )
     val before = Files.readString(dir.resolve("server.crt"))
-    sh(s"openssl genrsa -out ${p("server.key")} 2048 >/dev/null 2>&1; openssl req -new -key ${p("server.key")} -out ${p("server.csr")} -subj /CN=host.example.org")
+    sh(
+      s"openssl genrsa -out ${p("server.key")} 2048 >/dev/null 2>&1; openssl req -new -key ${p("server.key")} -out ${p("server.csr")} -subj /CN=host.example.org"
+    )
     check(
       "x509Sign: a request for another key is not current, and is signed again",
       sh(sc.unless)._1 != 0 && sh(sc.run)._1 == 0 && sh(sc.unless)._1 == 0 &&
@@ -7823,9 +7853,13 @@ exit 3
     )
 
     // A sub-CA
-    sh(s"""openssl req -x509 -newkey rsa:2048 -nodes -keyout ${p("ca.key")} -out ${p("ca.crt")} -subj /CN=testca -days 30 >/dev/null 2>&1
+    sh(s"""openssl req -x509 -newkey rsa:2048 -nodes -keyout ${p(
+           "ca.key"
+         )} -out ${p("ca.crt")} -subj /CN=testca -days 30 >/dev/null 2>&1
          |openssl genrsa -out ${p("sub.key")} 2048 >/dev/null 2>&1
-         |openssl req -new -key ${p("sub.key")} -out ${p("sub.csr")} -subj /CN=sub""".stripMargin)
+         |openssl req -new -key ${p("sub.key")} -out ${p(
+           "sub.csr"
+         )} -subj /CN=sub""".stripMargin)
     val subCa = cmd(
       x509Sign(
         "sub",
@@ -7838,18 +7872,32 @@ exit 3
         subCa = true
       )
     )
-    check("x509Sign: a sub-CA is signed", sh(subCa.unless)._1 != 0 && sh(subCa.run)._1 == 0 && sh(subCa.unless)._1 == 0)
+    check(
+      "x509Sign: a sub-CA is signed",
+      sh(subCa.unless)._1 != 0 && sh(subCa.run)._1 == 0 && sh(
+        subCa.unless
+      )._1 == 0
+    )
     val subText = sh(s"openssl x509 -in ${p("sub.crt")} -noout -text")._2
     check(
       "x509Sign: the sub-CA certificate is a CA that may not sign other CAs",
-      subText.contains("CA:TRUE") && subText.contains("pathlen:0") && subText.contains("Certificate Sign"),
+      subText.contains("CA:TRUE") && subText.contains("pathlen:0") && subText
+        .contains("Certificate Sign"),
       subText
     )
     check(
       "x509Sign: a sub-CA with names is refused",
       scala.util
         .Try(
-          x509Sign("x", "/a", "/b", "/c", "/d", dnsNames = List("h"), subCa = true)
+          x509Sign(
+            "x",
+            "/a",
+            "/b",
+            "/c",
+            "/d",
+            dnsNames = List("h"),
+            subCa = true
+          )
         )
         .isFailure
     )
