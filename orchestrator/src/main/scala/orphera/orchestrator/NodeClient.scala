@@ -660,7 +660,8 @@ object NodeClient:
                 id = i,
                 kind = p.kind,
                 target = p.target,
-                extra = p.extra
+                extra = p.extra,
+                args = p.args
               )
             )
           ),
@@ -768,6 +769,33 @@ object NodeClient:
       .use { stub =>
         stub.applySoftware(
           ApplySoftwareRequest(changes.map(softwareAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
+  private def databaseAction(c: SqlChange): DatabaseAction =
+    import orphera.common as pb
+    DatabaseAction(c match
+      case SqlChange.Ensure(d, cs, co, u, p) =>
+        DatabaseAction.Action.Ensure(pb.EnsureDatabases(d, cs, co, u, p))
+      case SqlChange.Drop(d, u) =>
+        DatabaseAction.Action.Drop(pb.DropDatabases(d, u)))
+
+  /** The agent's `ApplyDatabase`: makes the changes in order and raises, naming
+    * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that
+    * does not have it.
+    */
+  def applyDatabase(node: Node, changes: List[SqlChange]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyDatabase(
+          ApplyDatabaseRequest(changes.map(databaseAction)),
           authMetadata()
         )
       }

@@ -370,10 +370,15 @@ object AccessPolicy:
           case _: Package | _: Service => true
           case _                       => false
         }
+        val database = !check && rs.exists {
+          case _: SqlDatabase => true
+          case _              => false
+        }
         reads ++ List(
           Option.when(files)("ApplyFiles"),
           Option.when(access)("ApplyAccess"),
           Option.when(software)("ApplySoftware"),
+          Option.when(database)("ApplyDatabase"),
           Option.when(runs)("ExecuteCommand")
         ).flatten
 

@@ -6930,15 +6930,6 @@ exit 3
       "sql: the fake mariadb is executable",
       fake.toFile.setExecutable(true)
     )
-    def sh(script: String): Int = runShell(s"PATH=$bin:$$PATH\n$script")._1
-    def touch(n: String): Unit = {
-      val _ = Files.writeString(dir.resolve(n), "")
-    }
-    def gone(n: String): Unit = { val _ = Files.deleteIfExists(dir.resolve(n)) }
-    def part(r: ApplyResource, pick: ApplyResource.Command => String): String =
-      r match
-        case c: ApplyResource.Command => pick(c)
-        case other                    => s"not a command: $other"
     val pw = Secret("p'a\"s$s")
     val db = sqlDatabase(
       "db",
@@ -6949,49 +6940,183 @@ exit 3
       charset = "utf8mb4",
       collation = "utf8mb4_unicode_ci"
     )
-    val run = part(db, _.run)
+    val drop = absentSqlDatabase("drop", List("alpha", "beta"), "owner")
+
+    // The agent's typed call
     check(
-      "sqlDatabase: each database is created with the character set",
-      run.contains(
-        "CREATE DATABASE IF NOT EXISTS alpha DEFAULT CHARACTER SET utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci; CREATE DATABASE IF NOT EXISTS beta"
-      ),
-      run
+      "sqlDatabase: a typed resource, not a command",
+      db match
+        case d: ApplyResource.SqlDatabase =>
+          d.present && d.databases == List(
+            "alpha",
+            "beta"
+          ) && d.via == "10.0.0.5"
+        case _ => false
     )
     check(
-      "sqlDatabase: the user is created, set and granted on each database",
-      run.contains("CREATE USER IF NOT EXISTS 'owner'@'%'") && run.contains(
-        "ALTER USER 'owner'@'%'"
-      ) &&
-        run.contains("GRANT ALL PRIVILEGES ON alpha.* TO 'owner'@'%'") &&
-        run.contains("GRANT ALL PRIVILEGES ON beta.* TO 'owner'@'%'") && run
-          .endsWith("FLUSH PRIVILEGES;\"")
+      "sqlDatabase: read by a real login through the address",
+      Apply
+        .probe(db)
+        .contains(
+          Apply.Probe(
+            "sql_login",
+            "10.0.0.5",
+            "",
+            Map(
+              "user" -> "owner",
+              "password" -> pw.reveal,
+              "databases" -> "alpha,beta"
+            )
+          )
+        )
+    )
+    check(
+      "absentSqlDatabase: read by asking the server as root",
+      Apply
+        .probe(drop)
+        .contains(
+          Apply.Probe("sql_exists", "alpha,beta", "", Map("user" -> "owner"))
+        )
+    )
+    class SqlTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var databases: Vector[SqlChange] = Vector.empty
+      override def database(
+          label: String,
+          changes: List[SqlChange],
+          fallback: String,
+          timeout: Int
+      ): IO[Unit] = IO { databases ++= changes }
+    def sqlFor(
+        values: Map[String, Map[String, String]],
+        r: ApplyResource
+    ): (Vector[SqlChange], Ran) =
+      val t = new SqlTarget(values)
+      val ran = applyTo(t, List(r))
+      (t.databases, ran)
+    val (made, r1) = sqlFor(Map("10.0.0.5" -> Map("login" -> "no")), db)
+    check(
+      "sqlDatabase: no login means the agent makes the databases and the user",
+      made == Vector(
+        SqlChange.Ensure(
+          List("alpha", "beta"),
+          "utf8mb4",
+          "utf8mb4_unicode_ci",
+          "owner",
+          pw.reveal
+        )
+      ) && !r1.report.failed,
+      s"$made ${r1.lines}"
+    )
+    check(
+      "sqlDatabase: a login on every database means unchanged",
+      sqlFor(Map("10.0.0.5" -> Map("login" -> "yes")), db)._1.isEmpty
+    )
+    check(
+      "absentSqlDatabase: something there means the agent drops it",
+      sqlFor(Map("alpha,beta" -> Map("exists" -> "yes")), drop)._1 ==
+        Vector(SqlChange.Drop(List("alpha", "beta"), "owner"))
+    )
+    check(
+      "absentSqlDatabase: nothing there means nothing to do",
+      sqlFor(Map("alpha,beta" -> Map("exists" -> "no")), drop)._1.isEmpty
+    )
+    check(
+      "sqlDatabase: an agent without the call gets the statements as a script", {
+        val ran = applyTo(
+          new TypedTarget(Map("10.0.0.5" -> Map("login" -> "no"))),
+          List(db)
+        )
+        ran.report.failed && ran.lines
+          .mkString("\n")
+          .contains(
+            "a script ran: mariadb -N -e"
+          )
+      }
+    )
+
+    // The script for an agent without the call, run against the fake mariadb
+    def sh(script: String): (Int, String) =
+      runShell(s"PATH=$bin:$$PATH\n$script")
+    def touch(n: String): Unit = {
+      val _ = Files.writeString(dir.resolve(n), "")
+    }
+    def gone(n: String): Unit = { val _ = Files.deleteIfExists(dir.resolve(n)) }
+    def observed(r: ApplyResource): String =
+      sh(Apply.observeScript(List(0 -> r)))._2
+    val ensure = Apply.sqlEnsureScript(
+      db match
+        case d: ApplyResource.SqlDatabase => d
+        case _                            => sys.error("not sql")
+    )
+    check(
+      "sqlDatabase script: each database is created with the character set",
+      ensure.contains(
+        "CREATE DATABASE IF NOT EXISTS alpha DEFAULT CHARACTER SET utf8mb4 DEFAULT COLLATE utf8mb4_unicode_ci; CREATE DATABASE IF NOT EXISTS beta"
+      ),
+      ensure
+    )
+    check(
+      "sqlDatabase script: the user is created, set and granted on each database",
+      ensure.contains("CREATE USER IF NOT EXISTS 'owner'@'%'") &&
+        ensure.contains("ALTER USER 'owner'@'%'") &&
+        ensure.contains("GRANT ALL PRIVILEGES ON alpha.* TO 'owner'@'%'") &&
+        ensure.contains("GRANT ALL PRIVILEGES ON beta.* TO 'owner'@'%'") &&
+        ensure.endsWith("FLUSH PRIVILEGES;\"")
+    )
+    Files.writeString(log, "")
+    check("sqlDatabase script: it is accepted by sh", sh(ensure)._1 == 0)
+    val ran = Files.readString(log)
+    check(
+      "sqlDatabase script: the password reaches the SQL with its quote escaped",
+      ran.contains("IDENTIFIED BY 'p\\'a\"s$s'"),
+      ran
     )
     gone("login")
     check(
-      "sqlDatabase: no login means it is needed",
-      sh(part(db, _.unless)) != 0
+      "sqlDatabase read by script: no login",
+      observed(db).contains("login=no"),
+      observed(db)
     )
     touch("login")
     check(
-      "sqlDatabase: a login on every database means unchanged",
-      sh(part(db, _.unless)) == 0
+      "sqlDatabase read by script: a login on every database",
+      observed(db).contains("login=yes")
     )
     val seen = Files.readString(log)
     check(
-      "sqlDatabase: it logs in as the user through the address, with the password",
+      "sqlDatabase read by script: it logs in as the user through the address, with the password",
       seen.contains(
         "pw=p'a\"s$s args=-N -h 10.0.0.5 -u owner alpha -e SELECT 1"
       ) && seen.contains("owner beta -e"),
       seen
     )
-    Files.writeString(log, "")
-    check("sqlDatabase: the run is accepted by sh", sh(run) == 0)
-    val ran = Files.readString(log)
     check(
-      "sqlDatabase: the password reaches the SQL with its quote escaped",
-      ran.contains("IDENTIFIED BY 'p\\'a\"s$s'"),
-      ran
+      "absentSqlDatabase script: both databases and the user are dropped",
+      Apply.sqlDropScript(
+        drop match
+          case d: ApplyResource.SqlDatabase => d
+          case _                            => sys.error("not sql")
+      ) == "mariadb -N -e \"DROP DATABASE IF EXISTS alpha; DROP DATABASE IF EXISTS beta; DROP USER IF EXISTS 'owner'@'%'; FLUSH PRIVILEGES;\""
     )
+    gone("exists")
+    check(
+      "absentSqlDatabase read by script: nothing there",
+      observed(drop).contains("exists=no")
+    )
+    touch("exists")
+    check(
+      "absentSqlDatabase read by script: something there",
+      observed(drop).contains("exists=yes")
+    )
+    gone("exists")
+    touch("down")
+    check(
+      "absentSqlDatabase read by script: a server that cannot be queried is not 'nothing there'",
+      !observed(drop).contains("exists=") && observed(drop).contains("error=")
+    )
+
+    // Names
     check(
       "sqlDatabase: a name with a quote is refused",
       scala.util.Try(sqlDatabase("x", List("a'b"), "u", pw, "h")).isFailure
@@ -7003,31 +7128,6 @@ exit 3
     check(
       "sqlDatabase: a bad address is refused",
       scala.util.Try(sqlDatabase("x", List("a"), "u", pw, "a b")).isFailure
-    )
-    val drop = absentSqlDatabase("drop", List("alpha", "beta"), "owner")
-    check(
-      "absentSqlDatabase: both databases and the user are dropped",
-      part(
-        drop,
-        _.run
-      ) == "mariadb -N -e \"DROP DATABASE IF EXISTS alpha; DROP DATABASE IF EXISTS beta; DROP USER IF EXISTS 'owner'@'%'; FLUSH PRIVILEGES;\"",
-      part(drop, _.run)
-    )
-    gone("exists")
-    check(
-      "absentSqlDatabase: nothing there means nothing to do",
-      sh(part(drop, _.onlyIf)) != 0
-    )
-    touch("exists")
-    check(
-      "absentSqlDatabase: something there means it runs",
-      sh(part(drop, _.onlyIf)) == 0
-    )
-    gone("exists")
-    touch("down")
-    check(
-      "absentSqlDatabase: a server that cannot be queried means it runs",
-      sh(part(drop, _.onlyIf)) == 0
     )
     check(
       "absentSqlDatabase: no databases is refused",
