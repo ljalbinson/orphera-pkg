@@ -984,7 +984,7 @@ object Resources:
       s"pythonVenv: a verify word with other characters than letters, digits and . _ = / - in $verify"
     )
     require(
-      verify.isEmpty || verify.head.matches("[A-Za-z0-9._-]+"),
+      verify.headOption.forall(_.matches("[A-Za-z0-9._-]+")),
       s"pythonVenv: the first word of verify must be a plain file name in bin: $verify"
     )
     val q = Apply.quote(path)
