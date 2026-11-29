@@ -1063,6 +1063,88 @@ object Resources:
     val run = s"missing=0\n$reports\nexit $$missing"
     command(label, run, unless = unless)
 
+  /** A certificate chain written beside its certificate, as a description:
+    * `chain` is the certificate followed by the CA certificate, with mode
+    * `chainMode` (owned by whoever runs the agent, which is root). `caCopy`, when given, is a copy of the CA
+    * certificate at that path. `key`, when given, must be the private key of
+    * the certificate. The certificate must verify against the CA. It is
+    * `unchanged` while the chain (and the copy) are as they should be and the
+    * checks pass; a certificate that is not for the key, or does not verify,
+    * fails the step and leaves the old files. Needs `openssl` on the node.
+    */
+  def certificateChain(
+      label: String,
+      cert: String,
+      ca: String,
+      chain: String,
+      key: String = "",
+      caCopy: String = "",
+      chainMode: String = "0644"
+  ): ApplyResource =
+    (List(cert, ca, chain) ++ List(key, caCopy).filter(_.nonEmpty))
+      .foreach(absoluteClean("path", _))
+    require(
+      chainMode.matches("0[0-7]{3}"),
+      s"certificateChain: not a file mode: '$chainMode'"
+    )
+    val c = Apply.quote(cert)
+    val a = Apply.quote(ca)
+    val ch = Apply.quote(chain)
+    val keyTest =
+      if key.isEmpty then ""
+      else
+        s"""[ "$$(openssl x509 -in $c -noout -pubkey)" = "$$(openssl pkey -in ${Apply
+            .quote(key)} -pubout)" ] && """
+    val copyTest =
+      if caCopy.isEmpty then "" else s"cmp -s $a ${Apply.quote(caCopy)} && "
+    val unless =
+      s"""${keyTest}${copyTest}openssl verify -CAfile $a $c >/dev/null 2>&1 && [ -f $ch ] && cat $c $a | cmp -s - $ch"""
+    val mismatch = Apply.quote(s"$label: the certificate $cert is not for the key $key")
+    val keyCheck =
+      if key.isEmpty then ""
+      else
+        s"""if [ "$$(openssl x509 -in $c -noout -pubkey)" != "$$(openssl pkey -in ${Apply
+            .quote(key)} -pubout)" ]; then echo $mismatch >&2; exit 1; fi
+           |""".stripMargin
+    val copy =
+      if caCopy.isEmpty then ""
+      else s"cp $a ${Apply.quote(caCopy)}\n"
+    val run =
+      s"""set -e
+         |${keyCheck}openssl verify -CAfile $a $c
+         |${copy}cat $c $a > $ch.new
+         |chmod ${chainMode.drop(1)} $ch.new
+         |mv $ch.new $ch""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
+  /** A CA certificate trusted by the whole system, as a description: it is
+    * copied to the CA directory of the distribution (under
+    * `/usr/local/share/ca-certificates` on Debian-family hosts, under
+    * `/etc/pki/ca-trust/source/anchors` on Red Hat-family ones) as
+    * `<name>.crt` and the system's trust store is rebuilt. It is `unchanged`
+    * while the copy is the same as the certificate.
+    */
+  def trustedCa(
+      label: String,
+      ca: String,
+      name: String = "orphera-test-ca"
+  ): ApplyResource =
+    absoluteClean("ca", ca)
+    require(
+      name.matches("[A-Za-z0-9._-]+"),
+      s"trustedCa: not a plain file name: '$name'"
+    )
+    val a = Apply.quote(ca)
+    val target =
+      s"""if command -v update-ca-certificates >/dev/null 2>&1; then t=/usr/local/share/ca-certificates/$name.crt; else t=/etc/pki/ca-trust/source/anchors/$name.crt; fi"""
+    val unless = s"""$target; cmp -s $a "$$t""""
+    val run =
+      s"""set -e
+         |$target
+         |cp $a "$$t"
+         |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; else update-ca-trust; fi""".stripMargin
+    command(label, run, unless = unless, timeout = 120)
+
   /** Python packages installed with the Python of a container image, as a
     * description, so they match the Python in that image: `podman run` of
     * `image` runs `pip install --no-deps --upgrade --target /out packages` with

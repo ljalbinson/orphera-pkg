@@ -91,17 +91,19 @@ object dashboard_tls extends OrpheraClusterPlaybook:
        |cp $ksCaDir/ca.crt ca.crt
        |openssl x509 -in server.crt -noout -subject -enddate""".stripMargin
 
-  private val tlsInstallScript =
-    s"""set -e
-       |cd $tlsDir
-       |if [ "$$(openssl x509 -in server.crt -noout -pubkey)" != "$$(openssl pkey -in server.key -pubout)" ]; then
-       |  echo "the certificate from $ksNode is not for the key in $tlsDir" >&2; exit 1
-       |fi
-       |openssl verify -CAfile ca.crt server.crt
-       |cat server.crt ca.crt > server-chain.crt
-       |chown root:root server.crt server-chain.crt ca.crt
-       |chmod 644 server.crt ca.crt server-chain.crt
-       |echo "TLS ready: $$(openssl x509 -in server.crt -noout -subject -enddate | tr '\\n' ' ')"""".stripMargin
+  private val installPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "dashboard-tls-install",
+      List(
+        Resources.certificateChain(
+          "check the certificate and write the chain",
+          s"$tlsDir/server.crt",
+          s"$tlsDir/ca.crt",
+          s"$tlsDir/server-chain.crt",
+          key = s"$tlsDir/server.key"
+        )
+      )
+    )
 
   val playbook: ClusterPlaybook =
     clusterPlaybook("dashboard-tls")(
@@ -151,8 +153,7 @@ object dashboard_tls extends OrpheraClusterPlaybook:
           )
         )
         .task("check the certificate and write the chain")(
-          Task
-            .RunCommand(List("sh", "-c", tlsInstallScript), timeoutSeconds = 60)
+          Task.Apply(installPlan)
         )
         .build
     )
