@@ -15,8 +15,8 @@ import scala.util.{Failure, Success, Try}
 
 import orphera.common.ApplyReply
 
-/** What a typed call (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware)
-  * could not do: its message is the reply's error.
+/** What a typed call (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
+  * ApplyDatabase) could not do: its message is the reply's error.
   */
 final class ApplyFailure(message: String) extends RuntimeException(message)
 
@@ -146,7 +146,8 @@ object Fixed:
       args: List[String],
       timeout: FiniteDuration,
       env: Map[String, String],
-      mergeStderr: Boolean
+      mergeStderr: Boolean,
+      stdin: String = ""
   ): (String, Int) =
     val builder = new ProcessBuilder((name :: args).asJava)
     env.foreach((k, v) => builder.environment().put(k, v))
@@ -155,7 +156,11 @@ object Fixed:
     Try(builder.start()) match
       case Failure(e) => (Option(e.getMessage).getOrElse(e.toString), -1)
       case Success(p) =>
-        p.getOutputStream.close()
+        Try {
+          if stdin.nonEmpty then
+            p.getOutputStream.write(stdin.getBytes(StandardCharsets.UTF_8))
+        }
+        Try(p.getOutputStream.close())
         val reader = CompletableFuture.supplyAsync(() =>
           new String(p.getInputStream.readAllBytes(), StandardCharsets.UTF_8)
         )

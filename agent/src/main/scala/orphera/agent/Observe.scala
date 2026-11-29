@@ -47,16 +47,19 @@ object Observe:
         )
 
   def one(it: Observation): Map[String, String] = it.kind match
-    case "path"      => observePath(it.target)
-    case "package"   => observePackage(it.target)
-    case "unit"      => observeUnit(it.target)
-    case "user"      => observeUser(it.target)
-    case "group"     => observeGroup(it.target)
-    case "sysctl"    => observeSysctl(it.target, it.extra)
-    case "module"    => observeModule(it.target, it.extra)
-    case "file_text" => observeFileText(it.target)
-    case "key"       => observeKey(it.target, it.extra)
-    case "mount"     => observeMount(it.target)
+    case "path"       => observePath(it.target)
+    case "package"    => observePackage(it.target)
+    case "unit"       => observeUnit(it.target)
+    case "user"       => observeUser(it.target)
+    case "group"      => observeGroup(it.target)
+    case "sysctl"     => observeSysctl(it.target, it.extra)
+    case "module"     => observeModule(it.target, it.extra)
+    case "file_text"  => observeFileText(it.target)
+    case "key"        => observeKey(it.target, it.extra)
+    case "mount"      => observeMount(it.target)
+    case "sql_exists" =>
+      TypedDatabase.observeExists(it.target, it.args.getOrElse("user", ""))
+    case "sql_login" => TypedDatabase.observeLogin(it.target, it.args)
     case other       => fail(s"unknown kind of observation: '$other'")
 
   /** What stat, readlink and sha256sum say of a path. */

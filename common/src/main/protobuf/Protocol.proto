@@ -204,11 +204,18 @@ message Event {
 // argument for sysctl and module (the file the setting is persisted in) and for
 // key (the key's "type base64"). An agent that does not know a kind answers
 // that item with an error.
+//
+// args carries what a kind needs besides those: for sql_login (a real login to
+// a MariaDB server, the guard of an SQL database) target is the address, and
+// args has user, password and databases (comma separated); for sql_exists
+// (whether any of the databases or the user is there, read as root over the
+// unix socket) target is the databases (comma separated) and args has user.
 message Observation {
   int32 id = 1;
   string kind = 2;
   string target = 3;
   string extra = 4;
+  map<string, string> args = 5;
 }
 
 message ObserveRequest {
@@ -443,6 +450,36 @@ message ApplySoftwareRequest {
   repeated SoftwareAction actions = 1;
 }
 
+// Creates or drops the databases and the user of an SQL server, which is
+// MariaDB on the node, by running the `mariadb` client itself as root over the
+// unix socket with a fixed argument list and the SQL on its standard input (no
+// shell). It is its own policy operation, `apply-database`, since root on the
+// database server can read and change everything in it. Names are letters,
+// digits and underscores; the user is 'user'@'%'.
+message EnsureDatabases {
+  repeated string databases = 1;   // created if missing, in this character set
+  string charset = 2;
+  string collation = 3;
+  string user = 4;                 // created if missing, password set, and
+  string password = 5;             // given all privileges on each database
+}
+
+message DropDatabases {
+  repeated string databases = 1;
+  string user = 2;
+}
+
+message DatabaseAction {
+  oneof action {
+    EnsureDatabases ensure = 1;
+    DropDatabases drop = 2;
+  }
+}
+
+message ApplyDatabaseRequest {
+  repeated DatabaseAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -465,5 +502,6 @@ service Agent {
   rpc ApplyFiles(ApplyFilesRequest) returns (ApplyReply);
   rpc ApplyAccess(ApplyAccessRequest) returns (ApplyReply);
   rpc ApplySoftware(ApplySoftwareRequest) returns (ApplyReply);
+  rpc ApplyDatabase(ApplyDatabaseRequest) returns (ApplyReply);
 }
 

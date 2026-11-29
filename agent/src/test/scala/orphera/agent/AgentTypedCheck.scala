@@ -9,11 +9,11 @@ import io.grpc.Metadata
 
 import orphera.common.*
 
-/** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware)
-  * and the role's path limits, as the Go agent's tests do. Run with
-  * `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here needs
-  * root: what would change users, mounts or packages is checked only through
-  * its refusals.
+/** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
+  * ApplyDatabase) and the role's path limits, as the Go agent's tests do. Run
+  * with `sbt "agent/Test/runMain orphera.agent.AgentTypedCheck"`. Nothing here
+  * needs root: what would change users, mounts or packages is checked only
+  * through its refusals.
   */
 object AgentTypedCheck:
   private var failures = 0
@@ -556,6 +556,175 @@ object AgentTypedCheck:
         software(
           SoftwareAction.Action.UnitControl(UnitControl("ssh.service", "mask"))
         ).completed == 0
+    )
+
+    // ApplyDatabase and its two reads, with the client replaced by a recorder
+    val oldMariadb = TypedDatabase.mariadb
+    var sqlCalls = List.empty[(String, Map[String, String], List[String])]
+    def withClient(fail: String, out: String)(body: => Unit): Unit =
+      sqlCalls = Nil
+      TypedDatabase.mariadb = (_, stdin, env, args) =>
+        sqlCalls = sqlCalls :+ ((stdin, env, args))
+        if fail.nonEmpty && (stdin.contains(fail) || args
+            .mkString(" ")
+            .contains(fail))
+        then (s"ERROR 1064 near $fail", 1)
+        else (out, 0)
+      try body
+      finally TypedDatabase.mariadb = oldMariadb
+    def database(a: DatabaseAction.Action*): ApplyReply =
+      TypedDatabase.apply(a.toList.map(x => DatabaseAction(x)))
+    def ensure(
+        dbs: Seq[String],
+        user: String,
+        pw: String,
+        charset: String = "",
+        collation: String = ""
+    ) = DatabaseAction.Action.Ensure(
+      EnsureDatabases(dbs, charset, collation, user, pw)
+    )
+    withClient("", "") {
+      val r = database(
+        ensure(
+          Seq("nova", "nova_api"),
+          "nova",
+          "p'w\\x",
+          "utf8mb3",
+          "utf8mb3_general_ci"
+        )
+      )
+      val sql = sqlCalls.headOption.map(_._1).getOrElse("")
+      check(
+        "database: ensure runs mariadb -N with the SQL on stdin",
+        r.error.isEmpty && r.completed == 1 && sqlCalls.size == 1 &&
+          sqlCalls.headOption.exists(_._3 == List("-N")) &&
+          sql.contains(
+            "CREATE DATABASE IF NOT EXISTS `nova` DEFAULT CHARACTER SET utf8mb3 DEFAULT COLLATE utf8mb3_general_ci;"
+          ) &&
+          sql.contains(
+            "CREATE USER IF NOT EXISTS 'nova'@'%' IDENTIFIED BY 'p\\'w\\\\x';"
+          ) &&
+          sql.contains("ALTER USER 'nova'@'%' IDENTIFIED BY") &&
+          sql.contains("GRANT ALL PRIVILEGES ON `nova_api`.* TO 'nova'@'%';") &&
+          sql.endsWith("FLUSH PRIVILEGES;\n"),
+        sql
+      )
+      val d = database(
+        DatabaseAction.Action.Drop(DropDatabases(Seq("a", "b"), "u"))
+      )
+      check(
+        "database: drop removes the databases and the user",
+        d.error.isEmpty && sqlCalls.lastOption.exists(
+          _._1 == "DROP DATABASE IF EXISTS `a`;\nDROP DATABASE IF EXISTS `b`;\nDROP USER IF EXISTS 'u'@'%';\nFLUSH PRIVILEGES;\n"
+        ),
+        sqlCalls.lastOption.map(_._1).getOrElse("")
+      )
+    }
+    withClient("", "") {
+      val bad = List(
+        ensure(Nil, "u", "p"),
+        ensure(Seq("a b"), "u", "p"),
+        ensure(Seq("a`;drop"), "u", "p"),
+        ensure(Seq("a"), "u'; --", "p"),
+        ensure(Seq("a"), "", "p"),
+        ensure(Seq("a"), "u", "p", "utf8; x"),
+        ensure(Seq("a"), "u", "p\u0000"),
+        DatabaseAction.Action.Drop(DropDatabases(Nil, "u")),
+        DatabaseAction.Action.Drop(DropDatabases(Seq("a-b"), "u")),
+        DatabaseAction.Action.Drop(DropDatabases(Seq("a"), "u@%"))
+      )
+      check(
+        "database: bad names are refused before mariadb runs",
+        bad.forall(a => database(a).error.nonEmpty) && sqlCalls.isEmpty
+      )
+    }
+    withClient("DROP USER", "") {
+      val r = database(
+        ensure(Seq("a"), "u", "pw"),
+        DatabaseAction.Action.Drop(DropDatabases(Seq("a"), "u")),
+        ensure(Seq("b"), "u", "pw")
+      )
+      check(
+        "database: stops at the first failure and names it",
+        r.completed == 1 && r.error.contains("drop databases a"),
+        r.toString
+      )
+    }
+    withClient("secret-pw", "") {
+      val r = database(ensure(Seq("a"), "u", "secret-pw"))
+      check(
+        "database: the password is not in the error",
+        r.error.nonEmpty && !r.error.contains("secret-pw") &&
+          r.error.contains("***"),
+        r.error
+      )
+    }
+    withClient("", "1\n") {
+      val v = TypedDatabase.observeExists("a,b", "u")
+      check(
+        "sql_exists: an answer is yes",
+        v == Map("exists" -> "yes") && sqlCalls.headOption.exists(c =>
+          c._1.contains("SCHEMA_NAME IN ('a','b')") &&
+            c._1.contains("User='u'")
+        )
+      )
+    }
+    withClient("", "") {
+      check(
+        "sql_exists: no answer is no",
+        TypedDatabase.observeExists("a", "u") == Map("exists" -> "no")
+      )
+    }
+    withClient("SCHEMATA", "") {
+      check(
+        "sql_exists: a server that cannot be queried is an error, not no",
+        scala.util.Try(TypedDatabase.observeExists("a", "u")).isFailure
+      )
+    }
+    check(
+      "sql_exists: bad names are refused",
+      List(("a'b", "u"), ("a", "u'"), ("a", "")).forall((db, u) =>
+        scala.util.Try(TypedDatabase.observeExists(db, u)).isFailure
+      )
+    )
+    val loginArgs =
+      Map("user" -> "u", "password" -> "pw", "databases" -> "a,b")
+    withClient("", "1\n") {
+      val v = TypedDatabase.observeLogin("10.0.0.5", loginArgs)
+      check(
+        "sql_login: logs in to each database, the password only in the environment",
+        v == Map("login" -> "yes") && sqlCalls.size == 2 &&
+          sqlCalls.lastOption.exists(c =>
+            c._3.mkString(
+              " "
+            ) == "-N --connect-timeout=10 -h 10.0.0.5 -u u b -e SELECT 1" &&
+              c._2 == Map("MYSQL_PWD" -> "pw")
+          ),
+        sqlCalls.toString
+      )
+    }
+    withClient(" b ", "") {
+      check(
+        "sql_login: a failed login is no, not an error",
+        TypedDatabase.observeLogin("10.0.0.5", loginArgs) == Map(
+          "login" -> "no"
+        )
+      )
+    }
+    check(
+      "sql_login: a bad address, user or database is refused",
+      List(
+        ("-h", loginArgs),
+        ("a b", loginArgs),
+        ("x", Map("user" -> "u;", "databases" -> "a")),
+        ("x", Map("user" -> "u", "databases" -> "a b"))
+      ).forall((via, a) =>
+        scala.util.Try(TypedDatabase.observeLogin(via, a)).isFailure
+      )
+    )
+    check(
+      "database: its own policy operation",
+      Policy.operationOf("ApplyDatabase").contains("apply-database")
     )
 
     // Path limits

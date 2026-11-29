@@ -475,7 +475,8 @@ object AccessPolicy:
     "observe" -> "0.1.213",
     "apply-files" -> "0.1.214",
     "apply-access" -> "0.1.215",
-    "apply-software" -> "0.1.216"
+    "apply-software" -> "0.1.216",
+    "apply-database" -> "0.1.224"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of

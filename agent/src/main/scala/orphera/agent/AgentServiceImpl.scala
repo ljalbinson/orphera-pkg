@@ -158,6 +158,12 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     IO.blocking(TypedSoftware.apply(request.actions.toList))
 
+  def applyDatabase(
+      request: ApplyDatabaseRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.blocking(TypedDatabase.apply(request.actions.toList))
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

@@ -86,6 +86,7 @@ object Policy:
     "apply-files" -> Set("ApplyFiles"),
     "apply-access" -> Set("ApplyAccess"),
     "apply-software" -> Set("ApplySoftware"),
+    "apply-database" -> Set("ApplyDatabase"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

@@ -132,6 +132,14 @@ object AccessPolicyCheck:
         AccessPolicy.unknownOperations(
           "role a all\nrole f apply-access\n",
           "0.1.216"
+        ) == Nil &&
+        AccessPolicy.unknownOperations(
+          "role a all\nrole d apply-database\n",
+          "0.1.223+go"
+        ) == List("apply-database") &&
+        AccessPolicy.unknownOperations(
+          "role d apply-database\n",
+          "0.1.224+go"
         ) == Nil
     )
     check(
