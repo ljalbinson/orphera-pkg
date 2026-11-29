@@ -144,12 +144,6 @@ object skyline_single_node extends OrpheraApply:
   private val hostPackages =
     List("podman", "openssl", "curl", "ca-certificates", "python3")
 
-  private val tlsPresent =
-    s"[ -f $tlsDir/server-chain.crt ] && [ -f $tlsDir/server.key ] && [ -f $tlsDir/ca.crt ]"
-  private val tlsMissing =
-    s"""echo "no certificate in $tlsDir - run: orphera cluster-playbook manifests/dashboard_tls.scala" >&2
-       |exit 1""".stripMargin
-
   // The key goes to a directory of Skyline's own, owned by the user the image runs as, whoever that is.
   private val skylineTlsScript =
     s"""set -e
@@ -167,16 +161,6 @@ object skyline_single_node extends OrpheraApply:
        |cmp -s $tlsDir/server-chain.crt $skylineTlsDir/server-chain.crt &&
        |cmp -s $tlsDir/server.key $skylineTlsDir/server.key &&
        |[ "$$(stat -c %u:%g $skylineTlsDir/server.key)" = "$$(podman run --rm --entrypoint id $imageRef -u):$$(podman run --rm --entrypoint id $imageRef -g)" ]""".stripMargin
-
-  // PyMySQL goes into pylibDir with the image's own Python, so it matches the Python in the container. Only
-  // `podman run` is used. A bare entrypoint avoids the image's start script.
-  private val installDriverScript =
-    s"""set -e
-       |podman run --rm --user root --entrypoint sh -v $pylibDir:/out:z ${skylineImage.ref} -c '
-       |PY=/var/lib/kolla/venv/bin/python; [ -x "$$PY" ] || PY=$$(command -v python3)
-       |"$$PY" -m pip install --no-deps --upgrade --target /out PyMySQL || { echo "pip is not usable in the image" >&2; exit 1; }
-       |chmod -R a+rX /out
-       |PYTHONPATH=/out "$$PY" -c "import pymysql; print(\\"pymysql\\", pymysql.__version__)"'""".stripMargin
 
   // skyline.yaml. The same names the Skyline settings reference gives.
   private val skylineYaml: String =
@@ -351,10 +335,10 @@ if __name__ == '__main__':
   private val loggedIn = s"$helperPath login-check >/dev/null 2>&1"
 
   def describe(target: Node): List[ApplyResource] =
-    val tls = command(
+    val tls = requirePaths(
       s"the certificate files from dashboard_tls.scala are in $tlsDir",
-      tlsMissing,
-      unless = tlsPresent
+      List(s"$tlsDir/server-chain.crt", s"$tlsDir/server.key", s"$tlsDir/ca.crt"),
+      hint = "run: orphera cluster-playbook manifests/dashboard_tls.scala"
     )
     val tools = hostPackages.map(p => pkg(p, updateCache = true))
     val podman = tools(0)
@@ -408,11 +392,13 @@ if __name__ == '__main__':
     )
     val registered = ensured.after(ca)
 
-    val driver = command(
+    // PyMySQL goes into pylibDir with the image's own Python, so it matches the Python in the container.
+    val driver = pythonPackagesInImage(
       "install the PyMySQL driver with the image's Python",
-      installDriverScript,
-      creates = s"$pylibDir/pymysql/__init__.py",
-      timeout = 300
+      skylineImage.ref,
+      pylibDir,
+      List("PyMySQL"),
+      "pymysql"
     ).after(pulled, pylib)
 
     val config = secretFile(

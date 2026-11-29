@@ -138,6 +138,8 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 
 `waitForHttp(..., alsoUrls, consecutive)` waits for any of several URLs and, with `consecutive` above one, for that many answers in a row; `waitForRabbitmq(label, container)` waits for RabbitMQ in a container to report it is running. Both change nothing and report `unchanged` when the service already answers.
 
+`pythonVenv` (a virtualenv with packages), `gitCheckout` (a shallow clone of one branch), `requirePaths` (fail naming missing files or directories) and `pythonPackagesInImage` (packages installed with an image's own Python into a directory) are the install steps of the tools a node needs. Each is guarded by the file it makes, so a second run changes nothing.
+
 `sqlDatabase(label, databases, user, password, via)` and `absentSqlDatabase(label, databases, user)` describe MariaDB databases and their owner (and their removal) for a node where the `mariadb` client logs in as root. The guard of `sqlDatabase` is a real login as the user through `via`, so a dropped database or a changed password is put right by running it again; `absentSqlDatabase` runs when a database or the user exists, and also when MariaDB cannot be queried, so that a database that is down is not taken for "nothing to remove".
 
 `rabbitAccount(label, vhost, user, password)` and `absentRabbitAccount(label, vhost, user)` do the same for RabbitMQ: a vhost and its user with full permissions (and their removal), on the broker that runs as the `rabbitmq` container on the node. The guard is the vhost, a real authentication with the password and the permissions, so a rotated password is put right by running it again.

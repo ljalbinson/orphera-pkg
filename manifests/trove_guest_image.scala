@@ -82,26 +82,11 @@ object trove_guest_image extends OrpheraApply:
 
   // ---- tst21: the image ------------------------------------------------
 
-  private val prepareScript =
-    s"""set -e
-       |mkdir -p $imageDir $cacheDir
-       |if [ ! -x $venvDir/bin/disk-image-create ]; then
-       |  python3 -m venv $venvDir
-       |  $venvDir/bin/pip install --upgrade pip setuptools
-       |  $venvDir/bin/pip install diskimage-builder
-       |fi
-       |if [ ! -d $srcDir/.git ]; then
-       |  git clone -q --depth 1 -b $troveBranch https://github.com/openstack/trove $srcDir
-       |fi
-       |ELEM=$srcDir/integration/scripts/files/elements
-       |for e in guest-agent ubuntu-docker ubuntu-guest; do
-       |  [ -d "$$ELEM/$$e" ] || { echo "element $$e is missing in $$ELEM" >&2; exit 1; }
-       |done
-       |echo "diskimage-builder $$($venvDir/bin/pip show diskimage-builder | awk '/^Version/{print $$2}'), Trove elements in $$ELEM"""".stripMargin
-
-  // Done when the virtualenv has disk-image-create, the Trove source is cloned and the elements are there.
-  private val prepared =
-    s"""[ -x $venvDir/bin/disk-image-create ] && [ -d $srcDir/.git ] && for e in guest-agent ubuntu-docker ubuntu-guest; do [ -d "$srcDir/integration/scripts/files/elements/$$e" ] || exit 1; done"""
+  private val elementsDir = s"$srcDir/integration/scripts/files/elements"
+  private val elements =
+    List("guest-agent", "ubuntu-docker", "ubuntu-guest").map(e =>
+      s"$elementsDir/$e"
+    )
 
   // The variables are those of build_guest_image in functions_qemu; the guest-agent install script runs with
   // `set -u` and reads SYNC_LOG_TO_CONTROLLER and DEV_MODE, so they must be set.
@@ -135,12 +120,26 @@ object trove_guest_image extends OrpheraApply:
 
     val imageDirectory = directory(imageDir)
     val cacheDirectory = directory(cacheDir)
-    val prepare = command(
-      "diskimage-builder and the Trove elements",
-      prepareScript,
-      unless = prepared,
-      timeout = 900
+    val venv = pythonVenv(
+      "diskimage-builder in its own virtualenv",
+      venvDir,
+      List("diskimage-builder"),
+      binary = "disk-image-create",
+      upgrade = List("pip", "setuptools")
     ).after(tools*)
+    val troveSource = gitCheckout(
+      "clone the Trove source for its guest image elements",
+      "https://github.com/openstack/trove",
+      srcDir,
+      troveBranch
+    ).after(tools*)
+    val elementsThere = requirePaths(
+      "the Trove guest image elements are in the source",
+      elements,
+      hint = s"the Trove branch $troveBranch has none under $elementsDir",
+      directories = true
+    ).after(troveSource)
+    val prepare = List(venv, troveSource, elementsThere)
     val ca = serverCa(
       "fetch Keystone's CA from its TLS handshake",
       ksFqdn,
@@ -154,7 +153,7 @@ object trove_guest_image extends OrpheraApply:
       // With TROVE_REBUILD_IMAGE=1 the script deletes the file and builds again, whatever is there.
       unless = if rebuild then "" else s"[ -s $imageFile ]",
       timeout = 3600
-    ).after((prepare :: imageDirectory :: cacheDirectory :: Nil)*)
+    ).after((prepare ++ List(imageDirectory, cacheDirectory))*)
 
     val (imageHelper, ensuredImage) = openstackImage(
       "upload the image to Glance",
@@ -184,8 +183,8 @@ object trove_guest_image extends OrpheraApply:
 
     tools ++ List(
       imageDirectory,
-      cacheDirectory,
-      prepare,
+      cacheDirectory
+    ) ++ prepare ++ List(
       ca,
       build,
       imageHelper,

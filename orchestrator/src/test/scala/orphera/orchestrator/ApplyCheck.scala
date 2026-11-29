@@ -7245,6 +7245,257 @@ exit 3
       scala.util.Try(warmImageCache("x", 5000, List("a"), "t'")).isFailure
     )
 
+  private def cmd(r: ApplyResource): ApplyResource.Command = r match
+    case c: ApplyResource.Command => c
+    case other => throw new IllegalArgumentException(s"not a command: $other")
+
+  private def pythonVenvChecks(): Unit =
+    val dir = Files.createTempDirectory("pyvenv")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val log = dir.resolve("log")
+    val venv = dir.resolve("env")
+    // A stand-in python3: `-m venv DIR` makes DIR/bin/pip, which logs its arguments and makes DIR/bin/mytool.
+    val py = bin.resolve("python3")
+    Files.writeString(
+      py,
+      s"""#!/bin/sh
+         |[ "$$1" = -m ] && [ "$$2" = venv ] || exit 2
+         |echo "venv $$3" >> "${log}"
+         |mkdir -p "$$3/bin"
+         |cat > "$$3/bin/pip" <<'PIP'
+         |#!/bin/sh
+         |echo "pip $$*" >> "${log}"
+         |D=$$(dirname "$$0")
+         |printf '#!/bin/sh\necho "mytool 1.0 $$*"\n' > "$$D/mytool"
+         |chmod +x "$$D/mytool"
+         |PIP
+         |chmod +x "$$3/bin/pip"
+         |""".stripMargin
+    )
+    py.toFile.setExecutable(true)
+    def sh(script: String): (Int, String) =
+      runShell(s"PATH=$bin:$$PATH\n$script")
+    val r = pythonVenv(
+      "venv",
+      venv.toString,
+      List("kolla>=20,<21", "podman"),
+      binary = "mytool",
+      upgrade = List("pip", "setuptools"),
+      indexUrl = "http://localhost:3141/root/pypi/+simple/",
+      verify = List("mytool", "--version")
+    )
+    val c = cmd(r)
+    check(
+      "pythonVenv: guarded by the binary in the environment",
+      c.creates == s"$venv/bin/mytool",
+      c.toString
+    )
+    check(
+      "pythonVenv: the description is valid",
+      ApplyPlan("v", List(r)).isRight
+    )
+    val ran = sh(c.run)
+    check("pythonVenv: the run succeeds", ran._1 == 0, ran.toString)
+    val lines = Files.readAllLines(log).toArray.toList.map(_.toString)
+    check(
+      "pythonVenv: the environment is made, pip upgraded, the packages installed from the index",
+      lines == List(
+        s"venv $venv",
+        "pip install --quiet --upgrade pip setuptools",
+        "pip install --quiet --index-url http://localhost:3141/root/pypi/+simple/ --trusted-host localhost kolla>=20,<21 podman"
+      ),
+      lines.toString
+    )
+    check(
+      "pythonVenv: the verify command ran from the environment",
+      ran._2.contains("mytool 1.0 --version"),
+      ran.toString
+    )
+    check(
+      "pythonVenv: with the binary there it is unchanged",
+      Files.exists(venv.resolve("bin/mytool"))
+    )
+    check(
+      "pythonVenv: no packages is refused",
+      scala.util
+        .Try(pythonVenv("x", "/opt/x", Nil, binary = "b"))
+        .isFailure
+    )
+    check(
+      "pythonVenv: a package with a quote is refused",
+      scala.util
+        .Try(pythonVenv("x", "/opt/x", List("a'b"), binary = "b"))
+        .isFailure
+    )
+    check(
+      "pythonVenv: a relative path is refused",
+      scala.util
+        .Try(pythonVenv("x", "opt/x", List("a"), binary = "b"))
+        .isFailure
+    )
+
+  private def gitCheckoutChecks(): Unit =
+    val dir = Files.createTempDirectory("gitco")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val log = dir.resolve("log")
+    val git = bin.resolve("git")
+    // A stand-in git: `clone ... URL DIR` logs its arguments and makes DIR/.git.
+    Files.writeString(
+      git,
+      s"""#!/bin/sh
+         |echo "$$*" >> "${log}"
+         |for last; do :; done
+         |mkdir -p "$$last/.git"
+         |""".stripMargin
+    )
+    git.toFile.setExecutable(true)
+    val target = dir.resolve("src")
+    val r = gitCheckout(
+      "clone",
+      "https://example.org/x/y",
+      target.toString,
+      "stable/2025.1"
+    )
+    val c = cmd(r)
+    check(
+      "gitCheckout: guarded by the .git directory",
+      c.creates == s"$target/.git",
+      c.toString
+    )
+    val ran = runShell(s"PATH=$bin:$$PATH\n${c.run}")
+    check("gitCheckout: the run succeeds", ran._1 == 0, ran.toString)
+    check(
+      "gitCheckout: a shallow clone of the one branch",
+      Files.readAllLines(log).toArray.toList.map(_.toString) == List(
+        s"clone -q --depth 1 -b stable/2025.1 https://example.org/x/y $target"
+      )
+    )
+    check(
+      "gitCheckout: a branch with a space is refused",
+      scala.util
+        .Try(gitCheckout("x", "https://e.org/x", "/opt/x", "a b"))
+        .isFailure
+    )
+    check(
+      "gitCheckout: a URL with a quote is refused",
+      scala.util
+        .Try(gitCheckout("x", "https://e.org/'x", "/opt/x", "main"))
+        .isFailure
+    )
+
+  private def requirePathsChecks(): Unit =
+    val dir = Files.createTempDirectory("reqpaths")
+    val a = dir.resolve("a.crt")
+    val b = dir.resolve("b.key")
+    val d = dir.resolve("elements")
+    val files = requirePaths(
+      "the files are there",
+      List(a.toString, b.toString),
+      hint = "run the playbook"
+    )
+    val fc = cmd(files)
+    check("requirePaths: missing files are not an answer", runShell(fc.unless)._1 != 0)
+    Files.writeString(a, "x")
+    val partly = runShell(fc.run)
+    check(
+      "requirePaths: fails naming only the file that is missing, with the hint",
+      partly._1 == 1 && partly._2 == s"the files are there: the file $b is missing - run the playbook",
+      partly.toString
+    )
+    Files.writeString(b, "x")
+    check(
+      "requirePaths: all there is an answer",
+      runShell(fc.unless)._1 == 0 && runShell(fc.run)._1 == 0
+    )
+    val dirs = cmd(
+      requirePaths("elements", List(d.toString), directories = true)
+    )
+    check("requirePaths: a missing directory is not an answer", runShell(dirs.unless)._1 != 0)
+    Files.createDirectory(d)
+    check("requirePaths: the directory is an answer", runShell(dirs.unless)._1 == 0)
+    check(
+      "requirePaths: a file is not a directory",
+      runShell(
+        cmd(requirePaths("f", List(a.toString), directories = true)).unless
+      )._1 != 0
+    )
+    check(
+      "requirePaths: no paths is refused",
+      scala.util.Try(requirePaths("x", Nil)).isFailure
+    )
+
+  private def pythonPackagesInImageChecks(): Unit =
+    val dir = Files.createTempDirectory("pyimage")
+    val bin = dir.resolve("bin")
+    Files.createDirectory(bin)
+    val log = dir.resolve("log")
+    val target = dir.resolve("pylib")
+    Files.createDirectory(target)
+    // A stand-in podman: `run` logs its arguments and makes the module in the mounted directory, as pip would.
+    val podman = bin.resolve("podman")
+    Files.writeString(
+      podman,
+      s"""#!/bin/sh
+         |echo "$$*" >> "${log}"
+         |mkdir -p "${target}/pymysql"
+         |: > "${target}/pymysql/__init__.py"
+         |""".stripMargin
+    )
+    podman.toFile.setExecutable(true)
+    val r = pythonPackagesInImage(
+      "driver",
+      "localhost/skyline:1",
+      target.toString,
+      List("PyMySQL"),
+      "pymysql"
+    )
+    val c = cmd(r)
+    check(
+      "pythonPackagesInImage: guarded by the module in the target directory",
+      c.creates == s"$target/pymysql/__init__.py",
+      c.toString
+    )
+    check(
+      "pythonPackagesInImage: not done while the module is missing",
+      !Files.exists(target.resolve("pymysql/__init__.py"))
+    )
+    val ran = runShell(s"PATH=$bin:$$PATH\n${c.run}")
+    check("pythonPackagesInImage: the run succeeds", ran._1 == 0, ran.toString)
+    val call = Files.readString(log)
+    check(
+      "pythonPackagesInImage: runs the image as root with the target mounted at /out",
+      call.contains("run --rm --user root --entrypoint sh -v " + target + ":/out:z localhost/skyline:1 -c"),
+      call
+    )
+    check(
+      "pythonPackagesInImage: installs without dependencies into /out and imports the module",
+      call.contains("-m pip install --no-deps --upgrade --target /out PyMySQL") &&
+        call.contains("import pymysql"),
+      call
+    )
+    check(
+      "pythonPackagesInImage: a module name with a dot is refused",
+      scala.util
+        .Try(
+          pythonPackagesInImage("x", "i", "/opt/x", List("a"), "a.b")
+        )
+        .isFailure
+    )
+    check(
+      "pythonPackagesInImage: an image with a quote is refused",
+      scala.util
+        .Try(pythonPackagesInImage("x", "i'", "/opt/x", List("a"), "a"))
+        .isFailure
+    )
+    check(
+      "pythonPackagesInImage: no packages is refused",
+      scala.util
+        .Try(pythonPackagesInImage("x", "i", "/opt/x", Nil, "a"))
+        .isFailure
+    )
+
   private def pullImagesChecks(): Unit =
     val dir = java.nio.file.Files.createTempDirectory("pullimages")
     val bin = dir.resolve("bin")
@@ -7591,6 +7842,10 @@ exit 3
     absentContainerUnitsChecks()
     absentContainerImageChecks()
     warmImageCacheChecks()
+    pythonVenvChecks()
+    gitCheckoutChecks()
+    requirePathsChecks()
+    pythonPackagesInImageChecks()
     sqlChecks()
     rabbitChecks()
     serverCaChecks()
