@@ -70,8 +70,8 @@ k8s_registry_mirrors.scala	1	typed kind designed but not built (container image)
 k8s_upgrade.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
 keycloak_single_node.scala	5	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keycloak_teardown.scala	1	guarded product helper, action or large script
-keycloak_tls.scala	4	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
-keystone_single_node.scala	7	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+keycloak_tls.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
+keystone_single_node.scala	5	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 keystone_teardown.scala	1	typed kind designed but not built (container image)
 kolla_build.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build_teardown.scala	1	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo

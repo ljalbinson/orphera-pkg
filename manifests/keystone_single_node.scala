@@ -420,24 +420,6 @@ object keystone_single_node extends OrpheraApply:
 
   // The CA next to the key Apache serves, and the chain Apache serves (the
   // server certificate, then the CA).
-  private val chainCurrent =
-    s"""cmp -s $caCert $sslDir/ca.crt && [ -f $sslDir/server-chain.crt ] && cat $sslDir/server.crt $caCert | cmp -s - $sslDir/server-chain.crt"""
-  private val chainScript =
-    s"""set -e
-       |cp $caCert $sslDir/ca.crt
-       |cat $sslDir/server.crt $caCert > $sslDir/server-chain.crt
-       |openssl verify -CAfile $caCert $sslDir/server.crt""".stripMargin
-
-  // The trust-store step covers both Debian-family and Red Hat-family hosts.
-  private val trustTarget =
-    """if command -v update-ca-certificates >/dev/null 2>&1; then t=/usr/local/share/ca-certificates/orphera-test-ca.crt; else t=/etc/pki/ca-trust/source/anchors/orphera-test-ca.crt; fi"""
-  private val trustCurrent = s"""$trustTarget; cmp -s $caCert "$$t""""
-  private val trustScript =
-    s"""set -e
-       |$trustTarget
-       |cp $caCert "$$t"
-       |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; else update-ca-trust; fi""".stripMargin
-
   // The vhost and config.json are generated into `out` (the real directory, or
   // a temporary one for the guard to compare with).
   private val kollaFilesCurrent =
@@ -506,16 +488,16 @@ object keystone_single_node extends OrpheraApply:
       unless = serverExists,
       timeout = 120
     ).after(ca, sslDirectory)
-    val chain = command(
+    val chain = certificateChain(
       "put the CA and the certificate chain beside the key",
-      chainScript,
-      unless = chainCurrent
+      s"$sslDir/server.crt",
+      caCert,
+      s"$sslDir/server-chain.crt",
+      caCopy = s"$sslDir/ca.crt"
     ).after(server).notifies(unitService)
-    val trust = command(
+    val trust = trustedCa(
       "add the test CA to the system trust store",
-      trustScript,
-      unless = trustCurrent,
-      timeout = 120
+      caCert
     ).after(ca)
 
     val conf = secretFile(

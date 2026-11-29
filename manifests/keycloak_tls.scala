@@ -142,20 +142,24 @@ object keycloak_tls extends OrpheraClusterPlaybook:
 
   // After the certificate and the CA came back: they must fit the key, the chain is what Keycloak serves (so a
   // client can take the CA from the handshake, as for Keystone), and the CA joins the host's trust store.
-  private val tlsInstallScript =
-    s"""set -e
-       |cd $tlsDir
-       |if [ "$$(openssl x509 -in server.crt -noout -pubkey)" != "$$(openssl pkey -in server.key -pubout)" ]; then
-       |  echo "the certificate from $ksNode is not for the key in $tlsDir" >&2; exit 1
-       |fi
-       |openssl verify -CAfile ca.crt server.crt
-       |cat server.crt ca.crt > server-chain.crt
-       |chown root:root server.crt server-chain.crt ca.crt
-       |chmod 644 server.crt ca.crt
-       |chmod 640 server-chain.crt
-       |cp ca.crt /usr/local/share/ca-certificates/orphera-test-ca.crt
-       |update-ca-certificates
-       |echo "TLS ready: $$(openssl x509 -in server.crt -noout -subject -enddate | tr '\\n' ' ')"""".stripMargin
+  private val installPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "keycloak-tls-install",
+      List(
+        Resources.certificateChain(
+          "check the certificate and write the chain",
+          s"$tlsDir/server.crt",
+          s"$tlsDir/ca.crt",
+          s"$tlsDir/server-chain.crt",
+          key = s"$tlsDir/server.key",
+          chainMode = "0640"
+        ),
+        Resources.trustedCa(
+          "add the test CA to the system trust store",
+          s"$tlsDir/ca.crt"
+        )
+      )
+    )
 
   val playbook: ClusterPlaybook =
     clusterPlaybook("keycloak-tls")(
@@ -214,10 +218,7 @@ object keycloak_tls extends OrpheraClusterPlaybook:
           )
         )
         .task("install the certificate chain and trust the CA")(
-          Task.RunCommand(
-            List("sh", "-c", tlsInstallScript),
-            timeoutSeconds = 60
-          )
+          Task.Apply(installPlan)
         )
         .build
     )
