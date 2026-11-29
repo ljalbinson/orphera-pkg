@@ -1443,6 +1443,71 @@ object Resources:
          |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; else update-ca-trust; fi""".stripMargin
     command(label, run, unless = unless, timeout = 120)
 
+  /** A note of what some files held, as a description, so a service that reads
+    * them only at start can be restarted when they change: the `sha256sum` of
+    * every one of `paths` is kept in `stamp` (a file in an existing directory;
+    * no secret is in it, only hashes). It is `unchanged` while the files still
+    * give the same hashes, and `changed` on the first run and whenever one of
+    * them differs, so `notifies(service)` restarts the service exactly then. It
+    * fails, and keeps the old note, when one of the files is missing.
+    */
+  def contentStamp(
+      label: String,
+      stamp: String,
+      paths: List[String]
+  ): ApplyResource =
+    absoluteClean("stamp", stamp)
+    require(paths.nonEmpty, "contentStamp: no files to note")
+    paths.foreach(p => absoluteClean("path", p))
+    val files = paths.map(Apply.quote).mkString(" ")
+    val st = Apply.quote(stamp)
+    val tmp = Apply.quote(s"$stamp.new")
+    command(
+      label,
+      s"""set -e
+         |sha256sum $files > $tmp
+         |mv $tmp $st
+         |echo ${Apply.quote(s"noted the contents of ${paths.size} file(s)")}""".stripMargin,
+      unless = s"sha256sum $files 2>/dev/null | cmp -s - $st",
+      timeout = 60
+    )
+
+  /** The key `rndc` and BIND9 share, as a description: a file `path` (mode
+    * 0600) in BIND's `key "name" { algorithm ...; secret "..."; };` form with a
+    * random 256-bit secret, made once with `openssl rand`. It is `unchanged`
+    * while the file exists and is not empty, so the key never changes under the
+    * servers and tools that already hold it. The directory must exist.
+    */
+  def bindRndcKey(
+      label: String,
+      path: String,
+      name: String = "designate",
+      algorithm: String = "hmac-sha256"
+  ): ApplyResource =
+    absoluteClean("path", path)
+    require(
+      name.matches("[A-Za-z0-9._-]+"),
+      s"bindRndcKey: not a plain key name: '$name'"
+    )
+    require(
+      Set("hmac-sha256", "hmac-sha384", "hmac-sha512").contains(algorithm),
+      s"bindRndcKey: unknown algorithm: '$algorithm'"
+    )
+    val p = Apply.quote(path)
+    val tmp = Apply.quote(s"$path.new")
+    command(
+      label,
+      s"""set -e
+         |umask 077
+         |SECRET=$$(openssl rand -base64 32)
+         |printf 'key "%s" {\n    algorithm %s;\n    secret "%s";\n};\n' ${Apply
+          .quote(name)} ${Apply.quote(algorithm)} "$$SECRET" > $tmp
+         |mv $tmp $p
+         |echo ${Apply.quote("rndc key made")}""".stripMargin,
+      unless = s"[ -s $p ]",
+      timeout = 60
+    )
+
   /** Python packages installed with the Python of a container image, as a
     * description, so they match the Python in that image: `podman run` of
     * `image` runs `pip install --no-deps --upgrade --target /out packages` with

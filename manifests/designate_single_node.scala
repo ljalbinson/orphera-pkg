@@ -261,19 +261,6 @@ object designate_single_node extends OrpheraApply:
        |};
        |""".stripMargin
 
-  // The rndc key is made once and kept (see the header).
-  private val rndcKeyScript =
-    s"""set -e
-       |umask 077
-       |SECRET=$$(openssl rand -base64 32)
-       |cat > $rndcKey <<KEY
-       |key "designate" {
-       |    algorithm hmac-sha256;
-       |    secret "$$SECRET";
-       |};
-       |KEY
-       |echo "rndc key made"""".stripMargin
-
   // The Kolla cache as a mirror of quay.io (podman registries.conf.d drop-in).
   private val registryMirror =
     s"""[[registry]]
@@ -695,11 +682,9 @@ if __name__ == '__main__':
       owner = "root",
       group = "root"
     ).after(bindDirRes).notifies(bindUnit)
-    val rndcMade = command(
-      "make the rndc key, once",
-      rndcKeyScript,
-      unless = s"[ -s $rndcKey ]"
-    ).after(bindDirRes, tools(1)).notifies(bindUnit)
+    val rndcMade = bindRndcKey("make the rndc key, once", rndcKey)
+      .after(bindDirRes, tools(1))
+      .notifies(bindUnit)
     val bindJson = command(
       "write the Kolla config.json for designate-backend-bind9",
       kollaBindScript(bindDir),
