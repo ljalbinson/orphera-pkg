@@ -60,6 +60,10 @@ object Observe:
     case "sql_exists" =>
       TypedDatabase.observeExists(it.target, it.args.getOrElse("user", ""))
     case "sql_login" => TypedDatabase.observeLogin(it.target, it.args)
+    case "rabbit_account" =>
+      TypedRabbit.observeAccount(it.target, it.args)
+    case "rabbit_exists" =>
+      TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other       => fail(s"unknown kind of observation: '$other'")
 
   /** What stat, readlink and sha256sum say of a path. */

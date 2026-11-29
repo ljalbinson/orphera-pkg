@@ -777,6 +777,33 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def rabbitAction(c: RabbitChange): RabbitAction =
+    import orphera.common as pb
+    RabbitAction(c match
+      case RabbitChange.Ensure(v, u, p) =>
+        RabbitAction.Action.Ensure(pb.EnsureRabbitAccount(v, u, p))
+      case RabbitChange.Drop(v, u) =>
+        RabbitAction.Action.Drop(pb.DropRabbitAccount(v, u)))
+
+  /** The agent's `ApplyRabbit`: makes the changes in order and raises, naming
+    * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that
+    * does not have it.
+    */
+  def applyRabbit(node: Node, changes: List[RabbitChange]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyRabbit(
+          ApplyRabbitRequest(changes.map(rabbitAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def databaseAction(c: SqlChange): DatabaseAction =
     import orphera.common as pb
     DatabaseAction(c match
