@@ -107,7 +107,9 @@ object TypedGlance:
       val request =
         try
           HttpRequest
-            .newBuilder(URI.create(base + "/images/" + TypedKeystone.esc(id) + "/file"))
+            .newBuilder(
+              URI.create(base + "/images/" + TypedKeystone.esc(id) + "/file")
+            )
             .timeout(uploadTimeout)
             .header("Content-Type", "application/octet-stream")
             .header("X-Auth-Token", token)
@@ -142,9 +144,7 @@ object TypedGlance:
       .map(_.items)
       .getOrElse(Nil)
       .headOption
-      .flatMap(e =>
-        List("detail", "title").map(textOf(e, _)).find(_.nonEmpty)
-      )
+      .flatMap(e => List("detail", "title").map(textOf(e, _)).find(_.nonEmpty))
       .fold("")(m => s" $m")
 
   /** A property as text, the way a wanted value is written. */
@@ -232,7 +232,10 @@ object TypedGlance:
         catch
           case e: java.io.IOException =>
             fail(s"cannot read the image file: ${messageOf(e)}")
-      if new String(head, java.nio.charset.StandardCharsets.ISO_8859_1) != Qcow2Magic
+      if new String(
+          head,
+          java.nio.charset.StandardCharsets.ISO_8859_1
+        ) != Qcow2Magic
       then fail(s"the image file $file is not a qcow2 image")
 
   private def doEnsure(access: KeystoneAccess, e: EnsureOpenstackImage): Unit =
@@ -266,7 +269,10 @@ object TypedGlance:
     @scala.annotation.tailrec
     def look(): Unit =
       val status =
-        textOf(glance.call("GET", "/images/" + TypedKeystone.esc(id)).body, "status")
+        textOf(
+          glance.call("GET", "/images/" + TypedKeystone.esc(id)).body,
+          "status"
+        )
       if status != "active" then
         if status == "killed" || status == "deleted" ||
           System.currentTimeMillis() >= deadline

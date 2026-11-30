@@ -968,10 +968,18 @@ object AgentTypedCheck:
         )
         val raw = run(
           OpenstackAction.Action.EnsureImage(
-            e.copy(name = "raw-image", diskFormat = "raw", file = imageFile("plain"))
+            e.copy(
+              name = "raw-image",
+              diskFormat = "raw",
+              file = imageFile("plain")
+            )
           )
         )
-        check("glance: a raw image may hold anything", raw.error.isEmpty, raw.toString)
+        check(
+          "glance: a raw image may hold anything",
+          raw.error.isEmpty,
+          raw.toString
+        )
         val dir = run(
           OpenstackAction.Action.EnsureImage(
             e.copy(name = "dir-image", diskFormat = "raw", file = tmp.toString)
@@ -992,7 +1000,8 @@ object AgentTypedCheck:
           run(OpenstackAction.Action.EnsureImage(e)).error.isEmpty
         )
         c.imageKilled = true
-        val killed = run(OpenstackAction.Action.EnsureImage(e.copy(name = "dies")))
+        val killed =
+          run(OpenstackAction.Action.EnsureImage(e.copy(name = "dies")))
         check(
           "glance: an image that is killed is an error",
           killed.error.contains("did not become active (status killed)"),
@@ -1000,7 +1009,8 @@ object AgentTypedCheck:
         )
         c.imageKilled = false
         c.saving = 100000
-        val never = run(OpenstackAction.Action.EnsureImage(e.copy(name = "never")))
+        val never =
+          run(OpenstackAction.Action.EnsureImage(e.copy(name = "never")))
         check(
           "glance: an image that stays saving is an error",
           never.error.contains("did not become active (status saving)"),
@@ -1040,7 +1050,9 @@ object AgentTypedCheck:
       val seen = TypedGlance.observeImage(deadUrl, args(spec(deadUrl, "/x")))
       check(
         "glance: a cloud that is not there is no, with a reason",
-        seen.get("exists").contains("no") && seen.get("matches").contains("no") &&
+        seen
+          .get("exists")
+          .contains("no") && seen.get("matches").contains("no") &&
           seen.get("why").exists(_.nonEmpty),
         seen.toString
       )
@@ -1068,7 +1080,9 @@ object AgentTypedCheck:
         "glance: the files an action names are the ones a role's paths limit",
         TypedGlance.paths(
           List(
-            OpenstackAction(OpenstackAction.Action.EnsureImage(spec(url, "/a/b"))),
+            OpenstackAction(
+              OpenstackAction.Action.EnsureImage(spec(url, "/a/b"))
+            ),
             OpenstackAction(OpenstackAction.Action.RemoveImage(remove(url)))
           )
         ) == List("/a/b")

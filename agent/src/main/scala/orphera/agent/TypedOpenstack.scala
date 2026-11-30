@@ -19,13 +19,13 @@ import TypedKeystone.{Answer, requestTimeout}
 
 /** ApplyOpenstack: makes Nova flavors and key pairs, Neutron networks and
   * security groups (in `TypedNeutron`) and Glance images (in `TypedGlance`), or
-  * removes them, by calling
-  * the cloud's own HTTPS API itself (a token from Keystone, then Nova or
-  * Neutron from the catalogue), with the CA file the request names: no script
-  * and no helper on the node. It is its own policy operation,
-  * `apply-openstack`, since the admin password in the request is the cloud's.
-  * The same as the Go agent (`applyopenstack.go`); keep the two the same. The
-  * two reads (`openstack_flavor`, `openstack_keypair`) are ObserveNode kinds.
+  * removes them, by calling the cloud's own HTTPS API itself (a token from
+  * Keystone, then Nova or Neutron from the catalogue), with the CA file the
+  * request names: no script and no helper on the node. It is its own policy
+  * operation, `apply-openstack`, since the admin password in the request is the
+  * cloud's. The same as the Go agent (`applyopenstack.go`); keep the two the
+  * same. The two reads (`openstack_flavor`, `openstack_keypair`) are
+  * ObserveNode kinds.
   */
 object TypedOpenstack:
 
@@ -46,7 +46,7 @@ object TypedOpenstack:
       s"remove security group ${x.name}"
     case OpenstackAction.Action.EnsureImage(x) => s"ensure image ${x.name}"
     case OpenstackAction.Action.RemoveImage(x) => s"remove image ${x.name}"
-    case _ => "unknown action"
+    case _                                     => "unknown action"
 
   def apply(actions: List[OpenstackAction]): ApplyReply =
     sequence(actions)(describe)(applyOne)

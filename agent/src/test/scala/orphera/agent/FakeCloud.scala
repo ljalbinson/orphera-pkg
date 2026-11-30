@@ -14,10 +14,10 @@ import MiniJson.*
 /** Keystone's token call (with a catalogue that names Nova, Neutron and
   * Glance), its project lookup, and the parts of Nova's, Neutron's and Glance's
   * APIs the agent uses: flavors and key pairs, networks with their subnets and
-  * ports, security groups with their rules, and images with their data. A token is for one user; key pairs belong to the
-  * user of the token. It records every change in `writes`. Checks only; the
-  * same as the Go agent's fake (`applyopenstack_test.go`,
-  * `applyneutron_test.go`).
+  * ports, security groups with their rules, and images with their data. A token
+  * is for one user; key pairs belong to the user of the token. It records every
+  * change in `writes`. Checks only; the same as the Go agent's fake
+  * (`applyopenstack_test.go`, `applyneutron_test.go`).
   */
 final class FakeCloud(adminPassword: String):
   val users: mutable.Map[String, String] =
@@ -52,8 +52,8 @@ final class FakeCloud(adminPassword: String):
   @volatile var groupInUse: Boolean = false
 
   /** Glance: images by id, the bytes uploaded to each, how many looks at an
-    * uploaded image still say "saving", whether it goes to "killed" instead, and
-    * whether an upload is refused.
+    * uploaded image still say "saving", whether it goes to "killed" instead,
+    * and whether an upload is refused.
     */
   val images: mutable.LinkedHashMap[String, mutable.Map[String, Json]] =
     mutable.LinkedHashMap.empty

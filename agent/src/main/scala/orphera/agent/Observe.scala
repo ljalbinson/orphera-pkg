@@ -74,7 +74,7 @@ object Observe:
     case "openstack_security_group" =>
       TypedNeutron.observeSecurityGroup(it.target, it.args)
     case "openstack_image" => TypedGlance.observeImage(it.target, it.args)
-    case "rabbit_exists" =>
+    case "rabbit_exists"   =>
       TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other => fail(s"unknown kind of observation: '$other'")
 
