@@ -38,6 +38,12 @@ roles:
   norun:
     allow: [facts, version, observe, apply-files, apply-access, apply-software, apply-database, apply-rabbit, apply-containers, apply-keystone, apply-openstack]
     nodes: [tst3, tst6, tst10, tst23, tst25]
+  # Applying the Glance kind with `paths`: only the files below can be uploaded, tried on
+  # tst23 with manifests/norun_image_lab.scala (NORUN_IMAGE_ONLY=true, agent 0.1.230):
+  norunimage:
+    allow: [facts, version, observe, apply-openstack]
+    nodes: [tst23]
+    paths: [/var/lib/orphera/norun-image/]
   rebooter:
     allow: [facts, version, uptime, check-file, reboot, shutdown]
     nodes: [group:ceph]
