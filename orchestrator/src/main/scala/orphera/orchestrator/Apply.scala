@@ -7198,7 +7198,7 @@ object Apply:
               Resources.keystoneCommandLine(
                 e,
                 "remove",
-                s""" || echo "keystone cleanup failed (continuing)""""
+                """ || echo "keystone cleanup failed (continuing)""""
               ),
               None
             )
@@ -7257,7 +7257,7 @@ object Apply:
               Resources.openstackCommandLine(
                 Resources.openstackFlavorScript(f),
                 "remove",
-                s""" || echo "Nova cleanup failed (continuing)""""
+                """ || echo "Nova cleanup failed (continuing)""""
               ),
               None
             )
@@ -7306,7 +7306,7 @@ object Apply:
               Resources.openstackCommandLine(
                 Resources.openstackKeypairScript(k),
                 "remove",
-                s""" || echo "Nova cleanup failed (continuing)""""
+                """ || echo "Nova cleanup failed (continuing)""""
               ),
               None
             )
@@ -7366,7 +7366,7 @@ object Apply:
               Resources.openstackCommandLine(
                 Resources.openstackNetworkScript(n),
                 "remove",
-                s""" || echo "Neutron cleanup failed (continuing)""""
+                """ || echo "Neutron cleanup failed (continuing)""""
               ),
               None
             )
@@ -7402,7 +7402,7 @@ object Apply:
               Resources.openstackCommandLine(
                 Resources.openstackSecurityGroupScript(g),
                 "remove",
-                s""" || echo "Neutron cleanup failed (continuing)""""
+                """ || echo "Neutron cleanup failed (continuing)""""
               ),
               None
             )
