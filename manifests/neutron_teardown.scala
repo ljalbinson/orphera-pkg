@@ -77,13 +77,13 @@ object neutron_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Neutron from Keystone",
-        "neutron",
-        List("network"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Neutron from Keystone",
+          "neutron",
+          List("network"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       val bridges = absentOvsBridge(

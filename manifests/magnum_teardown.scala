@@ -91,14 +91,14 @@ object magnum_teardown extends OrpheraApply:
           .after(openstack)
       val unregistered =
         absentKeystoneEntries(
-        "remove Magnum from Keystone",
-        "magnum",
-        List("container-infra"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa,
-        domain = Some("magnum")
-      ).after(
+          "remove Magnum from Keystone",
+          "magnum",
+          List("container-infra"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa,
+          domain = Some("magnum")
+        ).after(
           openstack,
           flavorGone,
           keypairGone

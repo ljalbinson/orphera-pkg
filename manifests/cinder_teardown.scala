@@ -72,13 +72,13 @@ object cinder_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Cinder from Keystone",
-        "cinder",
-        List("volumev3"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Cinder from Keystone",
+          "cinder",
+          List("volumev3"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

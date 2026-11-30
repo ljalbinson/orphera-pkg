@@ -70,7 +70,8 @@ object TypedOpenstack:
     access
 
   private def validateEnsureKeypair(e: EnsureOpenstackKeypair): KeystoneAccess =
-    val access = validateOwner(e.keystone, e.name, e.user, e.password, e.project)
+    val access =
+      validateOwner(e.keystone, e.name, e.user, e.password, e.project)
     val f = e.privateKeyFile
     if f.nonEmpty && (!f.startsWith("/") || f.contains('\u0000')) then
       fail(s"the private key file must be an absolute path: '$f'")
@@ -105,7 +106,9 @@ object TypedOpenstack:
   private def httpClient(access: KeystoneAccess): HttpClient =
     val builder = HttpClient
       .newBuilder()
-      .proxy(ProxySelector.of(null)) // no proxy: the agent's environment is its own
+      .proxy(
+        ProxySelector.of(null)
+      ) // no proxy: the agent's environment is its own
       .connectTimeout(java.time.Duration.ofMillis(requestTimeout.toMillis))
     if access.url.startsWith("https://") && access.ca.nonEmpty then
       builder.sslContext(TypedKeystone.sslContext(access.ca))
@@ -159,8 +162,8 @@ object TypedOpenstack:
       .flatMap(_.text)
       .map(_.stripSuffix("/"))
 
-  /** The message of a Nova error document, which is `{"badRequest":
-    * {"message": ...}}` and the like, as a suffix.
+  /** The message of a Nova error document, which is `{"badRequest": {"message":
+    * ...}}` and the like, as a suffix.
     */
   private def novaReason(a: Answer): String = a.body match
     case Obj(fields) =>
@@ -336,7 +339,9 @@ object TypedOpenstack:
       Files.writeString(path, text)
     catch
       case e: java.io.IOException =>
-        fail(s"cannot write $file: ${Option(e.getMessage).getOrElse(e.toString)}")
+        fail(
+          s"cannot write $file: ${Option(e.getMessage).getOrElse(e.toString)}"
+        )
 
   private def removeKeypair(
       access: KeystoneAccess,
@@ -360,12 +365,11 @@ object TypedOpenstack:
       target: String,
       args: scala.collection.Map[String, String]
   ): Map[String, String] =
-    val numbers = List("ram", "vcpus", "disk").map(k =>
-      args.get(k).flatMap(_.toIntOption)
-    )
+    val numbers =
+      List("ram", "vcpus", "disk").map(k => args.get(k).flatMap(_.toIntOption))
     val (ram, vcpus, disk) = numbers match
       case List(Some(r), Some(v), Some(d)) => (r, v, d)
-      case _                               => fail("ram, vcpus and disk must be numbers")
+      case _ => fail("ram, vcpus and disk must be numbers")
     val access = TypedKeystone.accessFrom(target, args)
     TypedKeystone.validateAccess(Some(access))
     val id = args.getOrElse("id", "")

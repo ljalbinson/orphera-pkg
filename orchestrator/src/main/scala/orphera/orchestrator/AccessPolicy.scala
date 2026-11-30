@@ -332,7 +332,7 @@ object AccessPolicy:
       // the nodes it names are known: guessing run on every node refused a role
       // that needs no run. The agents enforce, naming what was refused.
       case Command.Apply(path, _, _, _) if path.endsWith(".scala") => None
-      case Command.Apply(path, check, nodes, _) =>
+      case Command.Apply(path, check, nodes, _)                    =>
         Some(
           (
             applyMethods(path, check),

@@ -3867,7 +3867,10 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
       )
       check(
         "keystone: ensure sets it",
-        exec(domPwHelper, "ensure")._1 == 0 && exec(domPwHelper, "check")._1 == 0
+        exec(domPwHelper, "ensure")._1 == 0 && exec(
+          domPwHelper,
+          "check"
+        )._1 == 0
       )
       // The service makes a user and a project of its own in the domain, as Heat does for stacks.
       val domainId =
@@ -4018,7 +4021,10 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
       )
       check(
         "keystone: ensure puts the admin URL right and leaves the others",
-        exec(swiftOtherHelper, "ensure")._1 == 0 && exec(swiftOtherHelper, "check")._1 == 0 && swiftRun("check")._1 != 0
+        exec(swiftOtherHelper, "ensure")._1 == 0 && exec(
+          swiftOtherHelper,
+          "check"
+        )._1 == 0 && swiftRun("check")._1 != 0
       )
       check(
         "keystone: an admin URL that is not a URL is refused",
@@ -4026,7 +4032,10 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
       )
       check(
         "keystone: object storage is removed with its user",
-        exec(swiftOtherHelper, "remove")._1 == 0 && exec(swiftOtherHelper, "exists")._1 != 0
+        exec(swiftOtherHelper, "remove")._1 == 0 && exec(
+          swiftOtherHelper,
+          "exists"
+        )._1 != 0
       )
       // The agent's typed call
       val typed = entries("pw", "")
@@ -4041,7 +4050,9 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
               p.args.get("name").contains("placement") &&
               p.args.get("password").contains("pw") &&
               p.args.get("roles").contains("creator") &&
-              p.args.get("services").contains("placement\tplacement\thttp://tst13:8780\t")
+              p.args
+                .get("services")
+                .contains("placement\tplacement\thttp://tst13:8780\t")
           ) && Apply
           .probe(gone)
           .exists(p =>
@@ -4066,7 +4077,8 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
         val t = new KeystoneTarget(values)
         val ran = applyTo(t, List(r))
         (t.changes, ran)
-      val (madeKs, k1) = keystoneFor(Map(url -> Map("registered" -> "no")), typed)
+      val (madeKs, k1) =
+        keystoneFor(Map(url -> Map("registered" -> "no")), typed)
       check(
         "keystone: not registered means the agent makes it",
         madeKs.map {
@@ -4091,8 +4103,7 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
         keystoneFor(Map(url -> Map("exists" -> "no")), gone)._1.isEmpty
       )
       check(
-        "keystone: an agent without the call gets the script",
-        {
+        "keystone: an agent without the call gets the script", {
           val ran = applyTo(
             new TypedTarget(Map(url -> Map("registered" -> "no"))),
             List(typed)
@@ -4104,12 +4115,16 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
       )
       check(
         "keystone: the script that reads it, and the one that is its fallback, agree with the fake",
-        runShell(Apply.observeScript(List(0 -> typed)))._2.contains("registered=no") &&
+        runShell(Apply.observeScript(List(0 -> typed)))._2
+          .contains("registered=no") &&
           exec(typed, "ensure")._1 == 0 &&
-          runShell(Apply.observeScript(List(0 -> typed)))._2.contains("registered=yes") &&
-          runShell(Apply.observeScript(List(0 -> gone)))._2.contains("exists=yes") &&
+          runShell(Apply.observeScript(List(0 -> typed)))._2
+            .contains("registered=yes") &&
+          runShell(Apply.observeScript(List(0 -> gone)))._2
+            .contains("exists=yes") &&
           exec(gone, "remove")._1 == 0 &&
-          runShell(Apply.observeScript(List(0 -> gone)))._2.contains("exists=no")
+          runShell(Apply.observeScript(List(0 -> gone)))._2
+            .contains("exists=no")
       )
     finally proc.destroy()
 

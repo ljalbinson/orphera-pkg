@@ -81,13 +81,13 @@ object designate_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Designate from Keystone",
-        "designate",
-        List("dns"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Designate from Keystone",
+          "designate",
+          List("dns"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

@@ -2053,9 +2053,9 @@ if __name__ == '__main__':
   def keystoneHelperPath(name: String): String =
     s"/usr/local/sbin/orphera-keystone-$name"
 
-  /** The Python script an agent without `ApplyKeystone` runs (`ensure`, `check`,
-    * `exists` or `remove`, given as its argument): the same steps as the agent
-    * takes, with the passwords as literals.
+  /** The Python script an agent without `ApplyKeystone` runs (`ensure`,
+    * `check`, `exists` or `remove`, given as its argument): the same steps as
+    * the agent takes, with the passwords as literals.
     */
   private[orchestrator] def keystoneScript(
       e: ApplyResource.KeystoneEntries
@@ -2118,7 +2118,6 @@ if __name__ == '__main__':
   ): String =
     s"python3 - $verb$redirect <<'ORPHERA_KEYSTONE'\n${keystoneScript(e)}\nORPHERA_KEYSTONE"
 
-
   /** The Keystone entries a service needs, as a description: a user `name` with
     * `password` and the admin role in `project`, the extra `roles` made if
     * missing, and each service of `services` (found by its type) with its
@@ -2130,8 +2129,9 @@ if __name__ == '__main__':
     * project, the roles exist, the domain admin can get a token and holds admin
     * on the domain, and every service has its three endpoints at the URL, so a
     * changed password, role or URL is put right by running it again. The agent
-    * calls Keystone itself (`ApplyKeystone`, policy operation `apply-keystone`);
-    * an agent without it gets a Python script, run from the command line.
+    * calls Keystone itself (`ApplyKeystone`, policy operation
+    * `apply-keystone`); an agent without it gets a Python script, run from the
+    * command line.
     */
   def keystoneEntries(
       label: String,
@@ -2186,7 +2186,6 @@ if __name__ == '__main__':
     // the node.
     keystoneScript(entries)
     entries
-
 
   private val keycloakClientPython: String =
     """#!/usr/bin/python3
@@ -7754,15 +7753,16 @@ object Apply:
                                 ApplyOutcome.WouldChange(d.changes, d.detail)
                               )
                             case Right(Right(d)) =>
-                              val timeout = r match
-                                case c: ApplyResource.Command     => c.timeout
-                                case _: ApplyResource.Package     => 900
-                                case _: ApplyResource.SqlDatabase => 300
-                                case c: ApplyResource.ContainerImages =>
-                                  c.timeout
-                                case k: ApplyResource.KeystoneEntries =>
-                                  k.timeout
-                                case _ => 120
+                              val timeout =
+                                r match
+                                  case c: ApplyResource.Command     => c.timeout
+                                  case _: ApplyResource.Package     => 900
+                                  case _: ApplyResource.SqlDatabase => 300
+                                  case c: ApplyResource.ContainerImages =>
+                                    c.timeout
+                                  case k: ApplyResource.KeystoneEntries =>
+                                    k.timeout
+                                  case _ => 120
                               d.actions
                                 .traverse_ {
                                   case Action.Write(p, t, o, g, m, h, ow) =>
@@ -8125,7 +8125,7 @@ object Apply:
       Some(Probe("container", c.container))
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
-    case _: ApplyResource.SystemdReload => None
+    case _: ApplyResource.SystemdReload   => None
     case k: ApplyResource.KeystoneEntries =>
       Some(
         if k.present then

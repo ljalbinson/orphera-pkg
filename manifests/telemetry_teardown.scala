@@ -109,13 +109,13 @@ object telemetry_teardown extends OrpheraApply:
       )
       val unregisteredCeilometer =
         absentKeystoneEntries(
-        "remove Ceilometer from Keystone",
-        "ceilometer",
-        Nil,
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Ceilometer from Keystone",
+          "ceilometer",
+          Nil,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val unregistered = List(unregisteredAodh, unregisteredCeilometer)
       val stopped =
         absentContainerUnits(nodeUnits.map(u => s"orphera-$u" -> u))

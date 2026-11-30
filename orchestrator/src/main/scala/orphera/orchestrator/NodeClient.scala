@@ -879,8 +879,7 @@ object NodeClient:
             serviceTypes = e.services.map(_.serviceType),
             domain = e.domain.fold("")(_.name)
           )
-        )
-    )
+        ))
 
   /** The agent's `ApplyKeystone`: makes the changes in order and raises, naming
     * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that

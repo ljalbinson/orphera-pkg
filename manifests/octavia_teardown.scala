@@ -105,13 +105,13 @@ object octavia_teardown extends OrpheraApply:
       val gone = networkGone :: flavorGone :: groupsGone
       val unregistered =
         absentKeystoneEntries(
-        "remove Octavia from Keystone",
-        "octavia",
-        List("load-balancer"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      ).after(
+          "remove Octavia from Keystone",
+          "octavia",
+          List("load-balancer"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        ).after(
           gone*
         )
       val stopped = absentContainerUnits(

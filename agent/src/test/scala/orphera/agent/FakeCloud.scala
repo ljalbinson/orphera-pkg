@@ -88,14 +88,22 @@ final class FakeCloud(adminPassword: String):
                   obj(
                     "type" -> Str("image"),
                     "endpoints" -> Arr(
-                      List(strings("interface" -> "public", "url" -> s"$url/glance"))
+                      List(
+                        strings(
+                          "interface" -> "public",
+                          "url" -> s"$url/glance"
+                        )
+                      )
                     )
                   ),
                   obj(
                     "type" -> Str("compute"),
                     "endpoints" -> Arr(
                       List(
-                        strings("interface" -> "internal", "url" -> s"$url/wrong"),
+                        strings(
+                          "interface" -> "internal",
+                          "url" -> s"$url/wrong"
+                        ),
                         strings("interface" -> "public", "url" -> s"$url/nova/")
                       )
                     )
@@ -139,7 +147,9 @@ final class FakeCloud(adminPassword: String):
                     send(
                       x,
                       404,
-                      Some(message("itemNotFound", "Flavor could not be found."))
+                      Some(
+                        message("itemNotFound", "Flavor could not be found.")
+                      )
                     )
               case ("POST", List("flavors")) =>
                 writes += "POST /flavors"
@@ -157,7 +167,8 @@ final class FakeCloud(adminPassword: String):
                 then send(x, 400, Some(message("badRequest", "not public")))
                 else
                   val keep = List("id", "name", "ram", "vcpus", "disk")
-                  val doc = keep.flatMap(k => f.flatMap(_.field(k)).map(k -> _)).toMap
+                  val doc =
+                    keep.flatMap(k => f.flatMap(_.field(k)).map(k -> _)).toMap
                   flavors(id) = doc
                   send(x, 200, Some(obj("flavor" -> Obj(doc))))
               case ("DELETE", List("flavors", id)) =>

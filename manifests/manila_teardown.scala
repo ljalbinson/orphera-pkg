@@ -100,13 +100,13 @@ object manila_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Manila from Keystone",
-        "manila",
-        List("sharev2"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Manila from Keystone",
+          "manila",
+          List("sharev2"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       // A test mount or its directory left by a failed share round trip: unmounted if mounted, no fstab entry
       // (none is made), then the directory removed if it is empty.
       val unmounted = absentMount(mountDir)

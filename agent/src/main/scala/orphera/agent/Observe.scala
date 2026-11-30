@@ -62,14 +62,14 @@ object Observe:
     case "sql_login"      => TypedDatabase.observeLogin(it.target, it.args)
     case "rabbit_account" =>
       TypedRabbit.observeAccount(it.target, it.args)
-    case "container"        => TypedContainers.observeContainer(it.target)
-    case "container_images" => TypedContainers.observeImages(it.target)
-    case "keystone_entries" => TypedKeystone.observeEntries(it.target, it.args)
-    case "keystone_exists"  => TypedKeystone.observeExists(it.target, it.args)
+    case "container"         => TypedContainers.observeContainer(it.target)
+    case "container_images"  => TypedContainers.observeImages(it.target)
+    case "keystone_entries"  => TypedKeystone.observeEntries(it.target, it.args)
+    case "keystone_exists"   => TypedKeystone.observeExists(it.target, it.args)
     case "openstack_flavor"  => TypedOpenstack.observeFlavor(it.target, it.args)
     case "openstack_keypair" =>
       TypedOpenstack.observeKeypair(it.target, it.args)
-    case "rabbit_exists"    =>
+    case "rabbit_exists" =>
       TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other => fail(s"unknown kind of observation: '$other'")
 

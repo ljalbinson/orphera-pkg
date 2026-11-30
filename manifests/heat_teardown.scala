@@ -70,14 +70,14 @@ object heat_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Heat from Keystone",
-        "heat",
-        List("orchestration", "cloudformation"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa,
-        domain = Some("heat")
-      )
+          "remove Heat from Keystone",
+          "heat",
+          List("orchestration", "cloudformation"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa,
+          domain = Some("heat")
+        )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

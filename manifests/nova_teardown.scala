@@ -68,13 +68,13 @@ object nova_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Nova from Keystone",
-        "nova",
-        List("compute"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Nova from Keystone",
+          "nova",
+          List("compute"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

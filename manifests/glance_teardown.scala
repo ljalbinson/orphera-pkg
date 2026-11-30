@@ -65,13 +65,13 @@ object glance_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Glance from Keystone",
-        "glance",
-        List("image"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Glance from Keystone",
+          "glance",
+          List("image"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(List(unit -> "glance-api"))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

@@ -53,13 +53,13 @@ object placement_teardown extends OrpheraApply:
     else
       val unregistered =
         absentKeystoneEntries(
-        "remove Placement from Keystone",
-        "placement",
-        List("placement"),
-        keystoneUrl,
-        keystoneAdminPassword,
-        keystoneCa
-      )
+          "remove Placement from Keystone",
+          "placement",
+          List("placement"),
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        )
       val stopped = absentContainerUnits(List(unit -> "placement-api"))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

@@ -576,7 +576,10 @@ object AgentTypedCheck:
         )
       )
     def pairProbe(url: String, args: (String, String)*): Map[String, String] =
-      TypedOpenstack.observeKeypair(url, Map("admin_password" -> "adminpw") ++ args)
+      TypedOpenstack.observeKeypair(
+        url,
+        Map("admin_password" -> "adminpw") ++ args
+      )
     def withCloud(body: FakeCloud => Unit): Unit =
       val c = new FakeCloud("adminpw")
       try body(c)
@@ -714,11 +717,14 @@ object AgentTypedCheck:
         "openstack: it reads as there for its owner",
         pairProbe(c.url, args*) == Map("exists" -> "yes")
       )
-      val wrong = pairProbe(c.url, args.toMap.updated("password", "guess-secret").toList*)
+      val wrong =
+        pairProbe(c.url, args.toMap.updated("password", "guess-secret").toList*)
       check(
         "openstack: a wrong password is no, with a reason that hides it",
         wrong.get("exists").contains("no") &&
-          wrong.get("why").exists(w => w.nonEmpty && !w.contains("guess-secret")),
+          wrong
+            .get("why")
+            .exists(w => w.nonEmpty && !w.contains("guess-secret")),
         wrong.toString
       )
     }
