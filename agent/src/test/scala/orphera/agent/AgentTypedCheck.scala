@@ -959,7 +959,7 @@ object AgentTypedCheck:
         check(
           "glance: a missing file, or a qcow2 without the magic, is an error",
           missing.error.contains("does not exist") &&
-            noMagic.error.exists(_.contains("not a qcow2 image")),
+            noMagic.error.contains("not a qcow2 image"),
           s"${missing.error} / ${noMagic.error}"
         )
         check(
@@ -979,7 +979,7 @@ object AgentTypedCheck:
         )
         check(
           "glance: a directory is no image",
-          dir.error.exists(_.contains("not a regular file")),
+          dir.error.contains("not a regular file"),
           dir.toString
         )
       }
@@ -995,7 +995,7 @@ object AgentTypedCheck:
         val killed = run(OpenstackAction.Action.EnsureImage(e.copy(name = "dies")))
         check(
           "glance: an image that is killed is an error",
-          killed.error.exists(_.contains("did not become active (status killed)")),
+          killed.error.contains("did not become active (status killed)"),
           killed.toString
         )
         c.imageKilled = false
@@ -1003,7 +1003,7 @@ object AgentTypedCheck:
         val never = run(OpenstackAction.Action.EnsureImage(e.copy(name = "never")))
         check(
           "glance: an image that stays saving is an error",
-          never.error.exists(_.contains("did not become active (status saving)")),
+          never.error.contains("did not become active (status saving)"),
           never.toString
         )
       }
@@ -1014,10 +1014,9 @@ object AgentTypedCheck:
         val r = run(OpenstackAction.Action.EnsureImage(e))
         check(
           "glance: a refused upload is an error naming the action",
-          r.error.exists(m =>
-            m.contains("ensure image guest-image") &&
-              m.contains("image upload failed: HTTP 409")
-          ) && r.completed == 0,
+          r.error.contains("ensure image guest-image") &&
+            r.error.contains("image upload failed: HTTP 409") &&
+            r.completed == 0,
           r.toString
         )
       }
@@ -1029,10 +1028,8 @@ object AgentTypedCheck:
         val r = run(OpenstackAction.Action.EnsureImage(bad))
         check(
           "glance: a refused login is an error that hides the password",
-          r.error.exists(m =>
-            m.contains("token request for admin failed: HTTP 401") &&
-              !m.contains("wrong-secret")
-          ),
+          r.error.contains("token request for admin failed: HTTP 401") &&
+            !r.error.contains("wrong-secret"),
           r.toString
         )
       }
