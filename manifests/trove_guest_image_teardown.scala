@@ -96,7 +96,14 @@ object trove_guest_image_teardown extends OrpheraApply:
       instance :: files
     else
       val image =
-        absentOpenstackImage("delete the guest image from Glance", imageName)
+        absentOpenstackImage(
+          "delete the guest image from Glance",
+          imageName,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa,
+          tags = List("trove", "mysql")
+        )
       val flavor =
         absentOpenstackFlavor(
           "delete the flavor orphera.trove",

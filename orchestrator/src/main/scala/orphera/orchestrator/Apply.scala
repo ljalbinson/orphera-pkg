@@ -393,6 +393,35 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A Glance image, present or gone. Present: the image `name` made from the
+    * file `file` on the node (public, or as `visibility` says, in `diskFormat`,
+    * with `tags` and the extra `properties`). With `replace` it is uploaded
+    * again every time (for a rebuilt image). Gone: the images of that name that
+    * carry the tags (`file` is empty). The agent calls Glance itself
+    * (ApplyOpenstack), streaming the file; an agent without it gets the Python
+    * script, run from the command line.
+    */
+  final case class OpenstackImage(
+      label: String,
+      name: String,
+      file: String,
+      tags: List[String],
+      properties: Map[String, String],
+      diskFormat: String,
+      visibility: String,
+      replace: Boolean,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      present: Boolean,
+      timeout: Int = 1800,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"openstack_image[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A Neutron network of `project`, present or gone, with at most one IPv4
     * subnet. The agent calls Neutron itself (ApplyOpenstack,
     * `apply-openstack`); an agent without it gets the Python script, run from
@@ -3428,7 +3457,9 @@ if __name__ == '__main__':
   ): String =
     s"/usr/local/sbin/orphera-secgroup-$project-$name"
 
-  /** The path of the helper `openstackImage` writes for the image `name`. */
+  /** The path of the helper older versions of `openstackImage` wrote for the
+    * image `name`; a teardown still removes it.
+    */
   def openstackImageHelperPath(name: String): String =
     s"/usr/local/sbin/orphera-image-$name"
 
@@ -3463,15 +3494,17 @@ if __name__ == '__main__':
 
   /** A Glance image as a description: the image `name` made from the file
     * `imageFile` on the node, public (or as `visibility` says), in
-    * `diskFormat`, with `tags` and the extra `properties`. The result is the
-    * helper (a root-only script holding the admin password; `keystone` is the
+    * `diskFormat`, with `tags` and the extra `properties`. `keystone` is the
     * base URL such as `https://tst6.example.com:5000` and `ca` the file that
-    * verifies it) and the command that runs it. The command is `unchanged`
-    * while an active image of that name with the tags, the visibility, the
-    * format and the properties is in Glance; otherwise the images of that name
-    * are deleted and the file is uploaded. With `replace` it runs every time
-    * and uploads again (for a rebuilt image). The file must exist when it runs,
-    * so the caller orders it after whatever makes the file.
+    * verifies it. It is `unchanged` while an active image of that name with the
+    * tags, the visibility, the format and the properties is in Glance;
+    * otherwise the images of that name with the tags are deleted and the file
+    * is uploaded. With `replace` it uploads again every time (for a rebuilt
+    * image). The file must exist when it runs, so the caller orders it after
+    * whatever makes the file; a qcow2 file must begin with `QFI`. The agent
+    * calls Glance itself (`ApplyOpenstack`, policy operation `apply-openstack`)
+    * and the role's `paths` limit the file; an agent without the call gets a
+    * Python script, run from the command line.
     */
   def openstackImage(
       label: String,
@@ -3486,7 +3519,7 @@ if __name__ == '__main__':
       visibility: String = "public",
       replace: Boolean = false,
       timeout: Int = 1800
-  ): (ApplyResource, ApplyResource) =
+  ): ApplyResource =
     keystoneName("image name", name)
     keystoneName("disk format", diskFormat)
     keystoneName("visibility", visibility)
@@ -3496,62 +3529,85 @@ if __name__ == '__main__':
       imageFile.startsWith("/"),
       s"the image file must be an absolute path: '$imageFile'"
     )
-    val props = properties.toList
+    requireKeystoneUrl(keystone)
+    val image = ApplyResource.OpenstackImage(
+      label,
+      name,
+      imageFile,
+      tags,
+      properties,
+      diskFormat,
+      visibility,
+      replace,
+      keystone,
+      adminPassword,
+      ca,
+      present = true,
+      timeout = timeout
+    )
+    // The script of an agent without the call, and the agent's read, take
+    // printable ASCII only: refuse the rest here.
+    openstackImageScript(image)
+    image
+
+  /** What `openstackImage` made, removed again: the images of that name that
+    * carry the `tags`. It does nothing while no such image is there, or while
+    * the cloud cannot be reached.
+    */
+  def absentOpenstackImage(
+      label: String,
+      name: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      tags: List[String] = Nil,
+      timeout: Int = 300
+  ): ApplyResource =
+    keystoneName("image name", name)
+    tags.foreach(keystoneName("an image tag", _))
+    requireKeystoneUrl(keystone)
+    ApplyResource.OpenstackImage(
+      label,
+      name,
+      "",
+      tags,
+      Map.empty,
+      "raw",
+      "public",
+      replace = false,
+      keystone,
+      adminPassword,
+      ca,
+      present = false,
+      timeout = timeout
+    )
+
+  /** The Python script an agent without `ApplyOpenstack` runs for an image
+    * (`ensure [--replace]`, `check`, `exists` or `remove`, given as its
+    * arguments).
+    */
+  private[orchestrator] def openstackImageScript(
+      i: ApplyResource.OpenstackImage
+  ): String =
+    val props = i.properties.toList
       .sortBy(_._1)
       .map((k, v) =>
         pyString("property", k) + ": " + pyString("a property value", v)
       )
     val spec = "{" + List(
-      "'name': " + pyString("name", name),
-      "'file': " + pyString("file", imageFile),
-      "'disk_format': " + pyString("disk format", diskFormat),
-      "'visibility': " + pyString("visibility", visibility),
-      "'tags': " + tags.map(pyString("a tag", _)).mkString("[", ", ", "]"),
+      "'name': " + pyString("name", i.name),
+      "'file': " + pyString("file", i.file),
+      "'disk_format': " + pyString("disk format", i.diskFormat),
+      "'visibility': " + pyString("visibility", i.visibility),
+      "'tags': " + i.tags.map(pyString("a tag", _)).mkString("[", ", ", "]"),
       "'properties': " + props.mkString("{", ", ", "}")
     ).mkString(", ") + "}"
-    val path = openstackImageHelperPath(name)
-    val helper = secretFile(
-      path,
-      Secret(
-        openstackScript(openstackImagePython, keystone, adminPassword, ca, spec)
-      ),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    // An upload that runs for minutes with no output can lose its connection to the agent, so the helper runs
-    // under a function that prints a line every 20 seconds while it works.
-    val heartbeat =
-      """heartbeat() { "$@" & P=$!; while kill -0 $P 2>/dev/null; do sleep 20; echo "still working ($(date +%H:%M:%S))"; done; wait $P; }"""
-    val quoted = Apply.quote(path)
-    val flags = if replace then " --replace" else ""
-    val ensure = command(
-      label,
-      s"""set -e
-         |$heartbeat
-         |heartbeat $quoted ensure$flags""".stripMargin,
-      unless = if replace then "false" else s"$quoted check >/dev/null 2>&1",
-      timeout = timeout
-    ).after(helper)
-    (helper, ensure)
-
-  /** What `openstackImage` made, removed again: the images of that name with
-    * the tags. It does nothing without the helper on the node or while no such
-    * image is there, and a failure is reported but does not stop the run. The
-    * helper is left for the caller to remove.
-    */
-  def absentOpenstackImage(
-      label: String,
-      name: String,
-      timeout: Int = 300
-  ): ApplyResource =
-    keystoneName("image name", name)
-    val path = Apply.quote(openstackImageHelperPath(name))
-    command(
-      label,
-      s"""$path remove || echo "Glance cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
-      timeout = timeout
+    openstackScript(
+      openstackImagePython,
+      i.keystone,
+      i.adminPassword,
+      i.ca,
+      spec
     )
 
   private def requireKeystoneUrl(keystone: String): Unit =
@@ -5907,6 +5963,8 @@ object ApplyPlan:
         if f.label.trim.isEmpty then problems += "a flavor has no label"
       case k: ApplyResource.OpenstackKeypair =>
         if k.label.trim.isEmpty then problems += "a key pair has no label"
+      case i: ApplyResource.OpenstackImage =>
+        if i.label.trim.isEmpty then problems += "an image has no label"
       case n: ApplyResource.OpenstackNetwork =>
         if n.label.trim.isEmpty then problems += "a network has no label"
       case g: ApplyResource.OpenstackSecurityGroup =>
@@ -6200,6 +6258,8 @@ enum OpenstackChange:
   case RemoveFlavor(flavor: ApplyResource.OpenstackFlavor)
   case EnsureKeypair(keypair: ApplyResource.OpenstackKeypair)
   case RemoveKeypair(keypair: ApplyResource.OpenstackKeypair)
+  case EnsureImage(image: ApplyResource.OpenstackImage)
+  case RemoveImage(image: ApplyResource.OpenstackImage)
   case EnsureNetwork(network: ApplyResource.OpenstackNetwork)
   case RemoveNetwork(network: ApplyResource.OpenstackNetwork)
   case EnsureSecurityGroup(group: ApplyResource.OpenstackSecurityGroup)
@@ -6789,6 +6849,7 @@ object Apply:
           case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
           case f: OpenstackFlavor        => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair       => IO.pure(compareKeypair(k, seen))
+          case i: OpenstackImage => IO.pure(compareImage(i, seen))
           case n: OpenstackNetwork       => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
             IO.pure(compareSecurityGroup(g, seen))
@@ -7326,6 +7387,58 @@ object Apply:
         why.toList.map(w => s"not in place: $w")
       )
     )
+
+  private def compareImage(
+      i: ApplyResource.OpenstackImage,
+      seen: Observed
+  ): Either[String, Difference] =
+    def ensure =
+      Resources.openstackCommandLine(
+        Resources.openstackImageScript(i),
+        if i.replace then "ensure --replace" else "ensure"
+      )
+    seen match
+      case Observed.Facts(kv) if i.present =>
+        (kv.get("exists"), kv.get("matches")) match
+          case _ if i.replace =>
+            openstackChange(
+              "replaced",
+              OpenstackChange.EnsureImage(i),
+              ensure,
+              Some("it is uploaded again")
+            )
+          case (_, Some("yes"))          => Right(NoDifference)
+          case (Some("yes"), Some("no")) =>
+            openstackChange(
+              "replaced",
+              OpenstackChange.EnsureImage(i),
+              ensure,
+              kv.get("why")
+            )
+          case (Some("no"), Some("no")) =>
+            openstackChange(
+              "made",
+              OpenstackChange.EnsureImage(i),
+              ensure,
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            openstackChange(
+              "removed",
+              OpenstackChange.RemoveImage(i),
+              Resources.openstackCommandLine(
+                Resources.openstackImageScript(i),
+                "remove",
+                """ || echo "Glance cleanup failed (continuing)""""
+              ),
+              None
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
 
   private def compareNetwork(
       n: ApplyResource.OpenstackNetwork,
@@ -8197,6 +8310,8 @@ object Apply:
                                     f.timeout
                                   case k: ApplyResource.OpenstackKeypair =>
                                     k.timeout
+                                  case i: ApplyResource.OpenstackImage =>
+                                    i.timeout
                                   case n: ApplyResource.OpenstackNetwork =>
                                     n.timeout
                                   case g: ApplyResource.OpenstackSecurityGroup =>
@@ -8502,6 +8617,17 @@ object Apply:
       s"""echo '$Marker$i'
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo exists=yes; else echo exists=no; fi""".stripMargin
+    def imageObs(i: Int, img: ApplyResource.OpenstackImage): String =
+      val script = Resources.openstackImageScript(img)
+      // As for a flavor: an agent without the typed read cannot tell an image
+      // that differs from one that is not there.
+      val (verb, yes, no) =
+        if img.present then
+          ("check", "exists=yes matches=yes", "exists=no matches=no")
+        else ("exists", "exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
+         |then echo $yes; else echo $no; fi""".stripMargin
     def networkObs(i: Int, n: ApplyResource.OpenstackNetwork): String =
       val script = Resources.openstackNetworkScript(n)
       // As for a flavor: an agent without the typed read cannot tell a
@@ -8544,6 +8670,7 @@ object Apply:
       case (i, k: ApplyResource.KeystoneEntries)        => keystoneObs(i, k)
       case (i, f: ApplyResource.OpenstackFlavor)        => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair)       => keypairObs(i, k)
+      case (i, img: ApplyResource.OpenstackImage) => imageObs(i, img)
       case (i, n: ApplyResource.OpenstackNetwork)       => networkObs(i, n)
       case (i, g: ApplyResource.OpenstackSecurityGroup) =>
         securityGroupObs(i, g)
@@ -8697,6 +8824,26 @@ object Apply:
             )
             .toList
             .flatten
+        )
+      )
+    case i: ApplyResource.OpenstackImage =>
+      Some(
+        Probe(
+          "openstack_image",
+          i.keystone,
+          "",
+          Map(
+            "ca" -> i.ca,
+            "admin_password" -> i.adminPassword.reveal,
+            "name" -> i.name,
+            "tags" -> i.tags.mkString(","),
+            "visibility" -> i.visibility,
+            "disk_format" -> i.diskFormat,
+            "properties" -> i.properties.toList
+              .sortBy(_._1)
+              .map((k, v) => s"$k=$v")
+              .mkString("\n")
+          )
         )
       )
     case n: ApplyResource.OpenstackNetwork =>
@@ -8883,6 +9030,7 @@ object Apply:
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
+              _: ApplyResource.OpenstackImage |
               _: ApplyResource.OpenstackNetwork |
               _: ApplyResource.OpenstackSecurityGroup |
               _: ApplyResource.ContainerAbsent |

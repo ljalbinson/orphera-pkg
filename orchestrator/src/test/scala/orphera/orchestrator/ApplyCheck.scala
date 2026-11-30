@@ -4129,7 +4129,7 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
     finally proc.destroy()
 
   // A small Keystone with Glance and Nova in Python (a token with a catalogue, images, flavors), for the
-  // openstackImage and openstackFlavor helpers.
+  // openstack kinds' scripts.
   private val fakeOpenstack: String =
     """import json, sys, re, uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -4254,26 +4254,24 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       val url = s"http://127.0.0.1:$port"
       val imageFile = dir.resolve("disk.qcow2")
       Files.write(imageFile, ("QFI" + "0" * 1000).getBytes("UTF-8"))
-      def fileText(r: ApplyResource): String = r match
-        case f: ApplyResource.File =>
-          f.content match
-            case Some(ApplyResource.Content.Hidden(secret)) => secret.reveal
-            case other => s"not hidden text: $other"
-        case other => s"not a file: $other"
-      def part(
-          r: ApplyResource,
-          pick: ApplyResource.Command => String
-      ): String = r match
-        case c: ApplyResource.Command => pick(c)
-        case other                    => s"not a command: $other"
-      def helperRun(
-          r: ApplyResource,
-          text: String,
-          args: String*
-      ): (Int, String) =
-        val script = dir.resolve(s"helper-${r.id.hashCode.abs}.py")
+      // The script an agent without ApplyOpenstack runs: the same steps as the agent's, against the fake cloud.
+      def scriptRun(r: ApplyResource, arg: String): (Int, String) =
+        val text = r match
+          case f: ApplyResource.OpenstackFlavor =>
+            Resources.openstackFlavorScript(f)
+          case k: ApplyResource.OpenstackKeypair =>
+            Resources.openstackKeypairScript(k)
+          case n: ApplyResource.OpenstackNetwork =>
+            Resources.openstackNetworkScript(n)
+          case g: ApplyResource.OpenstackSecurityGroup =>
+            Resources.openstackSecurityGroupScript(g)
+          case i: ApplyResource.OpenstackImage =>
+            Resources.openstackImageScript(i)
+          case other => s"not an openstack resource: $other"
+        val script =
+          dir.resolve(s"script-${r.id.hashCode.abs}-${text.hashCode.abs}.py")
         Files.writeString(script, text)
-        runShell(s"python3 -I ${script} ${args.mkString(" ")}")
+        runShell(s"python3 -I ${script} $arg")
       def images(
           props: Map[String, String],
           replace: Boolean = false,
@@ -4290,29 +4288,20 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           properties = props,
           replace = replace
         )
-      val (imageHelper, imageEnsure) = images(Map("hw_rng_model" -> "virtio"))
+      val image = images(Map("hw_rng_model" -> "virtio"))
       check(
-        "openstack: the image helper is a root-only secret file named for the image",
-        imageHelper.id == "file[/usr/local/sbin/orphera-image-guest-image]",
-        imageHelper.id
+        "openstack: one typed image resource, named by its label",
+        image.id == "openstack_image[upload the guest image]",
+        image.id
       )
-      check(
-        "openstack: the command runs the helper under a heartbeat and is guarded by its check",
-        part(imageEnsure, _.run).contains(
-          "heartbeat '/usr/local/sbin/orphera-image-guest-image' ensure"
-        ) && part(imageEnsure, _.unless).contains("check"),
-        part(imageEnsure, _.run)
-      )
-      val imageText = fileText(imageHelper)
-      def run(arg: String*): (Int, String) =
-        helperRun(imageHelper, imageText, arg*)
+      def run(arg: String): (Int, String) = scriptRun(image, arg)
       check(
         "openstack: no image fails the check and exists",
         run("check")._1 != 0 && run("exists")._1 != 0
       )
       val uploaded = run("ensure")
       check(
-        "openstack: ensure uploads the file",
+        "openstack: the script uploads the file",
         uploaded._1 == 0 && uploaded._2.contains(
           "image uploaded: guest-image"
         ) && uploaded._2.contains("1003 bytes"),
@@ -4329,7 +4318,7 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         again._1 == 0 && again._2.contains("already active"),
         again.toString
       )
-      val replaced = run("ensure", "--replace")
+      val replaced = run("ensure --replace")
       check(
         "openstack: ensure --replace uploads again and leaves one image",
         replaced._1 == 0 && replaced._2.contains("image uploaded") && run(
@@ -4342,49 +4331,46 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         run("exists")._1 != 0 && run("check")._1 != 0 && run("remove")._2
           .contains("removed 0 image(s)")
       )
-      val (otherHelper, _) = images(Map("hw_rng_model" -> "none"))
-      val otherText = fileText(otherHelper)
+      val otherProps = images(Map("hw_rng_model" -> "none"))
       check(
         "openstack: a new image is made for the properties",
-        helperRun(otherHelper, otherText, "ensure")._1 == 0
+        scriptRun(otherProps, "ensure")._1 == 0
       )
-      val (changedHelper, _) = images(Map("hw_rng_model" -> "virtio"))
-      val changedText = fileText(changedHelper)
+      val changed = images(Map("hw_rng_model" -> "virtio"))
       check(
         "openstack: another property value fails the check",
-        helperRun(changedHelper, changedText, "check")._1 != 0
+        scriptRun(changed, "check")._1 != 0
       )
       check(
         "openstack: ensure replaces the image and the check then passes",
-        helperRun(changedHelper, changedText, "ensure")._1 == 0 && helperRun(
-          changedHelper,
-          changedText,
-          "check"
-        )._1 == 0 && helperRun(changedHelper, changedText, "remove")._2
-          .contains("removed 1 image(s)")
+        scriptRun(changed, "ensure")._1 == 0 &&
+          scriptRun(changed, "check")._1 == 0 &&
+          scriptRun(changed, "remove")._2.contains("removed 1 image(s)")
       )
-      val (missingHelper, _) =
+      val missingImage =
         images(Map.empty, file = dir.resolve("none.qcow2").toString)
-      val missing = helperRun(missingHelper, fileText(missingHelper), "ensure")
+      val missing = scriptRun(missingImage, "ensure")
       check(
         "openstack: a missing image file fails with its name",
         missing._1 != 0 && missing._2.contains("none.qcow2"),
         missing.toString
       )
-      val (_, replaceEnsure) = images(Map.empty, replace = true)
-      check(
-        "openstack: with replace the command always runs and passes --replace",
-        part(replaceEnsure, _.run).contains("ensure --replace") && part(
-          replaceEnsure,
-          _.unless
-        ) == "false",
-        part(replaceEnsure, _.run)
+      val imageGone = absentOpenstackImage(
+        "remove the guest image",
+        "guest-image",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt",
+        tags = List("guest", "mysql")
       )
-      val gone = absentOpenstackImage("remove the guest image", "guest-image")
       check(
-        "openstack: image removal is guarded by the helper and an image existing",
-        part(gone, _.onlyIf).contains("orphera-image-guest-image' exists"),
-        part(gone, _.onlyIf)
+        "openstack: the removal is a typed image resource that is not present",
+        imageGone.id == "openstack_image[remove the guest image]" && (
+          imageGone match
+            case i: ApplyResource.OpenstackImage => !i.present
+            case _                               => false
+        ),
+        imageGone.id
       )
       check(
         "openstack: an image name with a space is refused",
@@ -4414,23 +4400,6 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           )
           .isFailure
       )
-
-      // The script an agent without ApplyOpenstack runs: the same steps as the agent's, against the fake cloud.
-      def scriptRun(r: ApplyResource, arg: String): (Int, String) =
-        val text = r match
-          case f: ApplyResource.OpenstackFlavor =>
-            Resources.openstackFlavorScript(f)
-          case k: ApplyResource.OpenstackKeypair =>
-            Resources.openstackKeypairScript(k)
-          case n: ApplyResource.OpenstackNetwork =>
-            Resources.openstackNetworkScript(n)
-          case g: ApplyResource.OpenstackSecurityGroup =>
-            Resources.openstackSecurityGroupScript(g)
-          case other => s"not an openstack resource: $other"
-        val script =
-          dir.resolve(s"script-${r.id.hashCode.abs}-${text.hashCode.abs}.py")
-        Files.writeString(script, text)
-        runShell(s"python3 -I ${script} $arg")
       def flavors(ram: Int) =
         openstackFlavor(
           "make the flavor",
@@ -4715,6 +4684,8 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           s"ensure group ${g.name} ${g.rules.size}"
         case OpenstackChange.RemoveSecurityGroup(g) =>
           s"remove group ${g.name}"
+        case OpenstackChange.EnsureImage(i) => s"ensure image ${i.name}"
+        case OpenstackChange.RemoveImage(i) => s"remove image ${i.name}"
       check(
         "openstack: no flavor means the agent makes it",
         openstackFor(Map("exists" -> "no", "matches" -> "no"), typedFlavor)._1
@@ -4756,6 +4727,60 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         openstackFor(Map("exists" -> "yes"), ownedGone)._1.map(named) ==
           Vector("remove key pair user-key") &&
           openstackFor(Map("exists" -> "no"), ownedGone)._1.isEmpty
+      )
+      val typedImage = images(Map("hw_rng_model" -> "virtio"))
+      check(
+        "openstack: no image means the agent uploads it, a different one means it replaces it",
+        openstackFor(Map("exists" -> "no", "matches" -> "no"), typedImage)._1
+          .map(named) == Vector("ensure image guest-image") &&
+          openstackFor(Map("exists" -> "yes", "matches" -> "no"), typedImage)._1
+            .map(named) == Vector("ensure image guest-image")
+      )
+      check(
+        "openstack: an image as wanted means unchanged, unless replace is set",
+        openstackFor(
+          Map("exists" -> "yes", "matches" -> "yes"),
+          typedImage
+        )._1.isEmpty &&
+          openstackFor(
+            Map("exists" -> "yes", "matches" -> "yes"),
+            images(Map.empty, replace = true)
+          )._1.map(named) == Vector("ensure image guest-image")
+      )
+      check(
+        "openstack: an image there means the agent removes it, none means nothing to do",
+        openstackFor(Map("exists" -> "yes"), imageGone)._1.map(named) ==
+          Vector("remove image guest-image") &&
+          openstackFor(Map("exists" -> "no"), imageGone)._1.isEmpty
+      )
+      check(
+        "openstack: the image is read by the agent, with the secret only in the arguments",
+        Apply
+          .probe(typedImage)
+          .exists(p =>
+            p.kind == "openstack_image" && p.target == url &&
+              p.args.get("admin_password").contains("adminpw") &&
+              p.args.get("name").contains("guest-image") &&
+              p.args.get("tags").contains("guest,mysql") &&
+              p.args.get("properties").contains("hw_rng_model=virtio") &&
+              p.args.get("disk_format").contains("qcow2") &&
+              p.args.get("visibility").contains("public") &&
+              !p.args.contains("file")
+          ),
+        Apply.probe(typedImage).toString
+      )
+      check(
+        "openstack: the script that reads the image agrees with the fake",
+        runShell(Apply.observeScript(List(0 -> typedImage)))._2
+          .contains("exists=no matches=no") &&
+          scriptRun(typedImage, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> typedImage)))._2
+            .contains("exists=yes matches=yes") &&
+          runShell(Apply.observeScript(List(0 -> imageGone)))._2
+            .contains("exists=yes") &&
+          scriptRun(imageGone, "remove")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> imageGone)))._2
+            .contains("exists=no")
       )
       check(
         "openstack: an agent without the call gets the script", {

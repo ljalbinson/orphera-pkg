@@ -399,7 +399,7 @@ object AccessPolicy:
         }
         val openstack = !check && rs.exists {
           case _: OpenstackFlavor | _: OpenstackKeypair | _: OpenstackNetwork |
-              _: OpenstackSecurityGroup =>
+              _: OpenstackSecurityGroup | _: OpenstackImage =>
             true
           case _ => false
         }

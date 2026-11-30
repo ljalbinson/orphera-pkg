@@ -25,9 +25,9 @@ import orphera.orchestrator.*
 //     builds it again and replaces the Glance image (and does so on every run for as long as it is set);
 //   - uploads it to Glance (public, tags `trove` and `mysql`, hw_rng_model virtio), skipped while an active
 //     image with those tags is there, and makes the Nova flavor orphera.trove (id orphera-trove; 1 vCPU,
-//     2048 MB, 10 GB), skipped while it exists. They are openstackImage and openstackFlavor: the helpers
-//     `orphera-image-trove-guest-ubuntu-noble` and `orphera-flavor-orphera-trove` hold the description, and their
-//     `check` is the read-only test.
+//     2048 MB, 10 GB), skipped while it exists. They are openstackImage and openstackFlavor: typed resources
+//     the agent makes through the cloud's own API (the operation apply-openstack), with no helper and no
+//     command; the role's `paths` limit the image file.
 //
 // Prerequisites, not checked here: trove_single_node.scala has run; tst21 reaches GitHub, opendev.org,
 // download.docker.com and the Ubuntu mirrors (the build downloads them).
@@ -155,7 +155,7 @@ object trove_guest_image extends OrpheraApply:
       timeout = 3600
     ).after((prepare ++ List(imageDirectory, cacheDirectory))*)
 
-    val (imageHelper, ensuredImage) = openstackImage(
+    val ensuredImage = openstackImage(
       "upload the image to Glance",
       imageName,
       imageFile,
@@ -187,7 +187,6 @@ object trove_guest_image extends OrpheraApply:
     ) ++ prepare ++ List(
       ca,
       build,
-      imageHelper,
       uploaded,
       flavor
     )

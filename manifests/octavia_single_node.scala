@@ -75,7 +75,8 @@ import orphera.orchestrator.kolla.*
 //     exists (a query as the octavia user, through the VIP).
 //   - Octavia is registered in Keystone before the units start, skipped while its check passes.
 //   - The amphora image is downloaded and uploaded in two steps (each prints a line every 20 seconds while it
-//     works), skipped while Glance has an active image of that name with the tag `amphora` (openstackImage).
+//     works): the download is skipped while the file is there, the upload while Glance has an active image of that
+//     name with the tag `amphora` (openstackImage, a typed resource: no helper, no command).
 //   - The load balancer test (an amphora is booted: several minutes) is made again only when its stamp changes
 //     (the configuration, the plug-in script, the image address, the server CA), so a repeated run does not
 //     boot one. manifests/test_octavia.sh makes one more by hand. Delete /var/lib/orphera/octavia/cycle.stamp to
@@ -467,9 +468,6 @@ object octavia_single_node extends OrpheraApply:
 
   private val amphoraFile = s"$stateDir/amphora.qcow2"
   private val amphoraImageName = "amphora-x64-haproxy-test"
-  // The check of the helper that openstackImage writes: true while an active image of that name has the tag.
-  private val imagePresent =
-    s"${openstackImageHelperPath(amphoraImageName)} check >/dev/null 2>&1"
 
   // ---- the helper ----------------------------------------------------------
 
@@ -1000,10 +998,9 @@ if __name__ == '__main__':
       amphoraImageUrl,
       amphoraFile,
       magic = "QFI",
-      skipIf = imagePresent,
       timeout = 1800
     ).after(stateDirectory, tools(2))
-    val (imageHelper, ensuredImage) = openstackImage(
+    val ensuredImage = openstackImage(
       "upload the amphora image to Glance",
       amphoraImageName,
       amphoraFile,
@@ -1216,7 +1213,6 @@ if __name__ == '__main__':
       helperFile,
       registered,
       fetchedImage,
-      imageHelper,
       uploadedImage,
       network,
       flavor,

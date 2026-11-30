@@ -958,6 +958,27 @@ object NodeClient:
             project = k.project
           )
         )
+      case OpenstackChange.EnsureImage(i) =>
+        OpenstackAction.Action.EnsureImage(
+          pb.EnsureOpenstackImage(
+            keystone = Some(openstackAccess(i.keystone, i.ca, i.adminPassword)),
+            name = i.name,
+            file = i.file,
+            tags = i.tags,
+            properties = i.properties,
+            diskFormat = i.diskFormat,
+            visibility = i.visibility,
+            replace = i.replace
+          )
+        )
+      case OpenstackChange.RemoveImage(i) =>
+        OpenstackAction.Action.RemoveImage(
+          pb.RemoveOpenstackImage(
+            keystone = Some(openstackAccess(i.keystone, i.ca, i.adminPassword)),
+            name = i.name,
+            tags = i.tags
+          )
+        )
       case OpenstackChange.EnsureNetwork(n) =>
         OpenstackAction.Action.EnsureNetwork(
           pb.EnsureOpenstackNetwork(
