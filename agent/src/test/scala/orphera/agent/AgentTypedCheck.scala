@@ -10,6 +10,8 @@ import io.grpc.Metadata
 
 import orphera.common.*
 
+import MiniJson.{Bool, Nul, Str, strings}
+
 /** Checks the typed calls (ObserveNode, ApplyFiles, ApplyAccess, ApplySoftware,
   * ApplyDatabase, ApplyRabbit, ApplyContainers) and the role's path limits, as
   * the Go agent's tests do. Run with
@@ -810,6 +812,367 @@ object AgentTypedCheck:
       "openstack: its own policy operation",
       Policy.operationOf("ApplyOpenstack").contains("apply-openstack")
     )
+
+  private def neutronChecks(): Unit =
+    def access(url: String, admin: String = "adminpw"): Option[KeystoneAccess] =
+      Some(KeystoneAccess(url = url, adminPassword = admin))
+    def run(actions: OpenstackAction.Action*): ApplyReply =
+      TypedOpenstack.apply(actions.toList.map(a => OpenstackAction(a)))
+    def network(url: String): EnsureOpenstackNetwork =
+      EnsureOpenstackNetwork(
+        keystone = access(url),
+        name = "provider",
+        project = "admin",
+        flat = "provider",
+        shared = true,
+        external = true,
+        subnet = Some(
+          OpenstackSubnet(
+            name = "provider",
+            cidr = "10.10.6.0/24",
+            gateway = "10.10.6.1",
+            poolStart = "10.10.6.200",
+            poolEnd = "10.10.6.220",
+            dhcp = true
+          )
+        )
+      )
+    def netArgs(e: EnsureOpenstackNetwork): Map[String, String] = Map(
+      "admin_password" -> "adminpw",
+      "name" -> e.name,
+      "project" -> e.project,
+      "flat" -> e.flat,
+      "shared" -> e.shared.toString,
+      "external" -> e.external.toString,
+      "subnet_cidr" -> e.subnet.fold("")(_.cidr)
+    )
+    def group(url: String): EnsureOpenstackSecurityGroup =
+      EnsureOpenstackSecurityGroup(
+        keystone = access(url),
+        name = "lb-mgmt",
+        project = "service",
+        description = "amphora management",
+        rules = List(
+          SecurityGroupRule("tcp", 9443),
+          SecurityGroupRule("icmp", 0)
+        )
+      )
+    def groupArgs(rules: String): Map[String, String] = Map(
+      "admin_password" -> "adminpw",
+      "name" -> "lb-mgmt",
+      "project" -> "service",
+      "rules" -> rules
+    )
+    def withCloud(body: FakeCloud => Unit): Unit =
+      val c = new FakeCloud("adminpw")
+      try body(c)
+      finally c.stop()
+
+    val oldEvery = TypedNeutron.retryEveryMillis
+    val oldFor = TypedNeutron.retryForMillis
+    TypedNeutron.retryEveryMillis = 1L
+    TypedNeutron.retryForMillis = 200L
+    try
+      withCloud { c =>
+        val e = network(c.url)
+        val args = netArgs(e)
+        check(
+          "neutron: a network that is not there reads as not there",
+          TypedNeutron.observeNetwork(c.url, args) ==
+            Map("exists" -> "no", "matches" -> "no")
+        )
+        val r = run(OpenstackAction.Action.EnsureNetwork(e))
+        check(
+          "neutron: ensure makes the network and its subnet",
+          r.error.isEmpty && r.completed == 1 && c.nets.size == 1 &&
+            c.subnets.size == 1,
+          r.toString
+        )
+        check(
+          "neutron: the network is flat, shared, external and in the project",
+          c.nets.values.forall(n =>
+            n.get("provider:network_type").contains(Str("flat")) &&
+              n.get("provider:physical_network").contains(Str("provider")) &&
+              n.get("shared").contains(Bool(true)) &&
+              n.get("router:external").contains(Bool(true)) &&
+              n.get("project_id").contains(Str("pid-admin"))
+          )
+        )
+        check(
+          "neutron: the subnet has the gateway, the pool and DHCP",
+          c.subnets.values.forall(s =>
+            s.get("cidr").contains(Str("10.10.6.0/24")) &&
+              s.get("gateway_ip").contains(Str("10.10.6.1")) &&
+              s.get("allocation_pools").exists(_.items.size == 1) &&
+              s.get("enable_dhcp").contains(Bool(true))
+          )
+        )
+        check(
+          "neutron: the network now reads as wanted",
+          TypedNeutron.observeNetwork(c.url, args) ==
+            Map("exists" -> "yes", "matches" -> "yes")
+        )
+        val n = c.writes.size
+        run(OpenstackAction.Action.EnsureNetwork(e))
+        check("neutron: a second run changes nothing", c.writes.size == n)
+        val private_ = e.copy(shared = false)
+        val differs = TypedNeutron.observeNetwork(c.url, netArgs(private_))
+        check(
+          "neutron: another flag reads as existing but different",
+          differs.get("exists").contains("yes") &&
+            differs.get("matches").contains("no") &&
+            differs.get("why").exists(_.contains("shared")),
+          differs.toString
+        )
+        run(OpenstackAction.Action.EnsureNetwork(private_))
+        check(
+          "neutron: the flag is put right in place",
+          c.written("PUT /networks") == 1 && c.written("POST /networks") == 1
+        )
+        val other = e.copy(subnet = e.subnet.map(_.copy(cidr = "10.10.7.0/24")))
+        val clash = run(OpenstackAction.Action.EnsureNetwork(other))
+        check(
+          "neutron: a subnet with another CIDR is an error",
+          clash.error.contains(
+            "has the subnet 10.10.6.0/24, not 10.10.7.0/24"
+          ),
+          clash.toString
+        )
+        val elsewhere =
+          run(OpenstackAction.Action.EnsureNetwork(e.copy(flat = "other")))
+        check(
+          "neutron: a network that is not flat on the physical network is an error",
+          elsewhere.error.contains("not flat on other"),
+          elsewhere.toString
+        )
+      }
+
+      withCloud { c =>
+        val e = network(c.url).copy(
+          flat = "",
+          subnet = Some(OpenstackSubnet(name = "s", cidr = "192.168.0.0/24"))
+        )
+        run(OpenstackAction.Action.EnsureNetwork(e))
+        check(
+          "neutron: no gateway, no pool and no DHCP are as asked",
+          c.subnets.values.forall(s =>
+            s.get("gateway_ip").contains(Nul) &&
+              !s.contains("allocation_pools") &&
+              s.get("enable_dhcp").contains(Bool(false))
+          )
+        )
+        val bare = e.copy(name = "bare", subnet = None)
+        run(OpenstackAction.Action.EnsureNetwork(bare))
+        check(
+          "neutron: a network without a subnet makes none and reads as wanted",
+          c.subnets.size == 1 &&
+            TypedNeutron.observeNetwork(c.url, netArgs(bare)).get("matches") ==
+            Some("yes")
+        )
+      }
+
+      withCloud { c =>
+        val e = network(c.url)
+        run(OpenstackAction.Action.EnsureNetwork(e))
+        val id = c.nets.keys.toList.headOption.getOrElse("")
+        c.ports("p-dhcp") = strings(
+          "network_id" -> id,
+          "device_owner" -> "network:dhcp"
+        ).fields
+        c.ports("p-vm") = strings(
+          "network_id" -> id,
+          "device_owner" -> "compute:nova"
+        ).fields
+        c.busy = 2
+        val rm = RemoveOpenstackNetwork(
+          keystone = access(c.url),
+          name = "provider",
+          project = "admin"
+        )
+        val r = run(OpenstackAction.Action.RemoveNetwork(rm))
+        check(
+          "neutron: remove deletes the other ports, leaves the DHCP one and retries while busy",
+          r.error.isEmpty && c.nets.isEmpty && !c.ports.contains("p-vm") &&
+            c.ports.contains("p-dhcp") && c.written("DELETE /networks") == 3,
+          s"$r ${c.writes}"
+        )
+        val n = c.writes.size
+        run(OpenstackAction.Action.RemoveNetwork(rm))
+        check(
+          "neutron: removing what is not there writes nothing",
+          c.writes.size == n
+        )
+        run(OpenstackAction.Action.EnsureNetwork(e))
+        c.busy = Int.MaxValue
+        val stuck = run(OpenstackAction.Action.RemoveNetwork(rm))
+        check(
+          "neutron: a network Neutron never lets go of fails after the wait",
+          stuck.error.contains("could not be deleted: HTTP 409") &&
+            stuck.error.contains("ports in use"),
+          stuck.toString
+        )
+      }
+
+      withCloud { c =>
+        val e = group(c.url)
+        check(
+          "neutron: a group that is not there reads as not there",
+          TypedNeutron.observeSecurityGroup(
+            c.url,
+            groupArgs("tcp:9443,icmp:")
+          ) == Map("exists" -> "no", "matches" -> "no")
+        )
+        val r = run(OpenstackAction.Action.EnsureSecurityGroup(e))
+        check(
+          "neutron: ensure makes the group and its rules",
+          r.error.isEmpty && c.groups.size == 1 &&
+            c.written("POST /security-group-rules") == 2 &&
+            c.groups.values.forall(g =>
+              g.get("project_id").contains(Str("pid-service")) &&
+                g.get("description").contains(Str("amphora management"))
+            ),
+          s"$r ${c.writes}"
+        )
+        check(
+          "neutron: the group now reads as wanted",
+          TypedNeutron.observeSecurityGroup(
+            c.url,
+            groupArgs("tcp:9443,icmp:")
+          ) == Map("exists" -> "yes", "matches" -> "yes")
+        )
+        val n = c.writes.size
+        run(OpenstackAction.Action.EnsureSecurityGroup(e))
+        check("neutron: a second run changes nothing", c.writes.size == n)
+        val more = e.copy(rules = e.rules :+ SecurityGroupRule("udp", 5555))
+        val lacking = TypedNeutron.observeSecurityGroup(
+          c.url,
+          groupArgs("tcp:9443,icmp:,udp:5555")
+        )
+        check(
+          "neutron: a missing rule reads as existing but different",
+          lacking.get("matches").contains("no") &&
+            lacking.get("why").exists(_.contains("udp:5555")),
+          lacking.toString
+        )
+        run(OpenstackAction.Action.EnsureSecurityGroup(more))
+        check(
+          "neutron: only the missing rule is added",
+          c.written("POST /security-group-rules") == 3 &&
+            c.written("POST /security-groups") == 1
+        )
+        val rm = RemoveOpenstackSecurityGroup(
+          keystone = access(c.url),
+          name = "lb-mgmt",
+          project = "service"
+        )
+        run(OpenstackAction.Action.RemoveSecurityGroup(rm))
+        val m = c.writes.size
+        run(OpenstackAction.Action.RemoveSecurityGroup(rm))
+        check(
+          "neutron: remove deletes the group, once",
+          c.groups.isEmpty && c.writes.size == m
+        )
+        run(OpenstackAction.Action.EnsureSecurityGroup(e))
+        c.groupInUse = true
+        val busy = run(OpenstackAction.Action.RemoveSecurityGroup(rm))
+        check(
+          "neutron: a group still in use is an error that says why",
+          busy.error.contains("HTTP 409") &&
+            busy.error.contains("still in use"),
+          busy.toString
+        )
+      }
+
+      withCloud { c =>
+        val bad = network(c.url).copy(keystone = access(c.url, "wrong-secret"))
+        val r = run(OpenstackAction.Action.EnsureNetwork(bad))
+        check(
+          "neutron: a refused login is an error that hides the password",
+          r.error.contains("ensure network provider") &&
+            r.error.contains("token request for admin failed: HTTP 401") &&
+            !r.error.contains("wrong-secret") && r.completed == 0,
+          r.toString
+        )
+      }
+
+      val dead = new FakeCloud("adminpw")
+      val deadUrl = dead.url
+      dead.stop()
+      val seenNet = TypedNeutron.observeNetwork(
+        deadUrl,
+        netArgs(network(deadUrl))
+      )
+      val seenGroup =
+        TypedNeutron.observeSecurityGroup(deadUrl, groupArgs("tcp:22"))
+      check(
+        "neutron: a cloud that is not there is no, with a reason",
+        List(seenNet, seenGroup).forall(s =>
+          s.get("exists").contains("no") && s.get("matches").contains("no") &&
+            s.get("why").exists(_.nonEmpty)
+        ),
+        s"$seenNet $seenGroup"
+      )
+
+      val url = "http://127.0.0.1:1"
+      def net(f: EnsureOpenstackNetwork => EnsureOpenstackNetwork) =
+        OpenstackAction.Action.EnsureNetwork(f(network(url)))
+      def sg(f: EnsureOpenstackSecurityGroup => EnsureOpenstackSecurityGroup) =
+        OpenstackAction.Action.EnsureSecurityGroup(f(group(url)))
+      val refused = List(
+        "cidr" -> net(n =>
+          n.copy(subnet = n.subnet.map(_.copy(cidr = "10.0.0.0/24; rm")))
+        ),
+        "gateway" -> net(n =>
+          n.copy(subnet = n.subnet.map(_.copy(gateway = "gw")))
+        ),
+        "pool" -> net(n =>
+          n.copy(subnet = n.subnet.map(_.copy(poolEnd = "")))
+        ),
+        "name" -> net(_.copy(name = "a b")),
+        "flat" -> net(_.copy(flat = "x/y")),
+        "project" -> net(_.copy(project = "")),
+        "protocol" -> sg(_.copy(rules = List(SecurityGroupRule("gre", 1)))),
+        "port" -> sg(_.copy(rules = List(SecurityGroupRule("tcp", 70000)))),
+        "group" -> sg(_.copy(name = "a;b")),
+        "remove network" -> OpenstackAction.Action.RemoveNetwork(
+          RemoveOpenstackNetwork(
+            keystone = access(url),
+            name = "a b",
+            project = "admin"
+          )
+        ),
+        "remove group" -> OpenstackAction.Action.RemoveSecurityGroup(
+          RemoveOpenstackSecurityGroup(
+            keystone = access(url),
+            name = "g",
+            project = "a b"
+          )
+        )
+      )
+      check(
+        "neutron: invalid requests are refused before any call",
+        refused.forall((_, a) => run(a).error.nonEmpty),
+        refused.filter((_, a) => run(a).error.isEmpty).map(_._1).toString
+      )
+      check(
+        "neutron: reads refuse a CIDR or a port that is not one",
+        scala.util
+          .Try(
+            TypedNeutron.observeNetwork(
+              url,
+              netArgs(network(url)).updated("subnet_cidr", "x")
+            )
+          )
+          .isFailure &&
+          scala.util
+            .Try(
+              TypedNeutron.observeSecurityGroup(url, groupArgs("tcp:ssh"))
+            )
+            .isFailure
+      )
+    finally
+      TypedNeutron.retryEveryMillis = oldEvery
+      TypedNeutron.retryForMillis = oldFor
 
   def main(args: Array[String]): Unit =
     val dir = Files.createTempDirectory("agent-typed-check")
@@ -1795,6 +2158,7 @@ object AgentTypedCheck:
 
     keystoneChecks()
     openstackChecks()
+    neutronChecks()
 
     // Path limits
     Files.createDirectories(dir.resolve("allowed"))

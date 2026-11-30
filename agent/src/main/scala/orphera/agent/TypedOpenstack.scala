@@ -17,10 +17,11 @@ import Fixed.*
 import MiniJson.*
 import TypedKeystone.{Answer, requestTimeout}
 
-/** ApplyOpenstack: makes Nova flavors and key pairs, or removes them, by
-  * calling the cloud's own HTTPS API itself (a token from Keystone, then Nova
-  * from the catalogue), with the CA file the request names: no script and no
-  * helper on the node. It is its own policy operation, `apply-openstack`, since
+/** ApplyOpenstack: makes Nova flavors and key pairs and Neutron networks and
+  * security groups (the latter in `TypedNeutron`), or removes them, by calling
+  * the cloud's own HTTPS API itself (a token from Keystone, then Nova or
+  * Neutron from the catalogue), with the CA file the request names: no script
+  * and no helper on the node. It is its own policy operation, `apply-openstack`, since
   * the admin password in the request is the cloud's. The same as the Go agent
   * (`applyopenstack.go`); keep the two the same. The two reads
   * (`openstack_flavor`, `openstack_keypair`) are ObserveNode kinds.
@@ -34,6 +35,14 @@ object TypedOpenstack:
       s"ensure key pair ${x.name}"
     case OpenstackAction.Action.RemoveKeypair(x) =>
       s"remove key pair ${x.name}"
+    case OpenstackAction.Action.EnsureNetwork(x) =>
+      s"ensure network ${x.name}"
+    case OpenstackAction.Action.RemoveNetwork(x) =>
+      s"remove network ${x.name}"
+    case OpenstackAction.Action.EnsureSecurityGroup(x) =>
+      s"ensure security group ${x.name}"
+    case OpenstackAction.Action.RemoveSecurityGroup(x) =>
+      s"remove security group ${x.name}"
     case _ => "unknown action"
 
   def apply(actions: List[OpenstackAction]): ApplyReply =
@@ -101,9 +110,17 @@ object TypedOpenstack:
       TypedKeystone.scrub(List(access.adminPassword, r.password)) {
         removeKeypair(access, r)
       }
+    case OpenstackAction.Action.EnsureNetwork(e) =>
+      TypedNeutron.ensureNetwork(e)
+    case OpenstackAction.Action.RemoveNetwork(r) =>
+      TypedNeutron.removeNetwork(r)
+    case OpenstackAction.Action.EnsureSecurityGroup(e) =>
+      TypedNeutron.ensureSecurityGroup(e)
+    case OpenstackAction.Action.RemoveSecurityGroup(r) =>
+      TypedNeutron.removeSecurityGroup(r)
     case _ => fail("an action this agent does not know")
 
-  private def httpClient(access: KeystoneAccess): HttpClient =
+  private[agent] def httpClient(access: KeystoneAccess): HttpClient =
     val builder = HttpClient
       .newBuilder()
       .proxy(
@@ -114,7 +131,7 @@ object TypedOpenstack:
       builder.sslContext(TypedKeystone.sslContext(access.ca))
     builder.build()
 
-  private def send(
+  private[agent] def send(
       http: HttpClient,
       method: String,
       url: String,
@@ -149,7 +166,10 @@ object TypedOpenstack:
   /** The public URL (no trailing slash) of the first service of the type in a
     * token document's catalogue.
     */
-  private def publicEndpoint(doc: Json, serviceType: String): Option[String] =
+  private[agent] def publicEndpoint(
+      doc: Json,
+      serviceType: String
+  ): Option[String] =
     doc
       .field("token")
       .flatMap(_.field("catalog"))
@@ -165,7 +185,7 @@ object TypedOpenstack:
   /** The message of a Nova error document, which is `{"badRequest": {"message":
     * ...}}` and the like, as a suffix.
     */
-  private def novaReason(a: Answer): String = a.body match
+  private[agent] def novaReason(a: Answer): String = a.body match
     case Obj(fields) =>
       fields.values
         .flatMap(_.field("message").flatMap(_.text))

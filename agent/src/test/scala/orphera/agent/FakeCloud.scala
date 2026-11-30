@@ -11,11 +11,13 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 import MiniJson.*
 
-/** Keystone's token call (with a catalogue that names Nova) and the parts of
-  * Nova's API the agent uses: flavors and key pairs. A token is for one user;
-  * key pairs belong to the user of the token. It records every change in
-  * `writes`. Checks only; the same as the Go agent's fake
-  * (`applyopenstack_test.go`).
+/** Keystone's token call (with a catalogue that names Nova and Neutron), its
+  * project lookup, and the parts of Nova's and Neutron's APIs the agent uses:
+  * flavors and key pairs, networks with their subnets and ports, and security
+  * groups with their rules. A token is for one user; key pairs belong to the
+  * user of the token. It records every change in `writes`. Checks only; the
+  * same as the Go agent's fake (`applyopenstack_test.go`,
+  * `applyneutron_test.go`).
   */
 final class FakeCloud(adminPassword: String):
   val users: mutable.Map[String, String] =
@@ -29,6 +31,26 @@ final class FakeCloud(adminPassword: String):
   /** user -> pair names. */
   val keypairs: mutable.Map[String, mutable.Set[String]] = mutable.Map.empty
   val writes: mutable.ListBuffer[String] = mutable.ListBuffer.empty
+
+  /** Neutron: networks, subnets and ports by id (a port or subnet names its
+    * network in `network_id`), groups by id with their rules.
+    */
+  val nets: mutable.LinkedHashMap[String, mutable.Map[String, Json]] =
+    mutable.LinkedHashMap.empty
+  val subnets: mutable.LinkedHashMap[String, Map[String, Json]] =
+    mutable.LinkedHashMap.empty
+  val ports: mutable.LinkedHashMap[String, Map[String, Json]] =
+    mutable.LinkedHashMap.empty
+  val groups: mutable.LinkedHashMap[String, Map[String, Json]] =
+    mutable.LinkedHashMap.empty
+  private val groupRules = mutable.Map.empty[String, mutable.ListBuffer[Json]]
+
+  /** How many deletes of a network are answered as "still in use" first, and
+    * whether a security group is refused as in use.
+    */
+  @volatile var busy: Int = 0
+  @volatile var groupInUse: Boolean = false
+  private var counter = 0
   private val tokens = mutable.Map.empty[String, String]
 
   private val server =
@@ -107,6 +129,17 @@ final class FakeCloud(adminPassword: String):
                         strings("interface" -> "public", "url" -> s"$url/nova/")
                       )
                     )
+                  ),
+                  obj(
+                    "type" -> Str("network"),
+                    "endpoints" -> Arr(
+                      List(
+                        strings(
+                          "interface" -> "public",
+                          "url" -> s"$url/neutron"
+                        )
+                      )
+                    )
                   )
                 )
               )
@@ -124,6 +157,169 @@ final class FakeCloud(adminPassword: String):
         )
       )
 
+  private def query(x: HttpExchange): Map[String, String] =
+    Option(x.getRequestURI.getRawQuery)
+      .map(_.split("&").toList.flatMap { kv =>
+        kv.split("=", 2) match
+          case Array(k, v) =>
+            Some(
+              java.net.URLDecoder.decode(k, UTF_8) ->
+                java.net.URLDecoder.decode(v, UTF_8)
+            )
+          case _ => None
+      }.toMap)
+      .getOrElse(Map.empty)
+
+  private def projects(x: HttpExchange): Unit =
+    val name = query(x).getOrElse("name", "")
+    val found =
+      if name == "admin" || name == "service" then
+        List(strings("id" -> s"pid-$name", "name" -> name))
+      else Nil
+    send(x, 200, Some(obj("projects" -> Arr(found))))
+
+  private def newId(prefix: String): String =
+    counter += 1
+    s"$prefix-$counter"
+
+  private def text(j: Map[String, Json], key: String): String =
+    j.get(key).flatMap(_.text).getOrElse("")
+
+  private def groupDoc(id: String): Json =
+    val base = groups.getOrElse(id, Map.empty)
+    Obj(
+      base + ("security_group_rules" -> Arr(
+        groupRules.get(id).map(_.toList).getOrElse(Nil)
+      ))
+    )
+
+  private def neutron(
+      x: HttpExchange,
+      method: String,
+      path: String,
+      body: Json
+  ): Unit =
+    val q = query(x)
+    val parts =
+      path.stripPrefix("/neutron/v2.0").stripPrefix("/").split("/").toList
+    def fields(key: String): Map[String, Json] = body.field(key) match
+      case Some(Obj(f)) => f
+      case _            => Map.empty
+    (method, parts) match
+      case ("GET", List("networks")) =>
+        val found = nets.values.toList
+          .map(n => n.toMap)
+          .filter(n =>
+            text(n, "name") == q.getOrElse("name", "") &&
+              text(n, "project_id") == q.getOrElse("project_id", "")
+          )
+        send(x, 200, Some(obj("networks" -> Arr(found.map(Obj(_))))))
+      case ("POST", List("networks")) =>
+        writes += "POST /networks"
+        val id = newId("net")
+        val doc = mutable.Map.from(fields("network")) += ("id" -> Str(id))
+        if !doc.contains("provider:network_type") then
+          doc("provider:network_type") = Str("vxlan")
+        nets(id) = doc
+        send(x, 201, Some(obj("network" -> Obj(doc.toMap))))
+      case ("PUT", List("networks", id)) =>
+        writes += "PUT /networks"
+        nets.get(id) match
+          case Some(n) =>
+            n ++= fields("network")
+            send(x, 200, Some(obj("network" -> Obj(n.toMap))))
+          case None => send(x, 404)
+      case ("DELETE", List("networks", id)) =>
+        writes += "DELETE /networks"
+        if !nets.contains(id) then send(x, 404)
+        else
+          val held = ports.values.exists(p =>
+            text(p, "network_id") == id &&
+              text(p, "device_owner") != "network:dhcp"
+          )
+          if busy > 0 || held then
+            if busy > 0 then busy -= 1
+            send(
+              x,
+              409,
+              Some(
+                message(
+                  "NeutronError",
+                  "Unable to complete operation on network: there are ports in use."
+                )
+              )
+            )
+          else
+            nets.remove(id)
+            send(x, 204)
+      case ("GET", List("subnets")) =>
+        val found = subnets.values.toList.filter(s =>
+          text(s, "network_id") == q.getOrElse("network_id", "")
+        )
+        send(x, 200, Some(obj("subnets" -> Arr(found.map(Obj(_))))))
+      case ("POST", List("subnets")) =>
+        writes += "POST /subnets"
+        val id = newId("sub")
+        val doc = fields("subnet") + ("id" -> Str(id))
+        subnets(id) = doc
+        send(x, 201, Some(obj("subnet" -> Obj(doc))))
+      case ("GET", List("ports")) =>
+        val found = ports.values.toList.filter(p =>
+          text(p, "network_id") == q.getOrElse("network_id", "")
+        )
+        send(x, 200, Some(obj("ports" -> Arr(found.map(Obj(_))))))
+      case ("DELETE", List("ports", id)) =>
+        writes += s"DELETE /ports/$id"
+        ports.remove(id)
+        send(x, 204)
+      case ("GET", List("security-groups")) =>
+        val found = groups.keys.toList
+          .filter(id =>
+            text(groups.getOrElse(id, Map.empty), "name") ==
+              q.getOrElse("name", "") &&
+              text(groups.getOrElse(id, Map.empty), "project_id") ==
+              q.getOrElse("project_id", "")
+          )
+          .map(groupDoc)
+        send(x, 200, Some(obj("security_groups" -> Arr(found))))
+      case ("POST", List("security-groups")) =>
+        writes += "POST /security-groups"
+        val id = newId("sg")
+        groups(id) = fields("security_group") + ("id" -> Str(id))
+        // Neutron gives a new group its egress rules.
+        groupRules(id) = mutable.ListBuffer(
+          obj(
+            "direction" -> Str("egress"),
+            "protocol" -> Nul,
+            "port_range_min" -> Nul
+          )
+        )
+        send(x, 201, Some(obj("security_group" -> groupDoc(id))))
+      case ("DELETE", List("security-groups", id)) =>
+        writes += "DELETE /security-groups"
+        if groupInUse then
+          send(
+            x,
+            409,
+            Some(message("NeutronError", "Security Group is still in use."))
+          )
+        else
+          groups.remove(id)
+          groupRules.remove(id)
+          send(x, 204)
+      case ("POST", List("security-group-rules")) =>
+        val rule = fields("security_group_rule")
+        val port = rule.get("port_range_min") match
+          case Some(Num(d)) => d
+          case _            => ""
+        writes += s"POST /security-group-rules ${text(rule, "protocol")} $port"
+        groupRules.get(text(rule, "security_group_id")) match
+          case Some(l) =>
+            l += Obj(rule)
+            send(x, 201, Some(obj("security_group_rule" -> Obj(rule))))
+          case None => send(x, 404)
+      case _ => send(x, 404)
+
   private def handle(x: HttpExchange): Unit = synchronized {
     val method = x.getRequestMethod
     val path = x.getRequestURI.getPath
@@ -135,7 +331,10 @@ final class FakeCloud(adminPassword: String):
       tokens.get(token.getOrElse("")) match
         case None       => send(x, 401)
         case Some(user) =>
-          if !path.startsWith("/nova/v2.1") then send(x, 404)
+          if path == "/v3/projects" && method == "GET" then projects(x)
+          else if path.startsWith("/neutron/v2.0/") then
+            neutron(x, method, path, body)
+          else if !path.startsWith("/nova/v2.1") then send(x, 404)
           else
             val parts =
               path.stripPrefix("/nova/v2.1").stripPrefix("/").split("/").toList

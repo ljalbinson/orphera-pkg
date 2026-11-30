@@ -69,6 +69,10 @@ object Observe:
     case "openstack_flavor"  => TypedOpenstack.observeFlavor(it.target, it.args)
     case "openstack_keypair" =>
       TypedOpenstack.observeKeypair(it.target, it.args)
+    case "openstack_network" =>
+      TypedNeutron.observeNetwork(it.target, it.args)
+    case "openstack_security_group" =>
+      TypedNeutron.observeSecurityGroup(it.target, it.args)
     case "rabbit_exists" =>
       TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other => fail(s"unknown kind of observation: '$other'")

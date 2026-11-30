@@ -17,12 +17,13 @@ import (
 	"github.com/ljalbinson/orphera-pkg/agent-go/internal/pb"
 )
 
-// ApplyOpenstack makes Nova flavors and key pairs, or removes them, by calling
-// the cloud's own HTTPS API itself (a token from Keystone, then Nova from the
-// catalogue), with the CA file the request names: no script and no helper on
-// the node. It is its own policy operation, `apply-openstack`, since the admin
-// password in the request is the cloud's. It stops at the first action that
-// fails and says how far it got.
+// ApplyOpenstack makes Nova flavors and key pairs and Neutron networks and
+// security groups, or removes them, by calling the cloud's own HTTPS API itself
+// (a token from Keystone, then Nova or Neutron from the catalogue), with the CA
+// file the request names: no script and no helper on the node. It is its own
+// policy operation, `apply-openstack`, since the admin password in the request
+// is the cloud's. It stops at the first action that fails and says how far it
+// got.
 func (s *Service) ApplyOpenstack(ctx context.Context, req *pb.ApplyOpenstackRequest) (*pb.ApplyReply, error) {
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
@@ -45,6 +46,14 @@ func describeOpenstackAction(a *pb.OpenstackAction) string {
 		return "ensure key pair " + x.EnsureKeypair.Name
 	case *pb.OpenstackAction_RemoveKeypair:
 		return "remove key pair " + x.RemoveKeypair.Name
+	case *pb.OpenstackAction_EnsureNetwork:
+		return "ensure network " + x.EnsureNetwork.Name
+	case *pb.OpenstackAction_RemoveNetwork:
+		return "remove network " + x.RemoveNetwork.Name
+	case *pb.OpenstackAction_EnsureSecurityGroup:
+		return "ensure security group " + x.EnsureSecurityGroup.Name
+	case *pb.OpenstackAction_RemoveSecurityGroup:
+		return "remove security group " + x.RemoveSecurityGroup.Name
 	}
 	return "unknown action"
 }
@@ -124,6 +133,42 @@ func applyOneOpenstack(a *pb.OpenstackAction) error {
 			return err
 		}
 		return scrubKeystone(removeKeypair(r), []string{r.Keystone.AdminPassword, r.Password})
+	case *pb.OpenstackAction_EnsureNetwork:
+		e := x.EnsureNetwork
+		if err := validateKeystoneAccess(e.Keystone); err != nil {
+			return err
+		}
+		if err := validateNetworkSpec(e.Name, e.Project, e.Flat, e.Subnet); err != nil {
+			return err
+		}
+		return scrubKeystone(ensureNetwork(e), []string{e.Keystone.AdminPassword})
+	case *pb.OpenstackAction_RemoveNetwork:
+		r := x.RemoveNetwork
+		if err := validateKeystoneAccess(r.Keystone); err != nil {
+			return err
+		}
+		if err := validateNetworkSpec(r.Name, r.Project, "", nil); err != nil {
+			return err
+		}
+		return scrubKeystone(removeNetwork(r), []string{r.Keystone.AdminPassword})
+	case *pb.OpenstackAction_EnsureSecurityGroup:
+		e := x.EnsureSecurityGroup
+		if err := validateKeystoneAccess(e.Keystone); err != nil {
+			return err
+		}
+		if err := validateSecurityGroupSpec(e.Name, e.Project, e.Rules); err != nil {
+			return err
+		}
+		return scrubKeystone(ensureSecurityGroup(e), []string{e.Keystone.AdminPassword})
+	case *pb.OpenstackAction_RemoveSecurityGroup:
+		r := x.RemoveSecurityGroup
+		if err := validateKeystoneAccess(r.Keystone); err != nil {
+			return err
+		}
+		if err := validateSecurityGroupSpec(r.Name, r.Project, nil); err != nil {
+			return err
+		}
+		return scrubKeystone(removeSecurityGroup(r), []string{r.Keystone.AdminPassword})
 	}
 	return fmt.Errorf("an action this agent does not know")
 }

@@ -122,6 +122,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeOpenstackFlavor(it.Target, it.Args)
 	case "openstack_keypair":
 		return observeOpenstackKeypair(it.Target, it.Args)
+	case "openstack_network":
+		return observeOpenstackNetwork(it.Target, it.Args)
+	case "openstack_security_group":
+		return observeOpenstackSecurityGroup(it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

@@ -240,7 +240,15 @@ message Event {
 // to both, with why). For openstack_keypair (a Nova key pair of that name exists
 // for the user) target is the base URL and args has ca, admin_password, name,
 // project and, for a user other than admin, user and password; the value is
-// exists yes/no (no, with why, when Keystone cannot be reached).
+// exists yes/no (no, with why, when Keystone cannot be reached). For
+// openstack_network (a Neutron network of that name in the project exists and
+// is as wanted) target is the base URL and args has ca, admin_password, name,
+// project, flat (empty: any), shared and external (true/false) and subnet_cidr
+// (empty: no subnet wanted); the values are exists yes/no and matches yes/no. For
+// openstack_security_group (a group of that name in the project exists with
+// every rule wanted) args has ca, admin_password, name, project and rules
+// (comma separated protocol:port, the port empty for none); the values are
+// exists and matches. A cloud that cannot be reached is no to both, with why.
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -690,12 +698,71 @@ message RemoveOpenstackKeypair {
   string project = 5;
 }
 
+// The IPv4 subnet of a network. An empty gateway means none; an empty
+// pool_start means the whole range.
+message OpenstackSubnet {
+  string name = 1;
+  string cidr = 2;
+  string gateway = 3;
+  string pool_start = 4;
+  string pool_end = 5;
+  bool dhcp = 6;
+}
+
+// A network of a project (and its subnet, when one is given), made as the admin
+// user. A non-empty flat makes it a flat provider network on that physical
+// network. An existing network of the name has its shared and external flags
+// put right; one that is not flat on `flat`, or has a subnet of another CIDR, is
+// an error.
+message EnsureOpenstackNetwork {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string project = 3;
+  string flat = 4;
+  bool shared = 5;
+  bool external = 6;
+  OpenstackSubnet subnet = 7;      // absent: no subnet
+}
+
+// Removes the network's ports (except the DHCP ones) and the network, retrying
+// for up to two minutes while Neutron still holds it.
+message RemoveOpenstackNetwork {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string project = 3;
+}
+
+// An ingress rule from anywhere (IPv4): protocol tcp, udp or icmp, and a port
+// (0 for none).
+message SecurityGroupRule {
+  string protocol = 1;
+  int32 port = 2;
+}
+
+message EnsureOpenstackSecurityGroup {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string project = 3;
+  string description = 4;
+  repeated SecurityGroupRule rules = 5;
+}
+
+message RemoveOpenstackSecurityGroup {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string project = 3;
+}
+
 message OpenstackAction {
   oneof action {
     EnsureOpenstackFlavor ensure_flavor = 1;
     RemoveOpenstackFlavor remove_flavor = 2;
     EnsureOpenstackKeypair ensure_keypair = 3;
     RemoveOpenstackKeypair remove_keypair = 4;
+    EnsureOpenstackNetwork ensure_network = 5;
+    RemoveOpenstackNetwork remove_network = 6;
+    EnsureOpenstackSecurityGroup ensure_security_group = 7;
+    RemoveOpenstackSecurityGroup remove_security_group = 8;
   }
 }
 

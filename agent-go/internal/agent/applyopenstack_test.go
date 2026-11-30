@@ -29,6 +29,7 @@ type fakeCloud struct {
 	flavors  map[string]map[string]any    // id -> the flavor document
 	keypairs map[string]map[string]string // user -> name -> public key
 	writes   []string
+	neutron  fakeNeutron
 }
 
 func newFakeCloud(adminPassword string) *fakeCloud {
@@ -38,6 +39,7 @@ func newFakeCloud(adminPassword string) *fakeCloud {
 		tokens:   map[string]string{},
 		flavors:  map[string]map[string]any{},
 		keypairs: map[string]map[string]string{},
+		neutron:  newFakeNeutron(),
 	}
 }
 
@@ -77,6 +79,7 @@ func (c *fakeCloud) login(w http.ResponseWriter, body map[string]any) {
 			map[string]any{"interface": "internal", "url": c.url + "/wrong"},
 			map[string]any{"interface": "public", "url": c.url + "/nova/"},
 		}},
+		map[string]any{"type": "network", "endpoints": []any{map[string]any{"interface": "public", "url": c.url + "/neutron"}}},
 	}}})
 }
 
@@ -93,6 +96,14 @@ func (c *fakeCloud) handler() http.Handler {
 		user, ok := c.tokens[r.Header.Get("X-Auth-Token")]
 		if !ok {
 			c.reply(w, 401, nil)
+			return
+		}
+		if r.URL.Path == "/v3/projects" && r.Method == "GET" {
+			c.projects(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/neutron/v2.0/") {
+			c.serveNeutron(w, r, body)
 			return
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/nova/v2.1")
@@ -391,4 +402,12 @@ func TestApplyOpenstackOperation(t *testing.T) {
 	if got := operationOf("ApplyOpenstack"); got != "apply-openstack" {
 		t.Errorf("operation %q", got)
 	}
+}
+
+// newClosedURL is the address of a server that has been shut down.
+func newClosedURL() string {
+	s := httptest.NewServer(http.NotFoundHandler())
+	url := s.URL
+	s.Close()
+	return url
 }
