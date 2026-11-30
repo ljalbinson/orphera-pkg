@@ -45,6 +45,7 @@ const (
 	Agent_ApplyDatabase_FullMethodName     = "/orphera.common.Agent/ApplyDatabase"
 	Agent_ApplyRabbit_FullMethodName       = "/orphera.common.Agent/ApplyRabbit"
 	Agent_ApplyContainers_FullMethodName   = "/orphera.common.Agent/ApplyContainers"
+	Agent_ApplyKeystone_FullMethodName     = "/orphera.common.Agent/ApplyKeystone"
 )
 
 // AgentClient is the client API for Agent service.
@@ -75,6 +76,7 @@ type AgentClient interface {
 	ApplyDatabase(ctx context.Context, in *ApplyDatabaseRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplyRabbit(ctx context.Context, in *ApplyRabbitRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplyContainers(ctx context.Context, in *ApplyContainersRequest, opts ...grpc.CallOption) (*ApplyReply, error)
+	ApplyKeystone(ctx context.Context, in *ApplyKeystoneRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 }
 
 type agentClient struct {
@@ -391,6 +393,16 @@ func (c *agentClient) ApplyContainers(ctx context.Context, in *ApplyContainersRe
 	return out, nil
 }
 
+func (c *agentClient) ApplyKeystone(ctx context.Context, in *ApplyKeystoneRequest, opts ...grpc.CallOption) (*ApplyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyReply)
+	err := c.cc.Invoke(ctx, Agent_ApplyKeystone_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -419,6 +431,7 @@ type AgentServer interface {
 	ApplyDatabase(context.Context, *ApplyDatabaseRequest) (*ApplyReply, error)
 	ApplyRabbit(context.Context, *ApplyRabbitRequest) (*ApplyReply, error)
 	ApplyContainers(context.Context, *ApplyContainersRequest) (*ApplyReply, error)
+	ApplyKeystone(context.Context, *ApplyKeystoneRequest) (*ApplyReply, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -500,6 +513,9 @@ func (UnimplementedAgentServer) ApplyRabbit(context.Context, *ApplyRabbitRequest
 }
 func (UnimplementedAgentServer) ApplyContainers(context.Context, *ApplyContainersRequest) (*ApplyReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ApplyContainers not implemented")
+}
+func (UnimplementedAgentServer) ApplyKeystone(context.Context, *ApplyKeystoneRequest) (*ApplyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ApplyKeystone not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -894,6 +910,24 @@ func _Agent_ApplyContainers_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_ApplyKeystone_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyKeystoneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ApplyKeystone(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ApplyKeystone_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ApplyKeystone(ctx, req.(*ApplyKeystoneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -964,6 +998,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyContainers",
 			Handler:    _Agent_ApplyContainers_Handler,
+		},
+		{
+			MethodName: "ApplyKeystone",
+			Handler:    _Agent_ApplyKeystone_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

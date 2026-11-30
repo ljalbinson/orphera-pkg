@@ -4,10 +4,9 @@ package orphera.agent
 
 import scala.annotation.tailrec
 
-/** A JSON reader and writer small enough to need no library: the agent talks
-  * to one API (Keystone's) and only has to read what it answers and write what
-  * it asks. Numbers are kept as their text, since nothing here computes with
-  * them.
+/** A JSON reader and writer small enough to need no library: the agent talks to
+  * one API (Keystone's) and only has to read what it answers and write what it
+  * asks. Numbers are kept as their text, since nothing here computes with them.
   */
 object MiniJson:
 
@@ -50,8 +49,7 @@ object MiniJson:
       val value = reader.value()
       reader.skipSpace()
       if reader.atEnd then Some(value) else None
-    catch
-      case _: Malformed => None
+    catch case _: Malformed => None
 
   private final class Reader(text: String):
     private var pos = 0
@@ -78,14 +76,14 @@ object MiniJson:
     def value(): Json =
       skipSpace()
       peek match
-        case '{'                          => objectValue()
-        case '['                          => arrayValue()
-        case '"'                          => Str(string())
-        case 't'                          => literal("true", Bool(true))
-        case 'f'                          => literal("false", Bool(false))
-        case 'n'                          => literal("null", Nul)
+        case '{'                        => objectValue()
+        case '['                        => arrayValue()
+        case '"'                        => Str(string())
+        case 't'                        => literal("true", Bool(true))
+        case 'f'                        => literal("false", Bool(false))
+        case 'n'                        => literal("null", Nul)
         case c if c == '-' || c.isDigit => number()
-        case _                            => throw new Malformed
+        case _                          => throw new Malformed
 
     private def number(): Json =
       val start = pos
@@ -176,11 +174,11 @@ object MiniJson:
   def quote(s: String): String =
     val out = new StringBuilder("\"")
     s.foreach {
-      case '"'  => out.append("\\\"")
-      case '\\' => out.append("\\\\")
-      case '\n' => out.append("\\n")
-      case '\r' => out.append("\\r")
-      case '\t' => out.append("\\t")
+      case '"'          => out.append("\\\"")
+      case '\\'         => out.append("\\\\")
+      case '\n'         => out.append("\\n")
+      case '\r'         => out.append("\\r")
+      case '\t'         => out.append("\\t")
       case c if c < ' ' =>
         out.append("\\u").append("%04x".format(c.toInt))
       case c => out.append(c)
@@ -188,10 +186,10 @@ object MiniJson:
     out.append('"').toString
 
   def render(json: Json): String = json match
-    case Str(v)    => quote(v)
-    case Num(d)    => d
-    case Bool(b)   => b.toString
-    case Nul       => "null"
-    case Arr(vs)   => vs.map(render).mkString("[", ",", "]")
-    case Obj(fs)   =>
+    case Str(v)  => quote(v)
+    case Num(d)  => d
+    case Bool(b) => b.toString
+    case Nul     => "null"
+    case Arr(vs) => vs.map(render).mkString("[", ",", "]")
+    case Obj(fs) =>
       fs.map((k, v) => s"${quote(k)}:${render(v)}").mkString("{", ",", "}")

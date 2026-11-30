@@ -119,7 +119,9 @@ object AgentTypedCheck:
       check(
         "keystone: the project, the user and its password",
         project.isDefined && user.exists(u =>
-          k.users(u)("password") == "pw1" && k.users(u)("domain_id") == "default"
+          k.users(u)("password") == "pw1" && k.users(u)(
+            "domain_id"
+          ) == "default"
         ),
         k.users.toString
       )
@@ -191,7 +193,8 @@ object AgentTypedCheck:
         before.toString
       )
       run(ens(e))
-      k.users(k.idOf(k.users, "name", "nova").getOrElse(""))("password") = "other"
+      k.users(k.idOf(k.users, "name", "nova").getOrElse(""))("password") =
+        "other"
       check(
         "keystone: a changed password is no",
         registered(e).get("registered").contains("no")
@@ -245,7 +248,9 @@ object AgentTypedCheck:
         url,
         "heat",
         "pw",
-        List(svc("heat", "orchestration", "http://tst20:8004/v1/%(tenant_id)s")),
+        List(
+          svc("heat", "orchestration", "http://tst20:8004/v1/%(tenant_id)s")
+        ),
         domain = Some(
           KeystoneDomainSpec(
             name = "heat",
@@ -351,7 +356,8 @@ object AgentTypedCheck:
     }
 
     withKeystone { k =>
-      val bad = spec(k.url, "placement", "svc-secret", admin = "wrong-admin-secret")
+      val bad =
+        spec(k.url, "placement", "svc-secret", admin = "wrong-admin-secret")
       val r = run(ens(bad))
       check(
         "keystone: a refused admin login is an error that hides the passwords",
@@ -367,7 +373,9 @@ object AgentTypedCheck:
       )
       check(
         "keystone: it stops at the first action that fails",
-        two.completed == 1 && two.error.contains("ensure keystone entries of b"),
+        two.completed == 1 && two.error.contains(
+          "ensure keystone entries of b"
+        ),
         two.toString
       )
     }
@@ -377,7 +385,8 @@ object AgentTypedCheck:
       val u = k.url
       k.stop()
       u
-    val unreachable = spec(closed, "nova", "pw", List(svc("nova", "compute", "http://x:1")))
+    val unreachable =
+      spec(closed, "nova", "pw", List(svc("nova", "compute", "http://x:1")))
     check(
       "keystone: a Keystone that is not there is no, with a reason",
       registered(unreachable).get("registered").contains("no") &&
@@ -409,26 +418,50 @@ object AgentTypedCheck:
         withCa(garbage.toString).error.contains("no certificate in the CA file")
     )
 
-    val good = spec("https://tst6:5000", "placement", "pw", List(svc("p", "placement", "http://tst13:8780")))
+    val good = spec(
+      "https://tst6:5000",
+      "placement",
+      "pw",
+      List(svc("p", "placement", "http://tst13:8780"))
+    )
     val refusals: Map[String, EnsureKeystoneEntries] = Map(
       "no Keystone" -> good.copy(keystone = None),
-      "a Keystone URL" -> good.copy(keystone = good.keystone.map(_.copy(url = "ftp://x"))),
-      "a space in a URL" -> good.copy(keystone = good.keystone.map(_.copy(url = "https://a b:5000"))),
-      "a relative CA" -> good.copy(keystone = good.keystone.map(_.copy(ca = "ca.crt"))),
-      "an empty admin password" -> good.copy(keystone = good.keystone.map(_.copy(adminPassword = ""))),
+      "a Keystone URL" -> good.copy(keystone =
+        good.keystone.map(_.copy(url = "ftp://x"))
+      ),
+      "a space in a URL" -> good.copy(keystone =
+        good.keystone.map(_.copy(url = "https://a b:5000"))
+      ),
+      "a relative CA" -> good.copy(keystone =
+        good.keystone.map(_.copy(ca = "ca.crt"))
+      ),
+      "an empty admin password" -> good.copy(keystone =
+        good.keystone.map(_.copy(adminPassword = ""))
+      ),
       "a user name" -> good.copy(name = "a b"),
       "a project" -> good.copy(project = ""),
       "an empty password" -> good.copy(password = ""),
       "a role" -> good.copy(roles = List("a/b")),
-      "a service type" -> good.copy(services = List(svc("p", "x y", "http://h:1"))),
-      "an endpoint URL" -> good.copy(services = List(svc("p", "t", "tst13:8780"))),
-      "a domain name" -> good.copy(domain = Some(KeystoneDomainSpec(name = "a'b", admin = "x", password = "p"))),
-      "a domain admin password" -> good.copy(domain = Some(KeystoneDomainSpec(name = "a", admin = "x")))
+      "a service type" -> good.copy(services =
+        List(svc("p", "x y", "http://h:1"))
+      ),
+      "an endpoint URL" -> good.copy(services =
+        List(svc("p", "t", "tst13:8780"))
+      ),
+      "a domain name" -> good.copy(domain =
+        Some(KeystoneDomainSpec(name = "a'b", admin = "x", password = "p"))
+      ),
+      "a domain admin password" -> good.copy(domain =
+        Some(KeystoneDomainSpec(name = "a", admin = "x"))
+      )
     )
-    val notRefused = refusals.filter((_, e) =>
-      val r = run(ens(e))
-      r.error.isEmpty || r.completed != 0
-    ).keys.toList
+    val notRefused = refusals
+      .filter((_, e) =>
+        val r = run(ens(e))
+        r.error.isEmpty || r.completed != 0
+      )
+      .keys
+      .toList
     check(
       "keystone: bad names, URLs and passwords are refused before any call",
       notRefused.isEmpty,
@@ -446,22 +479,41 @@ object AgentTypedCheck:
     check(
       "keystone: bad probe arguments are refused",
       List(
-        () => TypedKeystone.observeEntries(
-          "https://tst6:5000",
-          Map("name" -> "a b", "password" -> "p", "project" -> "service", "admin_password" -> "x")
-        ),
-        () => TypedKeystone.observeEntries(
-          "https://tst6:5000",
-          Map("name" -> "a", "password" -> "p", "project" -> "service", "admin_password" -> "x", "services" -> "only\tthree\tfields")
-        ),
-        () => TypedKeystone.observeExists(
-          "file:///etc",
-          Map("name" -> "a", "admin_password" -> "x")
-        )
+        () =>
+          TypedKeystone.observeEntries(
+            "https://tst6:5000",
+            Map(
+              "name" -> "a b",
+              "password" -> "p",
+              "project" -> "service",
+              "admin_password" -> "x"
+            )
+          ),
+        () =>
+          TypedKeystone.observeEntries(
+            "https://tst6:5000",
+            Map(
+              "name" -> "a",
+              "password" -> "p",
+              "project" -> "service",
+              "admin_password" -> "x",
+              "services" -> "only\tthree\tfields"
+            )
+          ),
+        () =>
+          TypedKeystone.observeExists(
+            "file:///etc",
+            Map("name" -> "a", "admin_password" -> "x")
+          )
       ).forall(f => scala.util.Try(f()).isFailure)
     )
     withKeystone { k =>
-      val e = spec(k.url, "cinder", "pw", List(svc("cinder", "volumev3", "http://tst10:8776")))
+      val e = spec(
+        k.url,
+        "cinder",
+        "pw",
+        List(svc("cinder", "volumev3", "http://tst10:8776"))
+      )
       run(ens(e))
       val item = Observe.item(
         Observation(

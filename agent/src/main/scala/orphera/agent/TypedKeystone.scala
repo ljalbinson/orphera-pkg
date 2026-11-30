@@ -22,9 +22,9 @@ import orphera.common.*
 import Fixed.*
 import MiniJson.*
 
-/** ApplyKeystone: registers what a service needs in Keystone, or removes it,
-  * by calling Keystone's HTTPS API itself as the admin user, with the CA file
-  * the request names: no script and no helper on the node. It is its own policy
+/** ApplyKeystone: registers what a service needs in Keystone, or removes it, by
+  * calling Keystone's HTTPS API itself as the admin user, with the CA file the
+  * request names: no script and no helper on the node. It is its own policy
   * operation, `apply-keystone`, since the admin password in the request is the
   * cloud's. The same as the Go agent (`applykeystone.go`); keep the two the
   * same. The two reads (`keystone_entries`, `keystone_exists`) are ObserveNode
@@ -57,8 +57,8 @@ object TypedKeystone:
       if !Word.matches(n) then fail(s"not a valid $what: '$n'")
     )
 
-  /** An http or https URL with a host and no white space or control
-    * characters. The path may be a template (`%(tenant_id)s`).
+  /** An http or https URL with a host and no white space or control characters.
+    * The path may be a template (`%(tenant_id)s`).
     */
   private def needUrl(what: String, u: String): Unit =
     val schemeEnd = u.indexOf("://")
@@ -186,7 +186,9 @@ object TypedKeystone:
     private val http: HttpClient =
       val builder = HttpClient
         .newBuilder()
-        .proxy(ProxySelector.of(null)) // no proxy: the agent's environment is its own
+        .proxy(
+          ProxySelector.of(null)
+        ) // no proxy: the agent's environment is its own
         .connectTimeout(java.time.Duration.ofMillis(requestTimeout.toMillis))
       if access.url.startsWith("https://") && access.ca.nonEmpty then
         builder.sslContext(sslContext(access.ca))
@@ -216,7 +218,9 @@ object TypedKeystone:
         try http.send(builder.build(), BodyHandlers.ofString())
         catch
           case e: java.io.IOException =>
-            fail(s"$method $path: ${Option(e.getMessage).getOrElse(e.toString)}")
+            fail(
+              s"$method $path: ${Option(e.getMessage).getOrElse(e.toString)}"
+            )
       Answer(
         response.statusCode(),
         MiniJson.parse(response.body()).getOrElse(Obj(Map.empty)),
@@ -261,8 +265,7 @@ object TypedKeystone:
 
     private def list(token: String, path: String, key: String): List[Json] =
       val r = call("GET", path, None, token)
-      if r.status != 200 then
-        fail(s"GET $path: HTTP ${r.status}${r.reason}")
+      if r.status != 200 then fail(s"GET $path: HTTP ${r.status}${r.reason}")
       r.body.field(key).map(_.items).getOrElse(Nil)
 
     /** The first item of a list, or None when it is empty. */
@@ -403,7 +406,9 @@ object TypedKeystone:
           "services",
           s"/services?type=${esc(sv.serviceType)}",
           "services",
-          obj("service" -> strings("name" -> sv.name, "type" -> sv.serviceType)),
+          obj(
+            "service" -> strings("name" -> sv.name, "type" -> sv.serviceType)
+          ),
           "service",
           s"service ${sv.serviceType}"
         )
@@ -485,8 +490,9 @@ object TypedKeystone:
           )
       }
       e.services.foreach { sv =>
-        val service = find(tok, s"/services?type=${esc(sv.serviceType)}", "services")
-          .getOrElse(fail(s"no service of type ${sv.serviceType}"))
+        val service =
+          find(tok, s"/services?type=${esc(sv.serviceType)}", "services")
+            .getOrElse(fail(s"no service of type ${sv.serviceType}"))
         Interfaces.foreach { iface =>
           val ok = find(
             tok,
@@ -536,8 +542,8 @@ object TypedKeystone:
             list(tok, s"/users?domain_id=${esc(id)}", "users").foreach(u =>
               delete(tok, s"/users/${idOf(u)}", s"user ${nameOf(u)}")
             )
-            list(tok, s"/projects?domain_id=${esc(id)}", "projects").foreach(p =>
-              delete(tok, s"/projects/${idOf(p)}", s"project ${nameOf(p)}")
+            list(tok, s"/projects?domain_id=${esc(id)}", "projects").foreach(
+              p => delete(tok, s"/projects/${idOf(p)}", s"project ${nameOf(p)}")
             )
             val off = call(
               "PATCH",
@@ -585,8 +591,8 @@ object TypedKeystone:
     }
 
   /** Whether a registration is in place, as the script's `check` did. A
-    * Keystone that cannot be reached, or that refuses a login, is "no", with the
-    * reason: it is how a cloud still to be built looks.
+    * Keystone that cannot be reached, or that refuses a login, is "no", with
+    * the reason: it is how a cloud still to be built looks.
     */
   def observeEntries(
       target: String,
@@ -615,7 +621,8 @@ object TypedKeystone:
         new Client(access).check(e)
       }
       Map("registered" -> "yes")
-    catch case f: ApplyFailure => Map("registered" -> "no", "why" -> f.getMessage)
+    catch
+      case f: ApplyFailure => Map("registered" -> "no", "why" -> f.getMessage)
 
   /** Whether anything of a registration is still there. A Keystone that cannot
     * be reached is "no", with the reason: nothing can be removed from it.

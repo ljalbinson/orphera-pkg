@@ -40,7 +40,8 @@ final class FakeKeystone(adminPassword: String):
   val endpoints: Store = store()
 
   /** "project/<id>/<user>/<role>" and "domain/<id>/<user>/<role>". */
-  val grants: mutable.Set[String] = mutable.Set("project/p-admin/u-admin/r-admin")
+  val grants: mutable.Set[String] =
+    mutable.Set("project/p-admin/u-admin/r-admin")
   val writes: mutable.ListBuffer[String] = mutable.ListBuffer.empty
   private val tokens = mutable.Set.empty[String]
   private var next = 0
@@ -77,7 +78,9 @@ final class FakeKeystone(adminPassword: String):
 
   private def shown(id: String, m: collection.Map[String, String]): Json =
     Obj(
-      m.toMap.collect { case (k, v) if k != "password" => k -> (Str(v): Json) } +
+      m.toMap.collect {
+        case (k, v) if k != "password" => k -> (Str(v): Json)
+      } +
         ("id" -> (Str(id): Json))
     )
 
@@ -89,8 +92,9 @@ final class FakeKeystone(adminPassword: String):
       .filter(_.nonEmpty)
       .map(_.split("=", 2).toList)
       .map {
-        case List(k, v) => URLDecoder.decode(k, UTF_8) -> URLDecoder.decode(v, UTF_8)
-        case other      => URLDecoder.decode(other.mkString, UTF_8) -> ""
+        case List(k, v) =>
+          URLDecoder.decode(k, UTF_8) -> URLDecoder.decode(v, UTF_8)
+        case other => URLDecoder.decode(other.mkString, UTF_8) -> ""
       }
       .toMap
 
@@ -101,12 +105,13 @@ final class FakeKeystone(adminPassword: String):
       parse(new String(x.getRequestBody.readAllBytes(), UTF_8))
         .getOrElse(Obj(Map.empty))
     val parts = path.stripPrefix("/").split("/").toList
-    val token = Option(x.getRequestHeaders.getFirst("X-Auth-Token")).getOrElse("")
+    val token =
+      Option(x.getRequestHeaders.getFirst("X-Auth-Token")).getOrElse("")
     if path == "/auth/tokens" && method == "POST" then login(x, body)
     else if !tokens.contains(token) then send(x, 401)
     else
       (method, parts) match
-        case ("GET", List(c)) => get(x, c, query(x))
+        case ("GET", List(c))  => get(x, c, query(x))
         case ("POST", List(c)) =>
           writes += s"POST $path"
           post(x, c, body)
@@ -143,17 +148,25 @@ final class FakeKeystone(adminPassword: String):
             u("password") == text(user, "password") =>
         id
     }
-    val scope = body.field("auth").flatMap(_.field("scope")).flatMap(_.field("project"))
+    val scope =
+      body.field("auth").flatMap(_.field("scope")).flatMap(_.field("project"))
     def scoped(userId: String): Boolean = scope.forall { sc =>
       val name = sc.field("name").flatMap(_.text).getOrElse("")
       projects.exists((pid, p) =>
-        p("name") == name && grants.exists(_.startsWith(s"project/$pid/$userId/"))
+        p("name") == name && grants.exists(
+          _.startsWith(s"project/$pid/$userId/")
+        )
       )
     }
     found match
       case Some(id) if scoped(id) =>
         tokens += s"tok-$id"
-        send(x, 201, obj("token" -> obj()), Map("X-Subject-Token" -> s"tok-$id"))
+        send(
+          x,
+          201,
+          obj("token" -> obj()),
+          Map("X-Subject-Token" -> s"tok-$id")
+        )
       case _ =>
         send(
           x,
@@ -179,9 +192,9 @@ final class FakeKeystone(adminPassword: String):
       collection: String,
       q: Map[String, String]
   ): Unit =
-    val items = storeOf(collection).toList.flatMap(_.toList).filter((_, m) =>
-      q.forall((k, v) => m.get(k).contains(v))
-    )
+    val items = storeOf(collection).toList
+      .flatMap(_.toList)
+      .filter((_, m) => q.forall((k, v) => m.get(k).contains(v)))
     send(
       x,
       200,
@@ -225,10 +238,16 @@ final class FakeKeystone(adminPassword: String):
       case Some(m) =>
         collection match
           case "users" =>
-            body.field("user").flatMap(_.field("password")).flatMap(_.text)
+            body
+              .field("user")
+              .flatMap(_.field("password"))
+              .flatMap(_.text)
               .foreach(p => m("password") = p)
           case "endpoints" =>
-            body.field("endpoint").flatMap(_.field("url")).flatMap(_.text)
+            body
+              .field("endpoint")
+              .flatMap(_.field("url"))
+              .flatMap(_.text)
               .foreach(u => m("url") = u)
           case "domains" =>
             body.field("domain").flatMap(_.field("enabled")) match
