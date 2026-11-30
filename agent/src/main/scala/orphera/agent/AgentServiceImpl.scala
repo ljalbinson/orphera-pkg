@@ -176,6 +176,12 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     IO.blocking(TypedContainers.apply(request.actions.toList))
 
+  def applyKeystone(
+      request: ApplyKeystoneRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.blocking(TypedKeystone.apply(request.actions.toList))
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

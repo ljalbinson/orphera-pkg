@@ -64,6 +64,8 @@ object Observe:
       TypedRabbit.observeAccount(it.target, it.args)
     case "container"        => TypedContainers.observeContainer(it.target)
     case "container_images" => TypedContainers.observeImages(it.target)
+    case "keystone_entries" => TypedKeystone.observeEntries(it.target, it.args)
+    case "keystone_exists"  => TypedKeystone.observeExists(it.target, it.args)
     case "rabbit_exists"    =>
       TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other => fail(s"unknown kind of observation: '$other'")

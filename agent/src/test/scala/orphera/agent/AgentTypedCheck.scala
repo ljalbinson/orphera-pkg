@@ -35,6 +35,511 @@ object AgentTypedCheck:
   private def text(p: Path): String =
     new String(Files.readAllBytes(p), StandardCharsets.UTF_8)
 
+  /** ApplyKeystone and its two reads, against a fake Keystone. */
+  private def keystoneChecks(): Unit =
+    def spec(
+        url: String,
+        name: String,
+        password: String,
+        services: List[KeystoneServiceSpec] = Nil,
+        roles: List[String] = Nil,
+        domain: Option[KeystoneDomainSpec] = None,
+        admin: String = "adminpw"
+    ): EnsureKeystoneEntries =
+      EnsureKeystoneEntries(
+        keystone = Some(KeystoneAccess(url = url, adminPassword = admin)),
+        name = name,
+        password = password,
+        project = "service",
+        roles = roles,
+        services = services,
+        domain = domain
+      )
+    def svc(name: String, kind: String, url: String): KeystoneServiceSpec =
+      KeystoneServiceSpec(name = name, serviceType = kind, url = url)
+    def run(actions: KeystoneAction.Action*): ApplyReply =
+      TypedKeystone.apply(actions.toList.map(a => KeystoneAction(a)))
+    def ens(e: EnsureKeystoneEntries): KeystoneAction.Action =
+      KeystoneAction.Action.Ensure(e)
+    def rm(r: RemoveKeystoneEntries): KeystoneAction.Action =
+      KeystoneAction.Action.Remove(r)
+    def registered(e: EnsureKeystoneEntries): Map[String, String] =
+      val lines = e.services.map(s =>
+        List(s.name, s.serviceType, s.url, s.adminUrl).mkString("\t")
+      )
+      val domainArgs = e.domain.toList.flatMap(d =>
+        List(
+          "domain" -> d.name,
+          "domain_admin" -> d.admin,
+          "domain_password" -> d.password
+        )
+      )
+      TypedKeystone.observeEntries(
+        e.keystone.fold("")(_.url),
+        Map(
+          "admin_password" -> e.keystone.fold("")(_.adminPassword),
+          "name" -> e.name,
+          "password" -> e.password,
+          "project" -> e.project,
+          "roles" -> e.roles.mkString(","),
+          "services" -> lines.mkString("\n")
+        ) ++ domainArgs
+      )
+    def exists(r: RemoveKeystoneEntries): Map[String, String] =
+      TypedKeystone.observeExists(
+        r.keystone.fold("")(_.url),
+        Map(
+          "admin_password" -> r.keystone.fold("")(_.adminPassword),
+          "name" -> r.name,
+          "service_types" -> r.serviceTypes.mkString(","),
+          "domain" -> r.domain
+        )
+      )
+    def withKeystone(body: FakeKeystone => Unit): Unit =
+      val k = new FakeKeystone("adminpw")
+      try body(k)
+      finally k.stop()
+
+    withKeystone { k =>
+      val e = spec(
+        k.url,
+        "placement",
+        "pw1",
+        List(svc("placement", "placement", "http://tst13:8780")),
+        List("reader")
+      )
+      val r = run(ens(e))
+      check(
+        "keystone: ensure makes the entries",
+        r.error.isEmpty && r.completed == 1,
+        r.toString
+      )
+      val project = k.idOf(k.projects, "name", "service")
+      val user = k.idOf(k.users, "name", "placement")
+      check(
+        "keystone: the project, the user and its password",
+        project.isDefined && user.exists(u =>
+          k.users(u)("password") == "pw1" && k.users(u)(
+            "domain_id"
+          ) == "default"
+        ),
+        k.users.toString
+      )
+      check(
+        "keystone: admin is granted in the project",
+        (for p <- project; u <- user yield k.grants(s"project/$p/$u/r-admin"))
+          .contains(true)
+      )
+      check(
+        "keystone: the extra role is made",
+        k.idOf(k.roles, "name", "reader").isDefined
+      )
+      check(
+        "keystone: the service has its three endpoints at the URL",
+        k.services.size == 1 && k.endpoints.size == 3 &&
+          k.endpoints.values.forall(ep =>
+            ep("url") == "http://tst13:8780" && ep("region_id") == "RegionOne"
+          ) &&
+          k.endpoints.values.map(_("interface")).toSet ==
+          Set("public", "internal", "admin"),
+        k.endpoints.toString
+      )
+      check(
+        "keystone: the check passes after ensure",
+        registered(e) == Map("registered" -> "yes"),
+        registered(e).toString
+      )
+      k.writes.clear()
+      check(
+        "keystone: a second ensure makes nothing",
+        run(ens(e)).error.isEmpty && k.written("POST") == 0 &&
+          k.written("DELETE") == 0 && k.written("PATCH /endpoints") == 0,
+        k.writes.toString
+      )
+    }
+
+    withKeystone { k =>
+      val swift = KeystoneServiceSpec(
+        name = "swift",
+        serviceType = "object-store",
+        url = "http://tst0:8080/v1/AUTH_%(tenant_id)s",
+        adminUrl = "http://tst0:8080/v1"
+      )
+      val r = run(ens(spec(k.url, "rgw", "pw", List(swift))))
+      val byInterface =
+        k.endpoints.values.map(ep => ep("interface") -> ep("url")).toMap
+      check(
+        "keystone: the admin endpoint takes admin_url and a template URL is accepted",
+        r.error.isEmpty && byInterface == Map(
+          "public" -> swift.url,
+          "internal" -> swift.url,
+          "admin" -> swift.adminUrl
+        ),
+        s"${r.error} $byInterface"
+      )
+    }
+
+    withKeystone { k =>
+      val e = spec(
+        k.url,
+        "nova",
+        "pw",
+        List(svc("nova", "compute", "http://tst14:8774/v2.1"))
+      )
+      val before = registered(e)
+      check(
+        "keystone: nothing registered yet is no, with a reason",
+        before.get("registered").contains("no") && before.contains("why"),
+        before.toString
+      )
+      run(ens(e))
+      k.users(k.idOf(k.users, "name", "nova").getOrElse(""))("password") =
+        "other"
+      check(
+        "keystone: a changed password is no",
+        registered(e).get("registered").contains("no")
+      )
+      run(ens(e))
+      check(
+        "keystone: ensure puts the password right",
+        registered(e).get("registered").contains("yes")
+      )
+      k.endpoints.values
+        .find(_("interface") == "internal")
+        .foreach(ep => ep("url") = "http://old:1")
+      val wrong = registered(e)
+      check(
+        "keystone: a wrong endpoint URL is no and names the interface",
+        wrong.get("registered").contains("no") &&
+          wrong.getOrElse("why", "").contains("internal"),
+        wrong.toString
+      )
+      k.writes.clear()
+      run(ens(e))
+      check(
+        "keystone: only the wrong endpoint is changed",
+        k.written("PATCH /endpoints") == 1 && k.written("POST") == 0,
+        k.writes.toString
+      )
+      k.endpoints.filterInPlace((_, ep) => ep("interface") != "admin")
+      check(
+        "keystone: a missing endpoint is no",
+        registered(e).getOrElse("why", "").contains("admin")
+      )
+    }
+
+    withKeystone { k =>
+      val plain = spec(k.url, "magnum", "pw")
+      run(ens(plain))
+      val withRole = plain.copy(roles = List("heat_stack_owner"))
+      check(
+        "keystone: a missing role is no",
+        registered(withRole).getOrElse("why", "").contains("heat_stack_owner")
+      )
+      run(ens(withRole))
+      check(
+        "keystone: the role is made",
+        registered(withRole).get("registered").contains("yes")
+      )
+    }
+
+    def heat(url: String): EnsureKeystoneEntries =
+      spec(
+        url,
+        "heat",
+        "pw",
+        List(
+          svc("heat", "orchestration", "http://tst20:8004/v1/%(tenant_id)s")
+        ),
+        domain = Some(
+          KeystoneDomainSpec(
+            name = "heat",
+            description = "Stack projects and users",
+            admin = "heat_domain_admin",
+            password = "dpw"
+          )
+        )
+      )
+    withKeystone { k =>
+      val e = heat(k.url)
+      val r = run(ens(e))
+      val domain = k.idOf(k.domains, "name", "heat")
+      val admin = k.idOf(k.users, "name", "heat_domain_admin")
+      check(
+        "keystone: a domain, its admin and the admin role on it",
+        r.error.isEmpty && domain.isDefined && admin.isDefined &&
+          (for d <- domain; a <- admin
+          yield k.users(a)("domain_id") == d &&
+            k.grants.contains(s"domain/$d/$a/r-admin")).contains(true),
+        s"${r.error} ${k.domains} ${k.users}"
+      )
+      check(
+        "keystone: the check passes with a domain",
+        registered(e).get("registered").contains("yes"),
+        registered(e).toString
+      )
+      for d <- domain; a <- admin do k.grants -= s"domain/$d/$a/r-admin"
+      check(
+        "keystone: a domain admin without the role is no",
+        registered(e).getOrElse("why", "").contains("does not hold admin")
+      )
+      run(ens(e))
+      check(
+        "keystone: ensure puts the domain admin right",
+        registered(e).get("registered").contains("yes")
+      )
+      // The service made a user and a project of its own in its domain.
+      for d <- domain do
+        k.users("u-stack") = scala.collection.mutable.Map(
+          "name" -> "stack_user",
+          "domain_id" -> d
+        )
+        k.projects("p-stack") = scala.collection.mutable.Map(
+          "name" -> "stack_project",
+          "domain_id" -> d
+        )
+      val gone = RemoveKeystoneEntries(
+        keystone = e.keystone,
+        name = "heat",
+        serviceTypes = List("orchestration", "cloudformation"),
+        domain = "heat"
+      )
+      check(
+        "keystone: exists says yes while the registration is there",
+        exists(gone) == Map("exists" -> "yes"),
+        exists(gone).toString
+      )
+      val removed = run(rm(gone))
+      check(
+        "keystone: remove deletes the services, the user and the domain with what is in it",
+        removed.error.isEmpty && k.services.isEmpty && k.endpoints.isEmpty &&
+          k.domains.size == 1 && k.projects.size == 2 &&
+          k.users.values.forall(_("name") == "admin"),
+        s"${removed.error} ${k.services} ${k.domains} ${k.projects} ${k.users}"
+      )
+      check(
+        "keystone: exists says no afterwards",
+        exists(gone) == Map("exists" -> "no")
+      )
+      k.writes.clear()
+      check(
+        "keystone: removing again does nothing",
+        run(rm(gone)).error.isEmpty && k.written("DELETE") == 0,
+        k.writes.toString
+      )
+    }
+
+    withKeystone { k =>
+      val e = spec(
+        k.url,
+        "glance",
+        "pw",
+        List(svc("glance", "image", "http://tst13:9292"))
+      )
+      run(ens(e))
+      val r = run(
+        rm(
+          RemoveKeystoneEntries(
+            keystone = e.keystone,
+            name = "glance",
+            serviceTypes = List("image")
+          )
+        )
+      )
+      check(
+        "keystone: remove without a domain",
+        r.error.isEmpty && k.idOf(k.users, "name", "glance").isEmpty &&
+          k.services.isEmpty && k.endpoints.isEmpty &&
+          k.idOf(k.projects, "name", "service").isDefined,
+        r.toString
+      )
+    }
+
+    withKeystone { k =>
+      val bad =
+        spec(k.url, "placement", "svc-secret", admin = "wrong-admin-secret")
+      val r = run(ens(bad))
+      check(
+        "keystone: a refused admin login is an error that hides the passwords",
+        r.error.contains("token request for admin failed: HTTP 401") &&
+          !r.error.contains("wrong-admin-secret") &&
+          !r.error.contains("svc-secret") && r.completed == 0,
+        r.toString
+      )
+      val two = run(
+        ens(spec(k.url, "a", "pw")),
+        ens(spec(k.url, "b", "pw", admin = "nope")),
+        ens(spec(k.url, "c", "pw"))
+      )
+      check(
+        "keystone: it stops at the first action that fails",
+        two.completed == 1 && two.error.contains(
+          "ensure keystone entries of b"
+        ),
+        two.toString
+      )
+    }
+
+    val closed =
+      val k = new FakeKeystone("adminpw")
+      val u = k.url
+      k.stop()
+      u
+    val unreachable =
+      spec(closed, "nova", "pw", List(svc("nova", "compute", "http://x:1")))
+    check(
+      "keystone: a Keystone that is not there is no, with a reason",
+      registered(unreachable).get("registered").contains("no") &&
+        registered(unreachable).contains("why") &&
+        exists(
+          RemoveKeystoneEntries(
+            keystone = unreachable.keystone,
+            name = "nova",
+            serviceTypes = List("compute")
+          )
+        ).get("exists").contains("no") &&
+        run(ens(unreachable)).error.nonEmpty
+    )
+
+    val tmp = Files.createTempDirectory("keystone-ca")
+    val garbage = tmp.resolve("garbage.crt")
+    Files.write(garbage, "not a certificate".getBytes(StandardCharsets.UTF_8))
+    def withCa(ca: String): ApplyReply =
+      val e = spec("https://127.0.0.1:9", "x", "pw")
+      run(
+        ens(
+          e.copy(keystone = e.keystone.map(_.copy(ca = ca)))
+        )
+      )
+    check(
+      "keystone: a CA file that is missing or has no certificate is an error",
+      withCa(tmp.resolve("missing.crt").toString).error
+        .contains("cannot read the CA file") &&
+        withCa(garbage.toString).error.contains("no certificate in the CA file")
+    )
+
+    val good = spec(
+      "https://tst6:5000",
+      "placement",
+      "pw",
+      List(svc("p", "placement", "http://tst13:8780"))
+    )
+    val refusals: Map[String, EnsureKeystoneEntries] = Map(
+      "no Keystone" -> good.copy(keystone = None),
+      "a Keystone URL" -> good.copy(keystone =
+        good.keystone.map(_.copy(url = "ftp://x"))
+      ),
+      "a space in a URL" -> good.copy(keystone =
+        good.keystone.map(_.copy(url = "https://a b:5000"))
+      ),
+      "a relative CA" -> good.copy(keystone =
+        good.keystone.map(_.copy(ca = "ca.crt"))
+      ),
+      "an empty admin password" -> good.copy(keystone =
+        good.keystone.map(_.copy(adminPassword = ""))
+      ),
+      "a user name" -> good.copy(name = "a b"),
+      "a project" -> good.copy(project = ""),
+      "an empty password" -> good.copy(password = ""),
+      "a role" -> good.copy(roles = List("a/b")),
+      "a service type" -> good.copy(services =
+        List(svc("p", "x y", "http://h:1"))
+      ),
+      "an endpoint URL" -> good.copy(services =
+        List(svc("p", "t", "tst13:8780"))
+      ),
+      "a domain name" -> good.copy(domain =
+        Some(KeystoneDomainSpec(name = "a'b", admin = "x", password = "p"))
+      ),
+      "a domain admin password" -> good.copy(domain =
+        Some(KeystoneDomainSpec(name = "a", admin = "x"))
+      )
+    )
+    val notRefused = refusals
+      .filter((_, e) =>
+        val r = run(ens(e))
+        r.error.isEmpty || r.completed != 0
+      )
+      .keys
+      .toList
+    check(
+      "keystone: bad names, URLs and passwords are refused before any call",
+      notRefused.isEmpty,
+      notRefused.toString
+    )
+    check(
+      "keystone: a bad name is refused on removal, and an empty action",
+      run(
+        rm(RemoveKeystoneEntries(keystone = good.keystone, name = "x y"))
+      ).error.nonEmpty && TypedKeystone
+        .apply(List(KeystoneAction()))
+        .error
+        .contains("does not know")
+    )
+    check(
+      "keystone: bad probe arguments are refused",
+      List(
+        () =>
+          TypedKeystone.observeEntries(
+            "https://tst6:5000",
+            Map(
+              "name" -> "a b",
+              "password" -> "p",
+              "project" -> "service",
+              "admin_password" -> "x"
+            )
+          ),
+        () =>
+          TypedKeystone.observeEntries(
+            "https://tst6:5000",
+            Map(
+              "name" -> "a",
+              "password" -> "p",
+              "project" -> "service",
+              "admin_password" -> "x",
+              "services" -> "only\tthree\tfields"
+            )
+          ),
+        () =>
+          TypedKeystone.observeExists(
+            "file:///etc",
+            Map("name" -> "a", "admin_password" -> "x")
+          )
+      ).forall(f => scala.util.Try(f()).isFailure)
+    )
+    withKeystone { k =>
+      val e = spec(
+        k.url,
+        "cinder",
+        "pw",
+        List(svc("cinder", "volumev3", "http://tst10:8776"))
+      )
+      run(ens(e))
+      val item = Observe.item(
+        Observation(
+          id = 3,
+          kind = "keystone_entries",
+          target = k.url,
+          args = Map(
+            "admin_password" -> "adminpw",
+            "name" -> "cinder",
+            "password" -> "pw",
+            "project" -> "service",
+            "services" -> "cinder\tvolumev3\thttp://tst10:8776\t"
+          )
+        )
+      )
+      check(
+        "keystone: the read is an ObserveNode kind",
+        item.error.isEmpty && item.values.get("registered").contains("yes"),
+        item.toString
+      )
+    }
+    check(
+      "keystone: its own policy operation",
+      Policy.operationOf("ApplyKeystone").contains("apply-keystone")
+    )
+
   def main(args: Array[String]): Unit =
     val dir = Files.createTempDirectory("agent-typed-check")
     val d = dir.toString
@@ -1016,6 +1521,8 @@ object AgentTypedCheck:
       "containers: its own policy operation",
       Policy.operationOf("ApplyContainers").contains("apply-containers")
     )
+
+    keystoneChecks()
 
     // Path limits
     Files.createDirectories(dir.resolve("allowed"))

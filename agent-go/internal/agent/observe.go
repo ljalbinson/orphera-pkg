@@ -114,6 +114,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeContainer(it.Target)
 	case "container_images":
 		return observeContainerImages(it.Target)
+	case "keystone_entries":
+		return observeKeystoneEntries(it.Target, it.Args)
+	case "keystone_exists":
+		return observeKeystoneExists(it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }
