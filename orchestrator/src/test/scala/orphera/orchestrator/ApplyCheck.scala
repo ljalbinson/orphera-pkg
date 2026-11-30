@@ -4496,7 +4496,17 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         "openstack: a Keystone that is not a URL is refused",
         scala.util
           .Try(
-            openstackFlavor("x", "a", "a", 1, 1, 1, "tst6:5000", Secret("x"), "/ca")
+            openstackFlavor(
+              "x",
+              "a",
+              "a",
+              1,
+              1,
+              1,
+              "tst6:5000",
+              Secret("x"),
+              "/ca"
+            )
           )
           .isFailure
       )
@@ -4707,7 +4717,10 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       )
       check(
         "openstack: a flavor as wanted means unchanged",
-        openstackFor(Map("exists" -> "yes", "matches" -> "yes"), typedFlavor)._1.isEmpty
+        openstackFor(
+          Map("exists" -> "yes", "matches" -> "yes"),
+          typedFlavor
+        )._1.isEmpty
       )
       val typedGone = absentOpenstackFlavor(
         "remove the typed flavor",
@@ -4737,10 +4750,14 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       check(
         "openstack: an agent without the call gets the script", {
           val ran = applyTo(
-            new TypedTarget(Map(url -> Map("exists" -> "no", "matches" -> "no"))),
+            new TypedTarget(
+              Map(url -> Map("exists" -> "no", "matches" -> "no"))
+            ),
             List(typedFlavor)
           )
-          ran.report.failed && ran.lines.mkString("\n").contains("a script ran:")
+          ran.report.failed && ran.lines
+            .mkString("\n")
+            .contains("a script ran:")
         }
       )
       check(

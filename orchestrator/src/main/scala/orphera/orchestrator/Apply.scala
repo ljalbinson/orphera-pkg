@@ -6690,18 +6690,18 @@ object Apply:
           case u: User    => IO.pure(compareUser(u, seen))
           case g: Group   => IO.pure(compareGroup(g, seen))
           case v: Sysctl  => IO.pure(compareSysctl(v, seen))
-          case m: KernelModule    => IO.pure(compareModule(m, seen))
-          case l: LineInFile      => IO.pure(compareLine(l, seen))
-          case k: AuthorizedKey   => IO.pure(compareKey(k, seen))
-          case m: Mount           => IO.pure(compareMount(m, seen))
-          case d: SqlDatabase     => IO.pure(compareSql(d, seen))
-          case a: RabbitAccount   => IO.pure(compareRabbit(a, seen))
-          case k: KeystoneEntries => IO.pure(compareKeystone(k, seen))
-          case f: OpenstackFlavor => IO.pure(compareFlavor(f, seen))
+          case m: KernelModule     => IO.pure(compareModule(m, seen))
+          case l: LineInFile       => IO.pure(compareLine(l, seen))
+          case k: AuthorizedKey    => IO.pure(compareKey(k, seen))
+          case m: Mount            => IO.pure(compareMount(m, seen))
+          case d: SqlDatabase      => IO.pure(compareSql(d, seen))
+          case a: RabbitAccount    => IO.pure(compareRabbit(a, seen))
+          case k: KeystoneEntries  => IO.pure(compareKeystone(k, seen))
+          case f: OpenstackFlavor  => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
-          case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
-          case c: ContainerImages => IO.pure(compareImages(c, seen))
-          case _: SystemdReload   =>
+          case c: ContainerAbsent  => IO.pure(compareContainer(c, seen))
+          case c: ContainerImages  => IO.pure(compareImages(c, seen))
+          case _: SystemdReload    =>
             IO.pure(
               Right(
                 Difference(
@@ -7132,7 +7132,7 @@ object Apply:
     seen match
       case Observed.Facts(kv) if f.present =>
         (kv.get("exists"), kv.get("matches")) match
-          case (_, Some("yes")) => Right(NoDifference)
+          case (_, Some("yes"))          => Right(NoDifference)
           case (Some("yes"), Some("no")) =>
             change(
               "replaced",
@@ -8310,27 +8310,27 @@ object Apply:
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo exists=yes; else echo exists=no; fi""".stripMargin
     ("set +e" :: resources.map {
-      case (i, f: ApplyResource.File)            => pathState(i, f.path)
-      case (i, d: ApplyResource.Directory)       => pathState(i, d.path)
-      case (i, s: ApplyResource.Symlink)         => pathState(i, s.path)
-      case (i, c: ApplyResource.Command)         => guard(i, c)
-      case (i, p: ApplyResource.Package)         => pkg(i, p)
-      case (i, u: ApplyResource.Service)         => unit(i, u)
-      case (i, u: ApplyResource.User)            => user(i, u)
-      case (i, g: ApplyResource.Group)           => group(i, g)
-      case (i, v: ApplyResource.Sysctl)          => sysctlObs(i, v)
-      case (i, m: ApplyResource.KernelModule)    => moduleObs(i, m)
-      case (i, l: ApplyResource.LineInFile)      => lineObs(i, l)
-      case (i, k: ApplyResource.AuthorizedKey)   => keyObs(i, k)
-      case (i, m: ApplyResource.Mount)           => mountObs(i, m)
-      case (i, d: ApplyResource.SqlDatabase)     => sqlObs(i, d)
-      case (i, a: ApplyResource.RabbitAccount)   => rabbitObs(i, a)
-      case (i, k: ApplyResource.KeystoneEntries) => keystoneObs(i, k)
-      case (i, f: ApplyResource.OpenstackFlavor) => flavorObs(i, f)
+      case (i, f: ApplyResource.File)             => pathState(i, f.path)
+      case (i, d: ApplyResource.Directory)        => pathState(i, d.path)
+      case (i, s: ApplyResource.Symlink)          => pathState(i, s.path)
+      case (i, c: ApplyResource.Command)          => guard(i, c)
+      case (i, p: ApplyResource.Package)          => pkg(i, p)
+      case (i, u: ApplyResource.Service)          => unit(i, u)
+      case (i, u: ApplyResource.User)             => user(i, u)
+      case (i, g: ApplyResource.Group)            => group(i, g)
+      case (i, v: ApplyResource.Sysctl)           => sysctlObs(i, v)
+      case (i, m: ApplyResource.KernelModule)     => moduleObs(i, m)
+      case (i, l: ApplyResource.LineInFile)       => lineObs(i, l)
+      case (i, k: ApplyResource.AuthorizedKey)    => keyObs(i, k)
+      case (i, m: ApplyResource.Mount)            => mountObs(i, m)
+      case (i, d: ApplyResource.SqlDatabase)      => sqlObs(i, d)
+      case (i, a: ApplyResource.RabbitAccount)    => rabbitObs(i, a)
+      case (i, k: ApplyResource.KeystoneEntries)  => keystoneObs(i, k)
+      case (i, f: ApplyResource.OpenstackFlavor)  => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair) => keypairObs(i, k)
-      case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
-      case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
-      case (i, _: ApplyResource.SystemdReload)   => s"echo '$Marker$i'"
+      case (i, c: ApplyResource.ContainerAbsent)  => containerObs(i, c)
+      case (i, c: ApplyResource.ContainerImages)  => imagesObs(i, c)
+      case (i, _: ApplyResource.SystemdReload)    => s"echo '$Marker$i'"
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */
@@ -8472,9 +8472,12 @@ object Apply:
             "admin_password" -> k.adminPassword.reveal,
             "name" -> k.name,
             "project" -> k.project
-          ) ++ Option.when(k.user != "admin")(
-            List("user" -> k.user, "password" -> k.password.reveal)
-          ).toList.flatten
+          ) ++ Option
+            .when(k.user != "admin")(
+              List("user" -> k.user, "password" -> k.password.reveal)
+            )
+            .toList
+            .flatten
         )
       )
     case a: ApplyResource.RabbitAccount =>
