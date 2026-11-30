@@ -3,6 +3,7 @@
 package orphera.agent
 
 import java.nio.charset.StandardCharsets
+import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.{Files, Path, Paths}
 
 import io.grpc.Metadata
@@ -662,10 +663,11 @@ object AgentTypedCheck:
       )
       check(
         "openstack: the private half is kept, readable by its owner only",
-        text(file) == "-----PRIVATE orphera-magnum-----\n" &&
-          Files
-            .getPosixFilePermissions(file)
-            .toString == "[OWNER_READ, OWNER_WRITE]",
+        text(file) == "-----PRIVATE orphera-magnum-----\n" && {
+          val perms = Files.getPosixFilePermissions(file)
+          perms.size == 2 && perms.contains(PosixFilePermission.OWNER_READ) &&
+          perms.contains(PosixFilePermission.OWNER_WRITE)
+        },
         Files.getPosixFilePermissions(file).toString
       )
       run(OpenstackAction.Action.EnsureKeypair(e))
