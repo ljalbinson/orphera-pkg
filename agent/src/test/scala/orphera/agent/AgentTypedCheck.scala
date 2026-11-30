@@ -976,10 +976,12 @@ object AgentTypedCheck:
         run(OpenstackAction.Action.EnsureNetwork(e))
         val id = c.nets.keys.toList.headOption.getOrElse("")
         c.ports("p-dhcp") = strings(
+          "id" -> "p-dhcp",
           "network_id" -> id,
           "device_owner" -> "network:dhcp"
         ).fields
         c.ports("p-vm") = strings(
+          "id" -> "p-vm",
           "network_id" -> id,
           "device_owner" -> "compute:nova"
         ).fields
