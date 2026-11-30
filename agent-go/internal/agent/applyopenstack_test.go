@@ -30,6 +30,7 @@ type fakeCloud struct {
 	keypairs map[string]map[string]string // user -> name -> public key
 	writes   []string
 	neutron  fakeNeutron
+	glance   fakeGlance
 }
 
 func newFakeCloud(adminPassword string) *fakeCloud {
@@ -40,6 +41,7 @@ func newFakeCloud(adminPassword string) *fakeCloud {
 		flavors:  map[string]map[string]any{},
 		keypairs: map[string]map[string]string{},
 		neutron:  newFakeNeutron(),
+		glance:   newFakeGlance(),
 	}
 }
 
@@ -87,6 +89,10 @@ func (c *fakeCloud) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		if r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/glance/v2/images/") && strings.HasSuffix(r.URL.Path, "/file") {
+			c.serveGlanceUpload(w, r)
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if r.URL.Path == "/v3/auth/tokens" && r.Method == "POST" {
@@ -100,6 +106,10 @@ func (c *fakeCloud) handler() http.Handler {
 		}
 		if r.URL.Path == "/v3/projects" && r.Method == "GET" {
 			c.projects(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/glance/v2/") {
+			c.serveGlance(w, r, body)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/neutron/v2.0/") {

@@ -813,6 +813,273 @@ object AgentTypedCheck:
       Policy.operationOf("ApplyOpenstack").contains("apply-openstack")
     )
 
+  private def glanceChecks(): Unit =
+    def access(url: String, admin: String = "adminpw"): Option[KeystoneAccess] =
+      Some(KeystoneAccess(url = url, adminPassword = admin))
+    def run(actions: OpenstackAction.Action*): ApplyReply =
+      TypedOpenstack.apply(actions.toList.map(a => OpenstackAction(a)))
+    val tmp = Files.createTempDirectory("glance")
+    def imageFile(text: String): String =
+      val f = Files.createTempFile(tmp, "disk", ".img")
+      Files.write(f, text.getBytes(StandardCharsets.UTF_8))
+      f.toString
+    def spec(url: String, file: String): EnsureOpenstackImage =
+      EnsureOpenstackImage(
+        keystone = access(url),
+        name = "guest-image",
+        file = file,
+        tags = List("guest", "mysql"),
+        properties = Map("hw_rng_model" -> "virtio"),
+        diskFormat = "qcow2",
+        visibility = "public"
+      )
+    def args(e: EnsureOpenstackImage): Map[String, String] = Map(
+      "admin_password" -> "adminpw",
+      "name" -> e.name,
+      "tags" -> e.tags.mkString(","),
+      "visibility" -> e.visibility,
+      "disk_format" -> e.diskFormat,
+      "properties" -> e.properties.map((k, v) => s"$k=$v").mkString("\n")
+    )
+    def remove(url: String): RemoveOpenstackImage =
+      RemoveOpenstackImage(
+        keystone = access(url),
+        name = "guest-image",
+        tags = List("guest")
+      )
+    def withCloud(body: FakeCloud => Unit): Unit =
+      val c = new FakeCloud("adminpw")
+      try body(c)
+      finally c.stop()
+
+    val oldEvery = TypedGlance.activeEveryMillis
+    val oldFor = TypedGlance.activeForMillis
+    TypedGlance.activeEveryMillis = 1L
+    TypedGlance.activeForMillis = 200L
+    try
+      withCloud { c =>
+        val file = imageFile("QFI" + "0" * 1000)
+        val e = spec(c.url, file)
+        check(
+          "glance: an image that is not there reads as not there",
+          TypedGlance.observeImage(c.url, args(e)) ==
+            Map("exists" -> "no", "matches" -> "no")
+        )
+        val r = run(OpenstackAction.Action.EnsureImage(e))
+        check(
+          "glance: ensure makes the image and uploads the file",
+          r.error.isEmpty && r.completed == 1 && c.images.size == 1 &&
+            c.imageBytes.values.toList == List(1003),
+          r.toString
+        )
+        check(
+          "glance: the image is active, public, qcow2, tagged and has the property",
+          c.images.values.forall(i =>
+            i.get("status").contains(Str("active")) &&
+              i.get("visibility").contains(Str("public")) &&
+              i.get("disk_format").contains(Str("qcow2")) &&
+              i.get("container_format").contains(Str("bare")) &&
+              i.get("hw_rng_model").contains(Str("virtio")) &&
+              i.get("tags").exists(_.items.size == 2)
+          )
+        )
+        check(
+          "glance: the image now reads as wanted",
+          TypedGlance.observeImage(c.url, args(e)) ==
+            Map("exists" -> "yes", "matches" -> "yes")
+        )
+        val n = c.writes.size
+        run(OpenstackAction.Action.EnsureImage(e))
+        check("glance: a second run changes nothing", c.writes.size == n)
+        val more = e.copy(properties =
+          Map("hw_rng_model" -> "virtio", "hw_vif_model" -> "e1000")
+        )
+        val differs = TypedGlance.observeImage(c.url, args(more))
+        check(
+          "glance: another property reads as existing but different",
+          differs.get("exists").contains("yes") &&
+            differs.get("matches").contains("no") &&
+            differs.get("why").exists(_.contains("hw_vif_model")),
+          differs.toString
+        )
+        run(OpenstackAction.Action.EnsureImage(more))
+        check(
+          "glance: the image is deleted and made again",
+          c.images.size == 1 && c.written("DELETE /images/") == 1 &&
+            c.written("POST /images") == 2
+        )
+        val puts = c.written("PUT ")
+        run(OpenstackAction.Action.EnsureImage(more.copy(replace = true)))
+        check(
+          "glance: replace uploads again even when nothing differs",
+          c.written("PUT ") == puts + 1 && c.images.size == 1
+        )
+        val gone = run(OpenstackAction.Action.RemoveImage(remove(c.url)))
+        check(
+          "glance: remove deletes the images of the name with the tags",
+          gone.error.isEmpty && c.images.isEmpty,
+          gone.toString
+        )
+        check(
+          "glance: removing what is not there is no error",
+          run(OpenstackAction.Action.RemoveImage(remove(c.url))).error.isEmpty
+        )
+      }
+
+      withCloud { c =>
+        val file = imageFile("QFI0")
+        val other = spec(c.url, file).copy(tags = List("other"))
+        run(OpenstackAction.Action.EnsureImage(other))
+        val e = spec(c.url, file)
+        check(
+          "glance: an image without the tags is not the one",
+          TypedGlance.observeImage(c.url, args(e)).get("exists").contains("no")
+        )
+        run(OpenstackAction.Action.EnsureImage(e))
+        check(
+          "glance: the other image is left alone",
+          c.images.size == 2
+        )
+      }
+
+      withCloud { c =>
+        val e = spec(c.url, imageFile("QFI0"))
+        run(OpenstackAction.Action.EnsureImage(e))
+        val changed = e.copy(visibility = "private")
+        val missing = run(
+          OpenstackAction.Action.EnsureImage(
+            changed.copy(file = "/no/such/file")
+          )
+        )
+        val noMagic = run(
+          OpenstackAction.Action.EnsureImage(
+            changed.copy(file = imageFile("not an image"))
+          )
+        )
+        check(
+          "glance: a missing file, or a qcow2 without the magic, is an error",
+          missing.error.contains("does not exist") &&
+            noMagic.error.exists(_.contains("not a qcow2 image")),
+          s"${missing.error} / ${noMagic.error}"
+        )
+        check(
+          "glance: a bad file changes nothing in the cloud",
+          c.written("DELETE ") == 0 && c.images.size == 1
+        )
+        val raw = run(
+          OpenstackAction.Action.EnsureImage(
+            e.copy(name = "raw-image", diskFormat = "raw", file = imageFile("plain"))
+          )
+        )
+        check("glance: a raw image may hold anything", raw.error.isEmpty, raw.toString)
+        val dir = run(
+          OpenstackAction.Action.EnsureImage(
+            e.copy(name = "dir-image", diskFormat = "raw", file = tmp.toString)
+          )
+        )
+        check(
+          "glance: a directory is no image",
+          dir.error.exists(_.contains("not a regular file")),
+          dir.toString
+        )
+      }
+
+      withCloud { c =>
+        c.saving = 3
+        val e = spec(c.url, imageFile("QFI0"))
+        check(
+          "glance: a slow image becomes active in time",
+          run(OpenstackAction.Action.EnsureImage(e)).error.isEmpty
+        )
+        c.imageKilled = true
+        val killed = run(OpenstackAction.Action.EnsureImage(e.copy(name = "dies")))
+        check(
+          "glance: an image that is killed is an error",
+          killed.error.exists(_.contains("did not become active (status killed)")),
+          killed.toString
+        )
+        c.imageKilled = false
+        c.saving = 100000
+        val never = run(OpenstackAction.Action.EnsureImage(e.copy(name = "never")))
+        check(
+          "glance: an image that stays saving is an error",
+          never.error.exists(_.contains("did not become active (status saving)")),
+          never.toString
+        )
+      }
+
+      withCloud { c =>
+        c.uploadRefused = true
+        val e = spec(c.url, imageFile("QFI0"))
+        val r = run(OpenstackAction.Action.EnsureImage(e))
+        check(
+          "glance: a refused upload is an error naming the action",
+          r.error.exists(m =>
+            m.contains("ensure image guest-image") &&
+              m.contains("image upload failed: HTTP 409")
+          ) && r.completed == 0,
+          r.toString
+        )
+      }
+
+      withCloud { c =>
+        val bad = spec(c.url, imageFile("QFI0")).copy(
+          keystone = access(c.url, "wrong-secret")
+        )
+        val r = run(OpenstackAction.Action.EnsureImage(bad))
+        check(
+          "glance: a refused login is an error that hides the password",
+          r.error.exists(m =>
+            m.contains("token request for admin failed: HTTP 401") &&
+              !m.contains("wrong-secret")
+          ),
+          r.toString
+        )
+      }
+
+      val dead = new FakeCloud("adminpw")
+      val deadUrl = dead.url
+      dead.stop()
+      val seen = TypedGlance.observeImage(deadUrl, args(spec(deadUrl, "/x")))
+      check(
+        "glance: a cloud that is not there is no, with a reason",
+        seen.get("exists").contains("no") && seen.get("matches").contains("no") &&
+          seen.get("why").exists(_.nonEmpty),
+        seen.toString
+      )
+
+      val url = "http://127.0.0.1:1"
+      val file = imageFile("QFI0")
+      val refused = List(
+        "name" -> spec(url, file).copy(name = "a b"),
+        "tag" -> spec(url, file).copy(tags = List("a;b")),
+        "property" -> spec(url, file).copy(properties = Map("a b" -> "c")),
+        "value" -> spec(url, file).copy(properties = Map("a" -> "c\nd")),
+        "value-utf8" -> spec(url, file).copy(properties = Map("a" -> "pä")),
+        "format" -> spec(url, file).copy(diskFormat = "qcow 2"),
+        "visibility" -> spec(url, file).copy(visibility = ""),
+        "relative" -> spec(url, file).copy(file = "disk.qcow2"),
+        "no keystone" -> spec(url, file).copy(keystone = None)
+      )
+      refused.foreach((what, e) =>
+        check(
+          s"glance: a bad $what is refused",
+          run(OpenstackAction.Action.EnsureImage(e)).error.nonEmpty
+        )
+      )
+      check(
+        "glance: the files an action names are the ones a role's paths limit",
+        TypedGlance.paths(
+          List(
+            OpenstackAction(OpenstackAction.Action.EnsureImage(spec(url, "/a/b"))),
+            OpenstackAction(OpenstackAction.Action.RemoveImage(remove(url)))
+          )
+        ) == List("/a/b")
+      )
+    finally
+      TypedGlance.activeEveryMillis = oldEvery
+      TypedGlance.activeForMillis = oldFor
+
   private def neutronChecks(): Unit =
     def access(url: String, admin: String = "adminpw"): Option[KeystoneAccess] =
       Some(KeystoneAccess(url = url, adminPassword = admin))
@@ -2159,6 +2426,7 @@ object AgentTypedCheck:
     keystoneChecks()
     openstackChecks()
     neutronChecks()
+    glanceChecks()
 
     // Path limits
     Files.createDirectories(dir.resolve("allowed"))

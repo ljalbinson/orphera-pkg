@@ -27,7 +27,7 @@ import orphera.common.{Operator, Policy}
   *   deployer:
   *     allow: [facts, copy, packages]
   *     nodes: [group:ceph, tst7]  # only these nodes; else every node
-  *     paths: ["/etc/ceph/"]      # copy, check-file and fetch only under these
+  *     paths: ["/etc/ceph/"]      # the calls that name a file only under these
   *   admin:
   *     allow: all
   * revoked: ["1a2b3c"]            # serial numbers, in quotes of certificates not to accept
@@ -172,17 +172,29 @@ object AccessPolicy:
       _ <- Either.cond(
         paths.isEmpty || !(allow.contains(Policy.All) || allow.contains("run")),
         (),
-        s"role $name: paths limits copy, check-file and fetch, but a role that can " +
+        s"role $name: paths limits the calls that name a file, but a role that can " +
           "run commands can reach any path anyway; take paths or run out"
       )
       _ <- Either.cond(
         paths.isEmpty || allow.exists(op =>
-          op == Policy.All || op == "copy" || op == "check-file" || op == "fetch"
+          op == Policy.All || FileOperations.contains(op)
         ),
         (),
-        s"role $name: paths limits copy, check-file and fetch, and this role allows none of them"
+        s"role $name: paths limits the calls that name a file (" +
+          FileOperations.mkString(", ") + "), and this role allows none of them"
       )
     yield Role(name, allow.toSet, nodes, paths)
+
+  /** The operations whose calls name a file, which a role's `paths` limit. */
+  private val FileOperations: List[String] = List(
+    "copy",
+    "check-file",
+    "fetch",
+    "observe",
+    "apply-files",
+    "apply-access",
+    "apply-openstack"
+  )
 
   private def validPath(p: String): Boolean =
     p.startsWith("/") && !p.exists(c => c == ',' || c == '#' || c.isWhitespace)

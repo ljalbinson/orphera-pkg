@@ -186,7 +186,9 @@ class AgentServiceImpl(
       request: ApplyOpenstackRequest,
       ctx: Metadata
   ): IO[ApplyReply] =
-    IO.blocking(TypedOpenstack.apply(request.actions.toList))
+    val actions = request.actions.toList
+    PathLimits.check(ctx, TypedGlance.paths(actions)) >>
+      IO.blocking(TypedOpenstack.apply(actions))
 
   def executeCommand(
       request: RunCommandRequest,

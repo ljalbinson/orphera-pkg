@@ -17,8 +17,9 @@ import Fixed.*
 import MiniJson.*
 import TypedKeystone.{Answer, requestTimeout}
 
-/** ApplyOpenstack: makes Nova flavors and key pairs and Neutron networks and
-  * security groups (the latter in `TypedNeutron`), or removes them, by calling
+/** ApplyOpenstack: makes Nova flavors and key pairs, Neutron networks and
+  * security groups (in `TypedNeutron`) and Glance images (in `TypedGlance`), or
+  * removes them, by calling
   * the cloud's own HTTPS API itself (a token from Keystone, then Nova or
   * Neutron from the catalogue), with the CA file the request names: no script
   * and no helper on the node. It is its own policy operation,
@@ -43,6 +44,8 @@ object TypedOpenstack:
       s"ensure security group ${x.name}"
     case OpenstackAction.Action.RemoveSecurityGroup(x) =>
       s"remove security group ${x.name}"
+    case OpenstackAction.Action.EnsureImage(x) => s"ensure image ${x.name}"
+    case OpenstackAction.Action.RemoveImage(x) => s"remove image ${x.name}"
     case _ => "unknown action"
 
   def apply(actions: List[OpenstackAction]): ApplyReply =
@@ -118,6 +121,8 @@ object TypedOpenstack:
       TypedNeutron.ensureSecurityGroup(e)
     case OpenstackAction.Action.RemoveSecurityGroup(r) =>
       TypedNeutron.removeSecurityGroup(r)
+    case OpenstackAction.Action.EnsureImage(e) => TypedGlance.ensureImage(e)
+    case OpenstackAction.Action.RemoveImage(r) => TypedGlance.removeImage(r)
     case _ => fail("an action this agent does not know")
 
   private[agent] def httpClient(access: KeystoneAccess): HttpClient =

@@ -99,6 +99,23 @@ object AccessPolicyCheck:
       }
     )
     check(
+      "paths limit a role that has only apply-openstack (the image file)", {
+        val text =
+          "default_role: admin\nroles:\n  builder:\n    allow: [apply-openstack]\n    paths: [/var/lib/orphera/]\n  admin:\n    allow: all\n"
+        AccessPolicy
+          .parse(text)
+          .flatMap(s => AccessPolicy.policyFor(s, "tst0", groups, names))
+          .exists(
+            _.linesIterator.toList.containsSlice(
+              List(
+                "role builder apply-openstack",
+                "paths builder /var/lib/orphera/"
+              )
+            )
+          )
+      }
+    )
+    check(
       "paths must be absolute",
       rejects(
         "roles:\n  d:\n    allow: [copy]\n    paths: [etc/]\n",

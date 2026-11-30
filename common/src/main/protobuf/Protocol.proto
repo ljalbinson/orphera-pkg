@@ -248,7 +248,12 @@ message Event {
 // openstack_security_group (a group of that name in the project exists with
 // every rule wanted) args has ca, admin_password, name, project and rules
 // (comma separated protocol:port, the port empty for none); the values are
-// exists and matches. A cloud that cannot be reached is no to both, with why.
+// exists and matches. For openstack_image (an image of that name with the tags
+// exists in any state; it matches when one is active with the visibility, the
+// disk format and the properties) args has ca, admin_password, name, tags (comma
+// separated), visibility, disk_format and properties (one key=value per line);
+// the values are exists and matches. A cloud that cannot be reached is no to
+// both, with why.
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -753,6 +758,33 @@ message RemoveOpenstackSecurityGroup {
   string project = 3;
 }
 
+// A Glance image made from a file on the node: public (or as `visibility`
+// says), in `disk_format`, with `tags` and the extra `properties`, as the admin
+// user in the project admin. It is left alone while an active image of that
+// name with the tags has the visibility, the format and the properties. Otherwise
+// the images of that name with the tags are deleted and the file is uploaded
+// (streamed, never read whole). `replace` uploads again even then (a rebuilt
+// image). The file is an absolute path, must exist and, for qcow2, begin with
+// the qcow2 magic; the caller's role `paths` (see the access policy) limit where
+// it may be, as for copy.
+message EnsureOpenstackImage {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string file = 3;
+  repeated string tags = 4;
+  map<string, string> properties = 5;
+  string disk_format = 6;
+  string visibility = 7;
+  bool replace = 8;
+}
+
+// Deletes the images of that name that carry every tag; none is no error.
+message RemoveOpenstackImage {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  repeated string tags = 3;
+}
+
 message OpenstackAction {
   oneof action {
     EnsureOpenstackFlavor ensure_flavor = 1;
@@ -763,6 +795,8 @@ message OpenstackAction {
     RemoveOpenstackNetwork remove_network = 6;
     EnsureOpenstackSecurityGroup ensure_security_group = 7;
     RemoveOpenstackSecurityGroup remove_security_group = 8;
+    EnsureOpenstackImage ensure_image = 9;
+    RemoveOpenstackImage remove_image = 10;
   }
 }
 

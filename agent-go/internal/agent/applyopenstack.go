@@ -17,14 +17,23 @@ import (
 	"github.com/ljalbinson/orphera-pkg/agent-go/internal/pb"
 )
 
-// ApplyOpenstack makes Nova flavors and key pairs and Neutron networks and
-// security groups, or removes them, by calling the cloud's own HTTPS API itself
+// ApplyOpenstack makes Nova flavors and key pairs, Neutron networks and
+// security groups and Glance images, or removes them, by calling the cloud's own HTTPS API itself
 // (a token from Keystone, then Nova or Neutron from the catalogue), with the CA
 // file the request names: no script and no helper on the node. It is its own
 // policy operation, `apply-openstack`, since the admin password in the request
 // is the cloud's. It stops at the first action that fails and says how far it
 // got.
 func (s *Service) ApplyOpenstack(ctx context.Context, req *pb.ApplyOpenstackRequest) (*pb.ApplyReply, error) {
+	// An image file the caller's role may not reach (its `paths`) refuses the
+	// whole call before anything is changed.
+	for _, a := range req.Actions {
+		if x, ok := a.Action.(*pb.OpenstackAction_EnsureImage); ok {
+			if err := pathDenied(ctx, x.EnsureImage.File); err != nil {
+				return nil, err
+			}
+		}
+	}
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
 		if err := applyOneOpenstack(a); err != nil {
@@ -54,6 +63,10 @@ func describeOpenstackAction(a *pb.OpenstackAction) string {
 		return "ensure security group " + x.EnsureSecurityGroup.Name
 	case *pb.OpenstackAction_RemoveSecurityGroup:
 		return "remove security group " + x.RemoveSecurityGroup.Name
+	case *pb.OpenstackAction_EnsureImage:
+		return "ensure image " + x.EnsureImage.Name
+	case *pb.OpenstackAction_RemoveImage:
+		return "remove image " + x.RemoveImage.Name
 	}
 	return "unknown action"
 }
@@ -169,6 +182,18 @@ func applyOneOpenstack(a *pb.OpenstackAction) error {
 			return err
 		}
 		return scrubKeystone(removeSecurityGroup(r), []string{r.Keystone.AdminPassword})
+	case *pb.OpenstackAction_EnsureImage:
+		e := x.EnsureImage
+		if err := validateEnsureImage(e); err != nil {
+			return err
+		}
+		return scrubKeystone(ensureImage(e), []string{e.Keystone.AdminPassword})
+	case *pb.OpenstackAction_RemoveImage:
+		r := x.RemoveImage
+		if err := validateRemoveImage(r); err != nil {
+			return err
+		}
+		return scrubKeystone(removeImage(r), []string{r.Keystone.AdminPassword})
 	}
 	return fmt.Errorf("an action this agent does not know")
 }

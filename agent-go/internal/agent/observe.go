@@ -126,6 +126,8 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeOpenstackNetwork(it.Target, it.Args)
 	case "openstack_security_group":
 		return observeOpenstackSecurityGroup(it.Target, it.Args)
+	case "openstack_image":
+		return observeOpenstackImage(it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

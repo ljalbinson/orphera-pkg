@@ -11,10 +11,10 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
 
 import MiniJson.*
 
-/** Keystone's token call (with a catalogue that names Nova and Neutron), its
-  * project lookup, and the parts of Nova's and Neutron's APIs the agent uses:
-  * flavors and key pairs, networks with their subnets and ports, and security
-  * groups with their rules. A token is for one user; key pairs belong to the
+/** Keystone's token call (with a catalogue that names Nova, Neutron and
+  * Glance), its project lookup, and the parts of Nova's, Neutron's and Glance's
+  * APIs the agent uses: flavors and key pairs, networks with their subnets and
+  * ports, security groups with their rules, and images with their data. A token is for one user; key pairs belong to the
   * user of the token. It records every change in `writes`. Checks only; the
   * same as the Go agent's fake (`applyopenstack_test.go`,
   * `applyneutron_test.go`).
@@ -50,6 +50,17 @@ final class FakeCloud(adminPassword: String):
     */
   @volatile var busy: Int = 0
   @volatile var groupInUse: Boolean = false
+
+  /** Glance: images by id, the bytes uploaded to each, how many looks at an
+    * uploaded image still say "saving", whether it goes to "killed" instead, and
+    * whether an upload is refused.
+    */
+  val images: mutable.LinkedHashMap[String, mutable.Map[String, Json]] =
+    mutable.LinkedHashMap.empty
+  val imageBytes: mutable.Map[String, Int] = mutable.Map.empty
+  @volatile var saving: Int = 0
+  @volatile var imageKilled: Boolean = false
+  @volatile var uploadRefused: Boolean = false
   private var counter = 0
   private val tokens = mutable.Map.empty[String, String]
 
@@ -324,11 +335,77 @@ final class FakeCloud(adminPassword: String):
           case None => send(x, 404)
       case _ => send(x, 404)
 
+  private def glance(
+      x: HttpExchange,
+      method: String,
+      path: String,
+      body: Json,
+      uploaded: Int
+  ): Unit =
+    val parts =
+      path.stripPrefix("/glance/v2").stripPrefix("/").split("/").toList
+    (method, parts) match
+      case ("GET", List("images")) =>
+        val name = query(x).getOrElse("name", "")
+        val found = images.values.toList
+          .filter(i => name.isEmpty || i.get("name").contains(Str(name)))
+          .map(i => Obj(i.toMap))
+        send(x, 200, Some(obj("images" -> Arr(found))))
+      case ("POST", List("images")) =>
+        writes += "POST /images"
+        val id = newId("img")
+        val doc = mutable.Map[String, Json](
+          "id" -> Str(id),
+          "status" -> Str("queued")
+        )
+        body match
+          case Obj(f) => doc ++= f
+          case _      => ()
+        images(id) = doc
+        send(x, 201, Some(Obj(doc.toMap)))
+      case ("PUT", List("images", id, "file")) =>
+        images.get(id) match
+          case None                     => send(x, 404)
+          case Some(_) if uploadRefused =>
+            send(
+              x,
+              409,
+              Some(
+                obj(
+                  "errors" -> Arr(
+                    List(
+                      strings(
+                        "detail" -> "Image status transition from queued to active is not allowed"
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          case Some(img) =>
+            writes += s"PUT /images/$id/file"
+            imageBytes(id) = uploaded
+            img("status") = Str("saving")
+            send(x, 204)
+      case ("GET", List("images", id)) =>
+        images.get(id) match
+          case None      => send(x, 404)
+          case Some(img) =>
+            if img.get("status").contains(Str("saving")) then
+              if imageKilled then img("status") = Str("killed")
+              else if saving > 0 then saving -= 1
+              else img("status") = Str("active")
+            send(x, 200, Some(Obj(img.toMap)))
+      case ("DELETE", List("images", id)) =>
+        writes += s"DELETE /images/$id"
+        if images.remove(id).isDefined then send(x, 204) else send(x, 404)
+      case _ => send(x, 404)
+
   private def handle(x: HttpExchange): Unit = synchronized {
     val method = x.getRequestMethod
     val path = x.getRequestURI.getPath
-    val body = parse(new String(x.getRequestBody.readAllBytes(), UTF_8))
-      .getOrElse(Obj(Map.empty))
+    val raw = x.getRequestBody.readAllBytes()
+    val body = parse(new String(raw, UTF_8)).getOrElse(Obj(Map.empty))
     if path == "/v3/auth/tokens" && method == "POST" then login(x, body)
     else
       val token = Option(x.getRequestHeaders.getFirst("X-Auth-Token"))
@@ -338,6 +415,8 @@ final class FakeCloud(adminPassword: String):
           if path == "/v3/projects" && method == "GET" then projects(x)
           else if path.startsWith("/neutron/v2.0/") then
             neutron(x, method, path, body)
+          else if path.startsWith("/glance/v2/") then
+            glance(x, method, path, body, raw.length)
           else if !path.startsWith("/nova/v2.1") then send(x, 404)
           else
             val parts =
