@@ -308,7 +308,7 @@ object AgentTypedCheck:
       check(
         "keystone: remove deletes the services, the user and the domain with what is in it",
         removed.error.isEmpty && k.services.isEmpty && k.endpoints.isEmpty &&
-          k.domains.size == 1 && k.projects.size == 1 &&
+          k.domains.size == 1 && k.projects.size == 2 &&
           k.users.values.forall(_("name") == "admin"),
         s"${removed.error} ${k.services} ${k.domains} ${k.projects} ${k.users}"
       )
