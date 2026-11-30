@@ -2,10 +2,10 @@
 
 package orphera.agent
 
+import java.net.URI
 import java.net.http.HttpRequest.BodyPublishers
 import java.net.http.HttpResponse.BodyHandlers
 import java.net.http.{HttpClient, HttpRequest}
-import java.net.URI
 import java.nio.file.{Files, Paths}
 
 import orphera.common.*
