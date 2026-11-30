@@ -394,9 +394,9 @@ object ApplyResource:
       copy(needs = n, triggers = t)
 
   /** A Neutron network of `project`, present or gone, with at most one IPv4
-    * subnet. The agent calls Neutron itself (ApplyOpenstack, `apply-openstack`);
-    * an agent without it gets the Python script, run from the command line. For
-    * a gone one only `name` and `project` matter.
+    * subnet. The agent calls Neutron itself (ApplyOpenstack,
+    * `apply-openstack`); an agent without it gets the Python script, run from
+    * the command line. For a gone one only `name` and `project` matter.
     */
   final case class OpenstackNetwork(
       label: String,
@@ -418,8 +418,8 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
-  /** A Neutron security group of `project`, present or gone, with ingress
-    * rules from anywhere (IPv4): pairs of protocol and port (None for none).
+  /** A Neutron security group of `project`, present or gone, with ingress rules
+    * from anywhere (IPv4): pairs of protocol and port (None for none).
     */
   final case class OpenstackSecurityGroup(
       label: String,
@@ -3833,8 +3833,8 @@ if __name__ == '__main__':
     )
 
   /** What `openstackNetwork` made, removed again: the network's ports (except
-    * the DHCP ones) and the network, which Neutron may hold for a while. It does
-    * nothing while the network is not there, or while the cloud cannot be
+    * the DHCP ones) and the network, which Neutron may hold for a while. It
+    * does nothing while the network is not there, or while the cloud cannot be
     * reached.
     */
   def absentOpenstackNetwork(
@@ -5910,8 +5910,7 @@ object ApplyPlan:
       case n: ApplyResource.OpenstackNetwork =>
         if n.label.trim.isEmpty then problems += "a network has no label"
       case g: ApplyResource.OpenstackSecurityGroup =>
-        if g.label.trim.isEmpty then
-          problems += "a security group has no label"
+        if g.label.trim.isEmpty then problems += "a security group has no label"
       case d: ApplyResource.SqlDatabase =>
         if d.databases.isEmpty then problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
@@ -6781,21 +6780,21 @@ object Apply:
           case u: User    => IO.pure(compareUser(u, seen))
           case g: Group   => IO.pure(compareGroup(g, seen))
           case v: Sysctl  => IO.pure(compareSysctl(v, seen))
-          case m: KernelModule     => IO.pure(compareModule(m, seen))
-          case l: LineInFile       => IO.pure(compareLine(l, seen))
-          case k: AuthorizedKey    => IO.pure(compareKey(k, seen))
-          case m: Mount            => IO.pure(compareMount(m, seen))
-          case d: SqlDatabase      => IO.pure(compareSql(d, seen))
-          case a: RabbitAccount    => IO.pure(compareRabbit(a, seen))
-          case k: KeystoneEntries  => IO.pure(compareKeystone(k, seen))
-          case f: OpenstackFlavor  => IO.pure(compareFlavor(f, seen))
-          case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
-          case n: OpenstackNetwork => IO.pure(compareNetwork(n, seen))
+          case m: KernelModule           => IO.pure(compareModule(m, seen))
+          case l: LineInFile             => IO.pure(compareLine(l, seen))
+          case k: AuthorizedKey          => IO.pure(compareKey(k, seen))
+          case m: Mount                  => IO.pure(compareMount(m, seen))
+          case d: SqlDatabase            => IO.pure(compareSql(d, seen))
+          case a: RabbitAccount          => IO.pure(compareRabbit(a, seen))
+          case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
+          case f: OpenstackFlavor        => IO.pure(compareFlavor(f, seen))
+          case k: OpenstackKeypair       => IO.pure(compareKeypair(k, seen))
+          case n: OpenstackNetwork       => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
             IO.pure(compareSecurityGroup(g, seen))
-          case c: ContainerAbsent  => IO.pure(compareContainer(c, seen))
-          case c: ContainerImages  => IO.pure(compareImages(c, seen))
-          case _: SystemdReload    =>
+          case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
+          case c: ContainerImages => IO.pure(compareImages(c, seen))
+          case _: SystemdReload   =>
             IO.pure(
               Right(
                 Difference(
@@ -8527,30 +8526,30 @@ object Apply:
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
-      case (i, f: ApplyResource.File)             => pathState(i, f.path)
-      case (i, d: ApplyResource.Directory)        => pathState(i, d.path)
-      case (i, s: ApplyResource.Symlink)          => pathState(i, s.path)
-      case (i, c: ApplyResource.Command)          => guard(i, c)
-      case (i, p: ApplyResource.Package)          => pkg(i, p)
-      case (i, u: ApplyResource.Service)          => unit(i, u)
-      case (i, u: ApplyResource.User)             => user(i, u)
-      case (i, g: ApplyResource.Group)            => group(i, g)
-      case (i, v: ApplyResource.Sysctl)           => sysctlObs(i, v)
-      case (i, m: ApplyResource.KernelModule)     => moduleObs(i, m)
-      case (i, l: ApplyResource.LineInFile)       => lineObs(i, l)
-      case (i, k: ApplyResource.AuthorizedKey)    => keyObs(i, k)
-      case (i, m: ApplyResource.Mount)            => mountObs(i, m)
-      case (i, d: ApplyResource.SqlDatabase)      => sqlObs(i, d)
-      case (i, a: ApplyResource.RabbitAccount)    => rabbitObs(i, a)
-      case (i, k: ApplyResource.KeystoneEntries)  => keystoneObs(i, k)
-      case (i, f: ApplyResource.OpenstackFlavor)  => flavorObs(i, f)
-      case (i, k: ApplyResource.OpenstackKeypair) => keypairObs(i, k)
-      case (i, n: ApplyResource.OpenstackNetwork) => networkObs(i, n)
+      case (i, f: ApplyResource.File)                   => pathState(i, f.path)
+      case (i, d: ApplyResource.Directory)              => pathState(i, d.path)
+      case (i, s: ApplyResource.Symlink)                => pathState(i, s.path)
+      case (i, c: ApplyResource.Command)                => guard(i, c)
+      case (i, p: ApplyResource.Package)                => pkg(i, p)
+      case (i, u: ApplyResource.Service)                => unit(i, u)
+      case (i, u: ApplyResource.User)                   => user(i, u)
+      case (i, g: ApplyResource.Group)                  => group(i, g)
+      case (i, v: ApplyResource.Sysctl)                 => sysctlObs(i, v)
+      case (i, m: ApplyResource.KernelModule)           => moduleObs(i, m)
+      case (i, l: ApplyResource.LineInFile)             => lineObs(i, l)
+      case (i, k: ApplyResource.AuthorizedKey)          => keyObs(i, k)
+      case (i, m: ApplyResource.Mount)                  => mountObs(i, m)
+      case (i, d: ApplyResource.SqlDatabase)            => sqlObs(i, d)
+      case (i, a: ApplyResource.RabbitAccount)          => rabbitObs(i, a)
+      case (i, k: ApplyResource.KeystoneEntries)        => keystoneObs(i, k)
+      case (i, f: ApplyResource.OpenstackFlavor)        => flavorObs(i, f)
+      case (i, k: ApplyResource.OpenstackKeypair)       => keypairObs(i, k)
+      case (i, n: ApplyResource.OpenstackNetwork)       => networkObs(i, n)
       case (i, g: ApplyResource.OpenstackSecurityGroup) =>
         securityGroupObs(i, g)
-      case (i, c: ApplyResource.ContainerAbsent)  => containerObs(i, c)
-      case (i, c: ApplyResource.ContainerImages)  => imagesObs(i, c)
-      case (i, _: ApplyResource.SystemdReload)    => s"echo '$Marker$i'"
+      case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
+      case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
+      case (i, _: ApplyResource.SystemdReload)   => s"echo '$Marker$i'"
     }).mkString("\n")
 
   /** The states in `observeScript`'s output. */

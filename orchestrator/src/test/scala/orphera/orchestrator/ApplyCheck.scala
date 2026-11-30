@@ -5039,7 +5039,10 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .map(named) == Vector("ensure network provider") &&
           openstackFor(Map("exists" -> "yes", "matches" -> "no"), net)._1
             .map(named) == Vector("ensure network provider") &&
-          openstackFor(Map("exists" -> "yes", "matches" -> "yes"), net)._1.isEmpty
+          openstackFor(
+            Map("exists" -> "yes", "matches" -> "yes"),
+            net
+          )._1.isEmpty
       )
       val typedNetGone = absentOpenstackNetwork(
         "remove the typed network",
@@ -5060,7 +5063,10 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .map(named) == Vector("ensure group amp-mgmt 2") &&
           openstackFor(Map("exists" -> "yes", "matches" -> "no"), sg)._1
             .map(named) == Vector("ensure group amp-mgmt 2") &&
-          openstackFor(Map("exists" -> "yes", "matches" -> "yes"), sg)._1.isEmpty
+          openstackFor(
+            Map("exists" -> "yes", "matches" -> "yes"),
+            sg
+          )._1.isEmpty
       )
       check(
         "openstack: a group there means the agent removes it, none means nothing to do",
@@ -5070,7 +5076,10 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       )
       check(
         "openstack: a network read that is neither is an error",
-        openstackFor(Map("exists" -> "maybe", "matches" -> "no"), net)._2.report.failed
+        openstackFor(
+          Map("exists" -> "maybe", "matches" -> "no"),
+          net
+        )._2.report.failed
       )
       check(
         "openstack: the scripts that read the network and the group agree with the fake",
