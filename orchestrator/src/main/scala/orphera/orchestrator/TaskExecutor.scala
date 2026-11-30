@@ -140,7 +140,10 @@ object TaskExecutor:
         (node, changes) => NodeClient.applyContainers(node, changes),
       // The agent's ApplyKeystone, likewise.
       applyKeystone: (Node, List[KeystoneChange]) => IO[Unit] =
-        (node, changes) => NodeClient.applyKeystone(node, changes)
+        (node, changes) => NodeClient.applyKeystone(node, changes),
+      // The agent's ApplyOpenstack, likewise.
+      applyOpenstack: (Node, List[OpenstackChange]) => IO[Unit] =
+        (node, changes) => NodeClient.applyOpenstack(node, changes)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -961,6 +964,18 @@ object TaskExecutor:
         timeout: Int
     ): IO[Unit] =
       env.applyKeystone(n, changes).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
+      }
+
+    override def openstack(
+        label: String,
+        changes: List[OpenstackChange],
+        fallback: String,
+        timeout: Int
+    ): IO[Unit] =
+      env.applyOpenstack(n, changes).handleErrorWith {
         case e if NodeError.isUnimplemented(e) =>
           shell(label, fallback, timeout)
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))

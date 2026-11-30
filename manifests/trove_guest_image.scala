@@ -168,7 +168,7 @@ object trove_guest_image extends OrpheraApply:
       timeout = 3600
     )
     val uploaded = ensuredImage.after(build, ca)
-    val (flavorHelper, ensuredFlavor) = openstackFlavor(
+    val ensuredFlavor = openstackFlavor(
       "make the flavor orphera.trove",
       flavorId,
       flavorName,
@@ -189,6 +189,5 @@ object trove_guest_image extends OrpheraApply:
       build,
       imageHelper,
       uploaded,
-      flavorHelper,
       flavor
     )

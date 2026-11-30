@@ -100,8 +100,13 @@ object octavia_teardown extends OrpheraApply:
         ).after(networkGone)
       )
       val flavorGone =
-        absentOpenstackFlavor("delete the amphora flavor", "orphera-amphora")
-          .after(openstack)
+        absentOpenstackFlavor(
+          "delete the amphora flavor",
+          "orphera-amphora",
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        ).after(openstack)
       val gone = networkGone :: flavorGone :: groupsGone
       val unregistered =
         absentKeystoneEntries(

@@ -47,6 +47,7 @@ object trove_teardown extends OrpheraApply:
 
   private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
   private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val trovePassword = Secrets.secret("trove/service")
   private val keystoneCa = "/etc/kolla/trove-ca/ca.crt"
 
   def describe(target: Node): List[ApplyResource] =
@@ -75,7 +76,11 @@ object trove_teardown extends OrpheraApply:
       val pairGone = absentOpenstackKeypair(
         "delete the guest key pair",
         "trove-mgmt",
-        "trove"
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa,
+        owner = Some(("trove", trovePassword)),
+        project = "service"
       )
       val unregistered = absentKeystoneEntries(
         "remove Trove from Keystone",

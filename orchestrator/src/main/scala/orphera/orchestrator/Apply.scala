@@ -341,6 +341,58 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A Nova flavor, present or gone: the flavor `flavorId` with the `name`,
+    * `ram` (MB), `vcpus` and `disk` (GB), public. The agent calls Nova itself
+    * (ApplyOpenstack), so a role needs `apply-openstack` and not `run`; an
+    * agent without it gets the Python script the helper used to be, run from
+    * the command line. A flavor with other values is deleted and made again
+    * (servers keep their own copy). For a gone one only `flavorId` matters.
+    */
+  final case class OpenstackFlavor(
+      label: String,
+      flavorId: String,
+      name: String,
+      ram: Int,
+      vcpus: Int,
+      disk: Int,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      present: Boolean,
+      timeout: Int = 120,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"openstack_flavor[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
+  /** A Nova key pair, present or gone. `user` owns it (`admin` unless another
+    * user is named, whose `password` is then used) and `project` is where it is
+    * made. The private half is written to `privateKeyFile` (root only, when the
+    * pair is made) if one is named. The agent calls Nova itself
+    * (ApplyOpenstack); an agent without it gets the Python script, run from the
+    * command line.
+    */
+  final case class OpenstackKeypair(
+      label: String,
+      name: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      user: String,
+      password: Secret,
+      project: String,
+      privateKeyFile: Option[String],
+      present: Boolean,
+      timeout: Int = 120,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"openstack_keypair[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A container gone from the node: `podman rm -f` when podman has one of that
     * name. The agent runs podman itself (ApplyContainers, policy operation
     * `apply-containers`); an agent without it gets the same as a script.
@@ -3093,7 +3145,8 @@ if __name__ == '__main__':
         die('usage: ensure | check | exists | remove')
 """
 
-  /** The path of the helper `openstackKeypair` writes for the key pair `name`.
+  /** The path of the helper older versions of `openstackKeypair` wrote for the
+    * key pair `name`; a teardown still removes it.
     */
   def openstackKeypairHelperPath(name: String, user: String = "admin"): String =
     if user == "admin" then s"/usr/local/sbin/orphera-keypair-$name"
@@ -3333,7 +3386,9 @@ if __name__ == '__main__':
   def openstackImageHelperPath(name: String): String =
     s"/usr/local/sbin/orphera-image-$name"
 
-  /** The path of the helper `openstackFlavor` writes for the flavor `id`. */
+  /** The path of the helper older versions of `openstackFlavor` wrote for the
+    * flavor `id`; a teardown still removes it.
+    */
   def openstackFlavorHelperPath(id: String): String =
     s"/usr/local/sbin/orphera-flavor-$id"
 
@@ -3453,11 +3508,18 @@ if __name__ == '__main__':
       timeout = timeout
     )
 
+  private def requireKeystoneUrl(keystone: String): Unit =
+    require(
+      keystone.startsWith("https://") || keystone.startsWith("http://"),
+      s"not a Keystone URL: '$keystone'"
+    )
+
   /** A Nova flavor as a description: the flavor `id` with the `name`, `ram`
-    * (MB), `vcpus` and `disk` (GB), public. The result is the helper and the
-    * command that runs it, which is `unchanged` while the flavor is as wanted;
-    * a flavor with other values is deleted and made again (servers keep their
-    * own copy).
+    * (MB), `vcpus` and `disk` (GB), public. It is `unchanged` while the flavor
+    * is as wanted; a flavor with other values is deleted and made again
+    * (servers keep their own copy). The agent calls Nova itself
+    * (`ApplyOpenstack`, policy operation `apply-openstack`); an agent without
+    * it gets a Python script, run from the command line.
     */
   def openstackFlavor(
       label: String,
@@ -3470,58 +3532,54 @@ if __name__ == '__main__':
       adminPassword: Secret,
       ca: String,
       timeout: Int = 120
-  ): (ApplyResource, ApplyResource) =
+  ): ApplyResource =
     keystoneName("flavor id", id)
     keystoneName("flavor name", name)
     require(
       ram > 0 && vcpus > 0 && disk >= 0,
       "a flavor needs positive memory and vCPUs, and a disk of 0 or more"
     )
-    val spec = "{" + List(
-      "'id': " + pyString("id", id),
-      "'name': " + pyString("name", name),
-      s"'ram': $ram",
-      s"'vcpus': $vcpus",
-      s"'disk': $disk"
-    ).mkString(", ") + "}"
-    val path = openstackFlavorHelperPath(id)
-    val helper = secretFile(
-      path,
-      Secret(
-        openstackScript(
-          openstackFlavorPython,
-          keystone,
-          adminPassword,
-          ca,
-          spec
-        )
-      ),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    val ensure = command(
+    requireKeystoneUrl(keystone)
+    ApplyResource.OpenstackFlavor(
       label,
-      s"${Apply.quote(path)} ensure",
-      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
+      id,
+      name,
+      ram,
+      vcpus,
+      disk,
+      keystone,
+      adminPassword,
+      ca,
+      present = true,
       timeout = timeout
-    ).after(helper)
-    (helper, ensure)
+    )
 
-  /** What `openstackFlavor` made, removed again. It does nothing without the
-    * helper or while the flavor is not there.
+  /** What `openstackFlavor` made, removed again. It does nothing while the
+    * flavor is not there, or while the cloud cannot be reached (it is being
+    * torn down).
     */
   def absentOpenstackFlavor(
       label: String,
       id: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
       timeout: Int = 120
   ): ApplyResource =
     keystoneName("flavor id", id)
-    val path = Apply.quote(openstackFlavorHelperPath(id))
-    command(
+    requireKeystoneUrl(keystone)
+    // Only the id says what to remove; the rest is what the read wants to see.
+    ApplyResource.OpenstackFlavor(
       label,
-      s"""$path remove || echo "Nova cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
+      id,
+      id,
+      1,
+      1,
+      0,
+      keystone,
+      adminPassword,
+      ca,
+      present = false,
       timeout = timeout
     )
 
@@ -3530,8 +3588,9 @@ if __name__ == '__main__':
     * user name and its password) it belongs to that user and is made in
     * `project`, which is where a service looks it up as itself. The private
     * half is written to `privateKeyFile` (root only, when the pair is made) if
-    * one is named, and is otherwise not kept. The result is the helper and the
-    * command that runs it, which is `unchanged` while the key pair exists.
+    * one is named, and is otherwise not kept. It is `unchanged` while the key
+    * pair exists. The agent calls Nova itself (`ApplyOpenstack`); an agent
+    * without it gets a Python script, run from the command line.
     */
   def openstackKeypair(
       label: String,
@@ -3543,7 +3602,7 @@ if __name__ == '__main__':
       project: String = "admin",
       privateKeyFile: Option[String] = None,
       timeout: Int = 120
-  ): (ApplyResource, ApplyResource) =
+  ): ApplyResource =
     keystoneName("key pair name", name)
     keystoneName("project", project)
     owner.foreach((user, _) => keystoneName("key pair owner", user))
@@ -3553,61 +3612,110 @@ if __name__ == '__main__':
         s"the private key file must be an absolute path: '$f'"
       )
     )
-    val user = owner.map(_._1).getOrElse("admin")
-    val spec = "{" + List(
-      "'name': " + pyString("name", name),
-      "'user': " + pyString("user", user),
-      "'password': " + owner
-        .map((_, pw) => pyString("the owner's password", pw.reveal))
-        .getOrElse("ADMIN_PW"),
-      "'project': " + pyString("project", project),
-      "'keyfile': " + privateKeyFile
-        .map(pyString("private key file", _))
-        .getOrElse("None")
-    ).mkString(", ") + "}"
-    val path = openstackKeypairHelperPath(name, user)
-    val helper = secretFile(
-      path,
-      Secret(
-        openstackScript(
-          openstackKeypairPython,
-          keystone,
-          adminPassword,
-          ca,
-          spec
-        )
-      ),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    val ensure = command(
+    requireKeystoneUrl(keystone)
+    val entry = ApplyResource.OpenstackKeypair(
       label,
-      s"${Apply.quote(path)} ensure",
-      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
+      name,
+      keystone,
+      adminPassword,
+      ca,
+      owner.fold("admin")(_._1),
+      owner.fold(adminPassword)(_._2),
+      project,
+      privateKeyFile,
+      present = true,
       timeout = timeout
-    ).after(helper)
-    (helper, ensure)
+    )
+    // The script of an agent without the call holds the text as Python
+    // literals, which take printable ASCII only: refuse the rest here.
+    openstackKeypairScript(entry)
+    entry
 
-  /** What `openstackKeypair` made, removed again (`user` is the owner it was
-    * made for). It does nothing without the helper or while the key pair is not
-    * there.
+  /** What `openstackKeypair` made, removed again (`owner` and `project` are
+    * those it was made with). It does nothing while the key pair is not there,
+    * or while the cloud cannot be reached.
     */
   def absentOpenstackKeypair(
       label: String,
       name: String,
-      user: String = "admin",
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      owner: Option[(String, Secret)] = None,
+      project: String = "admin",
       timeout: Int = 120
   ): ApplyResource =
     keystoneName("key pair name", name)
-    keystoneName("key pair owner", user)
-    val path = Apply.quote(openstackKeypairHelperPath(name, user))
-    command(
+    keystoneName("project", project)
+    owner.foreach((user, _) => keystoneName("key pair owner", user))
+    requireKeystoneUrl(keystone)
+    val entry = ApplyResource.OpenstackKeypair(
       label,
-      s"""$path remove || echo "Nova cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
+      name,
+      keystone,
+      adminPassword,
+      ca,
+      owner.fold("admin")(_._1),
+      owner.fold(adminPassword)(_._2),
+      project,
+      None,
+      present = false,
       timeout = timeout
     )
+    openstackKeypairScript(entry)
+    entry
+
+  /** The Python script an agent without `ApplyOpenstack` runs for a flavor
+    * (`ensure`, `check`, `exists` or `remove`, given as its argument).
+    */
+  private[orchestrator] def openstackFlavorScript(
+      f: ApplyResource.OpenstackFlavor
+  ): String =
+    val spec = "{" + List(
+      "'id': " + pyString("id", f.flavorId),
+      "'name': " + pyString("name", f.name),
+      s"'ram': ${f.ram}",
+      s"'vcpus': ${f.vcpus}",
+      s"'disk': ${f.disk}"
+    ).mkString(", ") + "}"
+    openstackScript(
+      openstackFlavorPython,
+      f.keystone,
+      f.adminPassword,
+      f.ca,
+      spec
+    )
+
+  /** The same for a key pair. */
+  private[orchestrator] def openstackKeypairScript(
+      k: ApplyResource.OpenstackKeypair
+  ): String =
+    val spec = "{" + List(
+      "'name': " + pyString("name", k.name),
+      "'user': " + pyString("user", k.user),
+      "'password': " +
+        (if k.user == "admin" then "ADMIN_PW"
+         else pyString("the owner's password", k.password.reveal)),
+      "'project': " + pyString("project", k.project),
+      "'keyfile': " + k.privateKeyFile
+        .map(pyString("private key file", _))
+        .getOrElse("None")
+    ).mkString(", ") + "}"
+    openstackScript(
+      openstackKeypairPython,
+      k.keystone,
+      k.adminPassword,
+      k.ca,
+      spec
+    )
+
+  /** A script run from the command line with the verb as its argument. */
+  private[orchestrator] def openstackCommandLine(
+      script: String,
+      verb: String,
+      redirect: String = ""
+  ): String =
+    s"python3 - $verb$redirect <<'ORPHERA_OPENSTACK'\n$script\nORPHERA_OPENSTACK"
 
   /** The subnet of an `openstackNetwork`: IPv4 `cidr`, the `gateway` (None for
     * none), an optional allocation `pool` (first, last address) and whether
@@ -5713,6 +5821,10 @@ object ApplyPlan:
       case k: ApplyResource.KeystoneEntries =>
         if k.label.trim.isEmpty then
           problems += "keystone entries have no label"
+      case f: ApplyResource.OpenstackFlavor =>
+        if f.label.trim.isEmpty then problems += "a flavor has no label"
+      case k: ApplyResource.OpenstackKeypair =>
+        if k.label.trim.isEmpty then problems += "a key pair has no label"
       case d: ApplyResource.SqlDatabase =>
         if d.databases.isEmpty then problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
@@ -5994,6 +6106,15 @@ enum KeystoneChange:
   case Ensure(entries: ApplyResource.KeystoneEntries)
   case Remove(entries: ApplyResource.KeystoneEntries)
 
+/** A change the agent's `ApplyOpenstack` makes itself (see Protocol.proto): the
+  * resource says what to make or to remove.
+  */
+enum OpenstackChange:
+  case EnsureFlavor(flavor: ApplyResource.OpenstackFlavor)
+  case RemoveFlavor(flavor: ApplyResource.OpenstackFlavor)
+  case EnsureKeypair(keypair: ApplyResource.OpenstackKeypair)
+  case RemoveKeypair(keypair: ApplyResource.OpenstackKeypair)
+
 /** A change the agent's `ApplyContainers` makes itself (see Protocol.proto). */
 enum ContainerChange:
   case RemoveContainer(name: String)
@@ -6075,6 +6196,14 @@ trait ApplyTarget:
   def keystone(
       label: String,
       @scala.annotation.unused changes: List[KeystoneChange],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
+  /** The same for Nova flavors and key pairs (`ApplyOpenstack`). */
+  def openstack(
+      label: String,
+      @scala.annotation.unused changes: List[OpenstackChange],
       fallback: String,
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
@@ -6214,6 +6343,9 @@ object Apply:
 
     /** The same through `ApplyKeystone`. */
     case Keystone(changes: List[KeystoneChange], fallback: String)
+
+    /** The same through `ApplyOpenstack`. */
+    case Openstack(changes: List[OpenstackChange], fallback: String)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -6565,6 +6697,8 @@ object Apply:
           case d: SqlDatabase     => IO.pure(compareSql(d, seen))
           case a: RabbitAccount   => IO.pure(compareRabbit(a, seen))
           case k: KeystoneEntries => IO.pure(compareKeystone(k, seen))
+          case f: OpenstackFlavor => IO.pure(compareFlavor(f, seen))
+          case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
           case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
           case c: ContainerImages => IO.pure(compareImages(c, seen))
           case _: SystemdReload   =>
@@ -6972,6 +7106,114 @@ object Apply:
                 e,
                 "remove",
                 s""" || echo "keystone cleanup failed (continuing)""""
+              ),
+              None
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareFlavor(
+      f: ApplyResource.OpenstackFlavor,
+      seen: Observed
+  ): Either[String, Difference] =
+    def change(
+        label: String,
+        c: OpenstackChange,
+        fallback: String,
+        why: Option[String]
+    ) =
+      Right(
+        Difference(
+          List(label),
+          List(Action.Openstack(List(c), fallback)),
+          why.toList.map(w => s"not in place: $w")
+        )
+      )
+    seen match
+      case Observed.Facts(kv) if f.present =>
+        (kv.get("exists"), kv.get("matches")) match
+          case (_, Some("yes")) => Right(NoDifference)
+          case (Some("yes"), Some("no")) =>
+            change(
+              "replaced",
+              OpenstackChange.EnsureFlavor(f),
+              Resources.openstackCommandLine(
+                Resources.openstackFlavorScript(f),
+                "ensure"
+              ),
+              Some("the flavor differs")
+            )
+          case (Some("no"), Some("no")) =>
+            change(
+              "made",
+              OpenstackChange.EnsureFlavor(f),
+              Resources.openstackCommandLine(
+                Resources.openstackFlavorScript(f),
+                "ensure"
+              ),
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            change(
+              "removed",
+              OpenstackChange.RemoveFlavor(f),
+              Resources.openstackCommandLine(
+                Resources.openstackFlavorScript(f),
+                "remove",
+                s""" || echo "Nova cleanup failed (continuing)""""
+              ),
+              None
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareKeypair(
+      k: ApplyResource.OpenstackKeypair,
+      seen: Observed
+  ): Either[String, Difference] =
+    def change(
+        label: String,
+        c: OpenstackChange,
+        fallback: String,
+        why: Option[String]
+    ) =
+      Right(
+        Difference(
+          List(label),
+          List(Action.Openstack(List(c), fallback)),
+          why.toList.map(w => s"not in place: $w")
+        )
+      )
+    seen match
+      case Observed.Facts(kv) if k.present =>
+        kv.get("exists") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  =>
+            change(
+              "made",
+              OpenstackChange.EnsureKeypair(k),
+              Resources.openstackCommandLine(
+                Resources.openstackKeypairScript(k),
+                "ensure"
+              ),
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            change(
+              "removed",
+              OpenstackChange.RemoveKeypair(k),
+              Resources.openstackCommandLine(
+                Resources.openstackKeypairScript(k),
+                "remove",
+                s""" || echo "Nova cleanup failed (continuing)""""
               ),
               None
             )
@@ -7762,6 +8004,10 @@ object Apply:
                                     c.timeout
                                   case k: ApplyResource.KeystoneEntries =>
                                     k.timeout
+                                  case f: ApplyResource.OpenstackFlavor =>
+                                    f.timeout
+                                  case k: ApplyResource.OpenstackKeypair =>
+                                    k.timeout
                                   case _ => 120
                               d.actions
                                 .traverse_ {
@@ -7799,6 +8045,13 @@ object Apply:
                                     )
                                   case Action.Keystone(changes, fallback) =>
                                     target.keystone(
+                                      r.id,
+                                      changes,
+                                      fallback,
+                                      timeout
+                                    )
+                                  case Action.Openstack(changes, fallback) =>
+                                    target.openstack(
                                       r.id,
                                       changes,
                                       fallback,
@@ -8039,6 +8292,23 @@ object Apply:
       s"""echo '$Marker$i'
          |if ${Resources.keystoneCommandLine(e, verb, " >/dev/null 2>&1")}
          |then echo $yes; else echo $no; fi""".stripMargin
+    def flavorObs(i: Int, f: ApplyResource.OpenstackFlavor): String =
+      val script = Resources.openstackFlavorScript(f)
+      // An agent without the typed read cannot tell a flavor that differs from
+      // one that is not there, and both are put right by `ensure`.
+      val (verb, yes, no) =
+        if f.present then
+          ("check", "exists=yes matches=yes", "exists=no matches=no")
+        else ("exists", "exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
+         |then echo $yes; else echo $no; fi""".stripMargin
+    def keypairObs(i: Int, k: ApplyResource.OpenstackKeypair): String =
+      val script = Resources.openstackKeypairScript(k)
+      val verb = if k.present then "check" else "exists"
+      s"""echo '$Marker$i'
+         |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
+         |then echo exists=yes; else echo exists=no; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)            => pathState(i, f.path)
       case (i, d: ApplyResource.Directory)       => pathState(i, d.path)
@@ -8056,6 +8326,8 @@ object Apply:
       case (i, d: ApplyResource.SqlDatabase)     => sqlObs(i, d)
       case (i, a: ApplyResource.RabbitAccount)   => rabbitObs(i, a)
       case (i, k: ApplyResource.KeystoneEntries) => keystoneObs(i, k)
+      case (i, f: ApplyResource.OpenstackFlavor) => flavorObs(i, f)
+      case (i, k: ApplyResource.OpenstackKeypair) => keypairObs(i, k)
       case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
       case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
       case (i, _: ApplyResource.SystemdReload)   => s"echo '$Marker$i'"
@@ -8171,6 +8443,39 @@ object Apply:
               "domain" -> k.domain.fold("")(_.name)
             )
           )
+      )
+    case f: ApplyResource.OpenstackFlavor =>
+      Some(
+        Probe(
+          "openstack_flavor",
+          f.keystone,
+          "",
+          Map(
+            "ca" -> f.ca,
+            "admin_password" -> f.adminPassword.reveal,
+            "id" -> f.flavorId,
+            "name" -> f.name,
+            "ram" -> f.ram.toString,
+            "vcpus" -> f.vcpus.toString,
+            "disk" -> f.disk.toString
+          )
+        )
+      )
+    case k: ApplyResource.OpenstackKeypair =>
+      Some(
+        Probe(
+          "openstack_keypair",
+          k.keystone,
+          "",
+          Map(
+            "ca" -> k.ca,
+            "admin_password" -> k.adminPassword.reveal,
+            "name" -> k.name,
+            "project" -> k.project
+          ) ++ Option.when(k.user != "admin")(
+            List("user" -> k.user, "password" -> k.password.reveal)
+          ).toList.flatten
+        )
       )
     case a: ApplyResource.RabbitAccount =>
       Some(
@@ -8319,6 +8624,8 @@ object Apply:
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
               _: ApplyResource.RabbitAccount |
               _: ApplyResource.KeystoneEntries |
+              _: ApplyResource.OpenstackFlavor |
+              _: ApplyResource.OpenstackKeypair |
               _: ApplyResource.ContainerAbsent |
               _: ApplyResource.ContainerImages =>
             Observed.Facts(kv)

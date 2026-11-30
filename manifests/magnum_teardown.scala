@@ -84,11 +84,21 @@ object magnum_teardown extends OrpheraApply:
         timeout = 3600
       )
       val flavorGone =
-        absentOpenstackFlavor("delete the Kubernetes node flavor", flavorId)
-          .after(openstack)
+        absentOpenstackFlavor(
+          "delete the Kubernetes node flavor",
+          flavorId,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        ).after(openstack)
       val keypairGone =
-        absentOpenstackKeypair("delete the Kubernetes node key pair", keypair)
-          .after(openstack)
+        absentOpenstackKeypair(
+          "delete the Kubernetes node key pair",
+          keypair,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        ).after(openstack)
       val unregistered =
         absentKeystoneEntries(
           "remove Magnum from Keystone",

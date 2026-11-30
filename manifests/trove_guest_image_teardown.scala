@@ -61,6 +61,10 @@ object trove_guest_image_teardown extends OrpheraApply:
   // ---- tst21 ----
   private val imageName = "trove-guest-ubuntu-noble"
   private val flavorId = "orphera-trove"
+  // Keystone, as the build described it: the CA it fetched is removed below, after the flavor.
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/var/lib/orphera/trove-image/ca.crt"
   // The helper that older descriptions kept here, removed too.
   private val legacyHelper = "/usr/local/sbin/orphera-trove-image"
   private val buildDirectories =
@@ -94,8 +98,13 @@ object trove_guest_image_teardown extends OrpheraApply:
       val image =
         absentOpenstackImage("delete the guest image from Glance", imageName)
       val flavor =
-        absentOpenstackFlavor("delete the flavor orphera.trove", flavorId)
-          .after(image)
+        absentOpenstackFlavor(
+          "delete the flavor orphera.trove",
+          flavorId,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa
+        ).after(image)
       val glance = List(image, flavor)
       val helper = List(
         absentFile(openstackFlavorHelperPath(flavorId)),

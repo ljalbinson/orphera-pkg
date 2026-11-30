@@ -1043,7 +1043,7 @@ if __name__ == '__main__':
       caCert,
       project = "service"
     )
-    val (flavorHelper, flavorMade) = openstackFlavor(
+    val flavorMade = openstackFlavor(
       "make the amphora flavor",
       amphoraFlavorId,
       "orphera.amphora",
@@ -1221,7 +1221,6 @@ if __name__ == '__main__':
       netHelper,
       mgmtSgHelper,
       hmSgHelper,
-      flavorHelper,
       network,
       flavor,
       plumbing,

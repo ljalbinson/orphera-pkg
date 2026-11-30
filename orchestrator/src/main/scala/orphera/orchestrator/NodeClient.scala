@@ -900,6 +900,84 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def openstackAccess(
+      keystone: String,
+      ca: String,
+      adminPassword: Secret
+  ): orphera.common.KeystoneAccess =
+    orphera.common.KeystoneAccess(
+      url = keystone,
+      ca = ca,
+      adminPassword = adminPassword.reveal
+    )
+
+  private def openstackAction(c: OpenstackChange): OpenstackAction =
+    import orphera.common as pb
+    def access(f: ApplyResource.OpenstackFlavor) =
+      Some(openstackAccess(f.keystone, f.ca, f.adminPassword))
+    // The admin owns a key pair unless another user is named; the agent takes
+    // an empty user for the admin.
+    def owner(k: ApplyResource.OpenstackKeypair): (String, String) =
+      if k.user == "admin" then ("", "") else (k.user, k.password.reveal)
+    OpenstackAction(c match
+      case OpenstackChange.EnsureFlavor(f) =>
+        OpenstackAction.Action.EnsureFlavor(
+          pb.EnsureOpenstackFlavor(
+            keystone = access(f),
+            id = f.flavorId,
+            name = f.name,
+            ram = f.ram,
+            vcpus = f.vcpus,
+            disk = f.disk
+          )
+        )
+      case OpenstackChange.RemoveFlavor(f) =>
+        OpenstackAction.Action.RemoveFlavor(
+          pb.RemoveOpenstackFlavor(keystone = access(f), id = f.flavorId)
+        )
+      case OpenstackChange.EnsureKeypair(k) =>
+        val (user, password) = owner(k)
+        OpenstackAction.Action.EnsureKeypair(
+          pb.EnsureOpenstackKeypair(
+            keystone = Some(openstackAccess(k.keystone, k.ca, k.adminPassword)),
+            name = k.name,
+            user = user,
+            password = password,
+            project = k.project,
+            privateKeyFile = k.privateKeyFile.getOrElse("")
+          )
+        )
+      case OpenstackChange.RemoveKeypair(k) =>
+        val (user, password) = owner(k)
+        OpenstackAction.Action.RemoveKeypair(
+          pb.RemoveOpenstackKeypair(
+            keystone = Some(openstackAccess(k.keystone, k.ca, k.adminPassword)),
+            name = k.name,
+            user = user,
+            password = password,
+            project = k.project
+          )
+        ))
+
+  /** The agent's `ApplyOpenstack`: makes the changes in order and raises,
+    * naming the one that failed, if one does. Raises UNIMPLEMENTED on an agent
+    * that does not have it.
+    */
+  def applyOpenstack(node: Node, changes: List[OpenstackChange]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyOpenstack(
+          ApplyOpenstackRequest(changes.map(openstackAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def databaseAction(c: SqlChange): DatabaseAction =
     import orphera.common as pb
     DatabaseAction(c match

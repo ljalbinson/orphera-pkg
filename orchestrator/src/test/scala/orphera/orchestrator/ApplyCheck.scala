@@ -4415,6 +4415,18 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .isFailure
       )
 
+      // The script an agent without ApplyOpenstack runs: the same steps as the agent's, against the fake cloud.
+      def scriptRun(r: ApplyResource, arg: String): (Int, String) =
+        val text = r match
+          case f: ApplyResource.OpenstackFlavor =>
+            Resources.openstackFlavorScript(f)
+          case k: ApplyResource.OpenstackKeypair =>
+            Resources.openstackKeypairScript(k)
+          case other => s"not an openstack resource: $other"
+        val script =
+          dir.resolve(s"script-${r.id.hashCode.abs}-${text.hashCode.abs}.py")
+        Files.writeString(script, text)
+        runShell(s"python3 -I ${script} $arg")
       def flavors(ram: Int) =
         openstackFlavor(
           "make the flavor",
@@ -4427,21 +4439,13 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           Secret("adminpw"),
           "/no/ca.crt"
         )
-      val (flavorHelper, flavorEnsure) = flavors(2048)
+      val flavor = flavors(2048)
       check(
-        "openstack: the flavor helper is named for the id",
-        flavorHelper.id == "file[/usr/local/sbin/orphera-flavor-guest-flavor]",
-        flavorHelper.id
+        "openstack: one typed flavor resource, named by its label",
+        flavor.id == "openstack_flavor[make the flavor]",
+        flavor.id
       )
-      check(
-        "openstack: the flavor command runs the helper and is guarded by its check",
-        part(flavorEnsure, _.run).contains(
-          "orphera-flavor-guest-flavor' ensure"
-        ) && part(flavorEnsure, _.unless).contains("check")
-      )
-      val flavorText = fileText(flavorHelper)
-      def flavorRun(arg: String): (Int, String) =
-        helperRun(flavorHelper, flavorText, arg)
+      def flavorRun(arg: String): (Int, String) = scriptRun(flavor, arg)
       check(
         "openstack: no flavor fails the check and exists",
         flavorRun("check")._1 != 0 && flavorRun("exists")._1 != 0
@@ -4458,37 +4462,29 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           "ensure"
         )._2.contains("exists")
       )
-      val (biggerHelper, _) = flavors(4096)
-      val biggerText = fileText(biggerHelper)
+      val bigger = flavors(4096)
       check(
         "openstack: other memory fails the check",
-        helperRun(biggerHelper, biggerText, "check")._1 != 0
+        scriptRun(bigger, "check")._1 != 0
       )
-      val bigger = helperRun(biggerHelper, biggerText, "ensure")
+      val flavorReplaced = scriptRun(bigger, "ensure")
       check(
         "openstack: ensure replaces the flavor",
-        bigger._1 == 0 && bigger._2.contains("4096 MB") && helperRun(
-          biggerHelper,
-          biggerText,
-          "check"
-        )._1 == 0,
-        bigger.toString
+        flavorReplaced._1 == 0 && flavorReplaced._2.contains("4096 MB") &&
+          scriptRun(bigger, "check")._1 == 0,
+        flavorReplaced.toString
       )
-      val flavorGone =
-        absentOpenstackFlavor("remove the flavor", "guest-flavor")
-      check(
-        "openstack: flavor removal is guarded by the helper and the flavor existing",
-        part(flavorGone, _.onlyIf)
-          .contains("orphera-flavor-guest-flavor' exists"),
-        part(flavorGone, _.onlyIf)
+      val flavorGone = absentOpenstackFlavor(
+        "remove the flavor",
+        "guest-flavor",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
       )
       check(
-        "openstack: remove deletes the flavor and nothing is left",
-        helperRun(biggerHelper, biggerText, "remove")._1 == 0 && helperRun(
-          biggerHelper,
-          biggerText,
-          "exists"
-        )._1 != 0
+        "openstack: the script removes the flavor and nothing is left",
+        scriptRun(flavorGone, "remove")._1 == 0 &&
+          scriptRun(bigger, "exists")._1 != 0
       )
       check(
         "openstack: a flavor with no memory is refused",
@@ -4496,7 +4492,15 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .Try(openstackFlavor("x", "a", "a", 0, 1, 1, url, Secret("x"), "/ca"))
           .isFailure
       )
-      val (keypairHelper, keypairEnsure) = openstackKeypair(
+      check(
+        "openstack: a Keystone that is not a URL is refused",
+        scala.util
+          .Try(
+            openstackFlavor("x", "a", "a", 1, 1, 1, "tst6:5000", Secret("x"), "/ca")
+          )
+          .isFailure
+      )
+      val keypair = openstackKeypair(
         "make the key pair",
         "guest-key",
         url,
@@ -4504,19 +4508,11 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         "/no/ca.crt"
       )
       check(
-        "openstack: the key pair helper is named for the pair",
-        keypairHelper.id == "file[/usr/local/sbin/orphera-keypair-guest-key]",
-        keypairHelper.id
+        "openstack: one typed key pair resource, named by its label",
+        keypair.id == "openstack_keypair[make the key pair]",
+        keypair.id
       )
-      check(
-        "openstack: the key pair command runs the helper and is guarded by its check",
-        part(keypairEnsure, _.run).contains(
-          "orphera-keypair-guest-key' ensure"
-        ) && part(keypairEnsure, _.unless).contains("check")
-      )
-      val keypairText = fileText(keypairHelper)
-      def keypairRun(arg: String): (Int, String) =
-        helperRun(keypairHelper, keypairText, arg)
+      def keypairRun(arg: String): (Int, String) = scriptRun(keypair, arg)
       check(
         "openstack: no key pair fails the check and exists",
         keypairRun("check")._1 != 0 && keypairRun("exists")._1 != 0
@@ -4535,14 +4531,8 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           "exists"
         )
       )
-      val pairGone = absentOpenstackKeypair("remove the key pair", "guest-key")
       check(
-        "openstack: key pair removal is guarded by the helper and the pair existing",
-        part(pairGone, _.onlyIf).contains("orphera-keypair-guest-key' exists"),
-        part(pairGone, _.onlyIf)
-      )
-      check(
-        "openstack: remove deletes the key pair",
+        "openstack: the script removes the key pair",
         keypairRun("remove")._1 == 0 && keypairRun("exists")._1 != 0
       )
       check(
@@ -4553,7 +4543,7 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       )
       // a key pair of another user, with its private key kept
       val keyFile = dir.resolve("state/guest.pem")
-      val (ownedHelper, ownedEnsure) = openstackKeypair(
+      val owned = openstackKeypair(
         "make the user's key pair",
         "user-key",
         url,
@@ -4563,18 +4553,7 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         project = "service",
         privateKeyFile = Some(keyFile.toString)
       )
-      check(
-        "openstack: an owned key pair has a helper named for the pair and the user",
-        ownedHelper.id == "file[/usr/local/sbin/orphera-keypair-user-key-trove]",
-        ownedHelper.id
-      )
-      check(
-        "openstack: an owned key pair is guarded by its check",
-        part(ownedEnsure, _.unless)
-          .contains("orphera-keypair-user-key-trove' check")
-      )
-      val ownedText = fileText(ownedHelper)
-      val ownedMade = helperRun(ownedHelper, ownedText, "ensure")
+      val ownedMade = scriptRun(owned, "ensure")
       check(
         "openstack: the owned key pair is made as that user",
         ownedMade._1 == 0 && ownedMade._2.contains(
@@ -4594,22 +4573,24 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
       check(
         "openstack: ensure again keeps the key file and changes nothing", {
           Files.writeString(keyFile, "kept");
-          val again = helperRun(ownedHelper, ownedText, "ensure");
+          val again = scriptRun(owned, "ensure");
           again._2.contains("exists") && Files.readString(keyFile) == "kept"
         }
       )
-      check(
-        "openstack: the owned key pair checks and is removed",
-        helperRun(ownedHelper, ownedText, "check")._1 == 0 && helperRun(
-          ownedHelper,
-          ownedText,
-          "remove"
-        )._1 == 0 && helperRun(ownedHelper, ownedText, "exists")._1 != 0
+      val ownedGone = absentOpenstackKeypair(
+        "remove the user's key pair",
+        "user-key",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt",
+        owner = Some(("trove", Secret("userpw"))),
+        project = "service"
       )
       check(
-        "openstack: removal of an owned key pair names the user's helper",
-        part(absentOpenstackKeypair("remove it", "user-key", "trove"), _.onlyIf)
-          .contains("orphera-keypair-user-key-trove' exists")
+        "openstack: the owned key pair checks and is removed",
+        scriptRun(owned, "check")._1 == 0 &&
+          scriptRun(ownedGone, "remove")._1 == 0 &&
+          scriptRun(owned, "exists")._1 != 0
       )
       check(
         "openstack: a relative private key path is refused",
@@ -4625,6 +4606,163 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
             )
           )
           .isFailure
+      )
+      check(
+        "openstack: a password with a non-ASCII character is refused",
+        scala.util
+          .Try(
+            openstackKeypair(
+              "x",
+              "k",
+              url,
+              Secret("x"),
+              "/ca",
+              owner = Some(("u", Secret("pä")))
+            )
+          )
+          .isFailure
+      )
+      // The agent's typed call
+      val typedFlavor = flavors(2048)
+      val typedPair = openstackKeypair(
+        "make the typed key pair",
+        "typed-key",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt",
+        owner = Some(("trove", Secret("userpw"))),
+        project = "service",
+        privateKeyFile = Some("/var/lib/k.pem")
+      )
+      val adminPair = openstackKeypair(
+        "make the admin key pair",
+        "admin-key",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
+      )
+      check(
+        "openstack: the flavor is read by the agent, with the secrets only in the arguments",
+        Apply
+          .probe(typedFlavor)
+          .exists(p =>
+            p.kind == "openstack_flavor" && p.target == url &&
+              p.args.get("ca").contains("/no/ca.crt") &&
+              p.args.get("admin_password").contains("adminpw") &&
+              p.args.get("id").contains("guest-flavor") &&
+              p.args.get("name").contains("guest.flavor") &&
+              p.args.get("ram").contains("2048") &&
+              p.args.get("vcpus").contains("1") &&
+              p.args.get("disk").contains("10")
+          )
+      )
+      check(
+        "openstack: the key pair is read as its owner, and as admin without a user",
+        Apply
+          .probe(typedPair)
+          .exists(p =>
+            p.kind == "openstack_keypair" && p.target == url &&
+              p.args.get("name").contains("typed-key") &&
+              p.args.get("user").contains("trove") &&
+              p.args.get("password").contains("userpw") &&
+              p.args.get("project").contains("service")
+          ) && Apply
+          .probe(adminPair)
+          .exists(p =>
+            p.kind == "openstack_keypair" && !p.args.contains("user") &&
+              !p.args.contains("password") &&
+              p.args.get("project").contains("admin")
+          )
+      )
+      class OpenstackTarget(values: Map[String, Map[String, String]])
+          extends TypedTarget(values):
+        var changes: Vector[OpenstackChange] = Vector.empty
+        override def openstack(
+            label: String,
+            cs: List[OpenstackChange],
+            fallback: String,
+            timeout: Int
+        ): IO[Unit] = IO { changes ++= cs }
+      def openstackFor(
+          facts: Map[String, String],
+          r: ApplyResource
+      ): (Vector[OpenstackChange], Ran) =
+        val t = new OpenstackTarget(Map(url -> facts))
+        val ran = applyTo(t, List(r))
+        (t.changes, ran)
+      def named(c: OpenstackChange): String = c match
+        case OpenstackChange.EnsureFlavor(f)  => s"ensure flavor ${f.flavorId}"
+        case OpenstackChange.RemoveFlavor(f)  => s"remove flavor ${f.flavorId}"
+        case OpenstackChange.EnsureKeypair(k) => s"ensure key pair ${k.name}"
+        case OpenstackChange.RemoveKeypair(k) => s"remove key pair ${k.name}"
+      check(
+        "openstack: no flavor means the agent makes it",
+        openstackFor(Map("exists" -> "no", "matches" -> "no"), typedFlavor)._1
+          .map(named) == Vector("ensure flavor guest-flavor")
+      )
+      check(
+        "openstack: a flavor that differs means the agent puts it right",
+        openstackFor(Map("exists" -> "yes", "matches" -> "no"), typedFlavor)._1
+          .map(named) == Vector("ensure flavor guest-flavor")
+      )
+      check(
+        "openstack: a flavor as wanted means unchanged",
+        openstackFor(Map("exists" -> "yes", "matches" -> "yes"), typedFlavor)._1.isEmpty
+      )
+      val typedGone = absentOpenstackFlavor(
+        "remove the typed flavor",
+        "guest-flavor",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
+      )
+      check(
+        "openstack: a flavor there means the agent removes it, none means nothing to do",
+        openstackFor(Map("exists" -> "yes"), typedGone)._1.map(named) ==
+          Vector("remove flavor guest-flavor") &&
+          openstackFor(Map("exists" -> "no"), typedGone)._1.isEmpty
+      )
+      check(
+        "openstack: no key pair means the agent makes it, one there means unchanged",
+        openstackFor(Map("exists" -> "no"), typedPair)._1.map(named) ==
+          Vector("ensure key pair typed-key") &&
+          openstackFor(Map("exists" -> "yes"), typedPair)._1.isEmpty
+      )
+      check(
+        "openstack: a key pair there means the agent removes it, none means nothing to do",
+        openstackFor(Map("exists" -> "yes"), ownedGone)._1.map(named) ==
+          Vector("remove key pair user-key") &&
+          openstackFor(Map("exists" -> "no"), ownedGone)._1.isEmpty
+      )
+      check(
+        "openstack: an agent without the call gets the script", {
+          val ran = applyTo(
+            new TypedTarget(Map(url -> Map("exists" -> "no", "matches" -> "no"))),
+            List(typedFlavor)
+          )
+          ran.report.failed && ran.lines.mkString("\n").contains("a script ran:")
+        }
+      )
+      check(
+        "openstack: the script that reads the flavor, and the one that is its fallback, agree with the fake",
+        runShell(Apply.observeScript(List(0 -> typedFlavor)))._2
+          .contains("exists=no matches=no") &&
+          scriptRun(typedFlavor, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> typedFlavor)))._2
+            .contains("exists=yes matches=yes") &&
+          runShell(Apply.observeScript(List(0 -> typedGone)))._2
+            .contains("exists=yes") &&
+          scriptRun(typedGone, "remove")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> typedGone)))._2
+            .contains("exists=no")
+      )
+      check(
+        "openstack: the script that reads the key pair agrees with the fake",
+        runShell(Apply.observeScript(List(0 -> adminPair)))._2
+          .contains("exists=no") &&
+          scriptRun(adminPair, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> adminPair)))._2
+            .contains("exists=yes")
       )
       // networks and security groups
       val sn = OpenstackSubnet(

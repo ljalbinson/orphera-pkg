@@ -543,7 +543,7 @@ if __name__ == '__main__':
       caCert,
       project = "service"
     )
-    val (pairHelper, pairMade) = openstackKeypair(
+    val pairMade = openstackKeypair(
       "make the guest key pair",
       "trove-mgmt",
       ksUrl,
@@ -663,7 +663,6 @@ if __name__ == '__main__':
       registered,
       groupHelper,
       groupReady,
-      pairHelper,
       pairReady,
       mgmt,
       tmplFile

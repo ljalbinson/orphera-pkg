@@ -385,6 +385,10 @@ object AccessPolicy:
           case _: KeystoneEntries => true
           case _                  => false
         }
+        val openstack = !check && rs.exists {
+          case _: OpenstackFlavor | _: OpenstackKeypair => true
+          case _                                        => false
+        }
         val containers = !check && rs.exists {
           case _: ContainerAbsent | _: ContainerImages => true
           case _                                       => false
@@ -396,6 +400,7 @@ object AccessPolicy:
           Option.when(database)("ApplyDatabase"),
           Option.when(rabbit)("ApplyRabbit"),
           Option.when(keystone)("ApplyKeystone"),
+          Option.when(openstack)("ApplyOpenstack"),
           Option.when(containers)("ApplyContainers"),
           Option.when(runs)("ExecuteCommand")
         ).flatten

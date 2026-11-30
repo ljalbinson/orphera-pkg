@@ -80,7 +80,7 @@ import orphera.orchestrator.kolla.*
 //   - `magnum-db-manage upgrade` is skipped while its stamp matches and the `cluster_template` table exists (a
 //     query as the magnum user, through the VIP).
 //   - Magnum is registered in Keystone before the units start, skipped while its check passes.
-//   - The flavor and key pair are typed (openstackFlavor, openstackKeypair, each with a small helper of its own);
+//   - The flavor and key pair are typed (openstackFlavor, openstackKeypair: the agent calls Nova, so a role needs apply-openstack and not run);
 //     the node image and the cluster template run only while their read-only checks (`image-present`,
 //     `template-ok`) fail.
 //   - The test cluster (a control-plane node and a worker are made, the API answers /version, the cluster is
@@ -1026,7 +1026,7 @@ if __name__ == '__main__':
       unless = conductorUp,
       timeout = 240
     ).after((answering :: running)*)
-    val (flavorHelper, flavorMade) = openstackFlavor(
+    val flavorMade = openstackFlavor(
       "make the Kubernetes node flavor",
       k8sFlavorId,
       "orphera.k8s",
@@ -1037,7 +1037,7 @@ if __name__ == '__main__':
       adminPassword,
       caCert
     )
-    val (keypairHelper, keypairMade) = openstackKeypair(
+    val keypairMade = openstackKeypair(
       "make the Kubernetes node key pair",
       "orphera-magnum",
       ksUrl,
@@ -1098,9 +1098,7 @@ if __name__ == '__main__':
       running ++ List(
         answering,
         reporting,
-        flavorHelper,
         flavor,
-        keypairHelper,
         keypair,
         fetchedImage,
         nodeImage,
