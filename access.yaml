@@ -32,6 +32,11 @@ roles:
   applier:
     allow: [facts, version, observe, apply-files, apply-access, apply-software]
     nodes: [tst39]
+  # Applying the database, RabbitMQ, container and Keystone kinds without run,
+  # tried on tst3, tst6 and tst10 with manifests/norun_lab.scala (agent 0.1.227):
+  norun:
+    allow: [facts, version, observe, apply-files, apply-access, apply-software, apply-database, apply-rabbit, apply-containers, apply-keystone]
+    nodes: [tst3, tst6, tst10]
   rebooter:
     allow: [facts, version, uptime, check-file, reboot, shutdown]
     nodes: [group:ceph]
