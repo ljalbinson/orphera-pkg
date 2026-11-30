@@ -7296,6 +7296,14 @@ exit 3
       },
       mixed.toString
     )
+    val onlyContainers = absentContainerUnits(Nil, List("boot"))
+    check(
+      "absentContainerUnits: containers alone need no reload, and are valid",
+      onlyContainers.size == 1 &&
+        !onlyContainers.exists(_.isInstanceOf[ApplyResource.SystemdReload]) &&
+        ApplyPlan("gone", onlyContainers).isRight,
+      onlyContainers.toString
+    )
     check(
       "absentContainerUnits: a description with extra containers is valid",
       ApplyPlan("gone", mixed).isRight,

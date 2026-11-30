@@ -5237,9 +5237,10 @@ esac
     * /etc/systemd/system is removed, and the container is removed with
     * `podman rm -f` when podman has it. `extraContainers` are containers with
     * no unit of their own (a bootstrap container, say), removed the same way,
-    * one name at a time. systemd reloads its units once, when a file went. The
-    * resources are returned in the order they run, and what must follow the
-    * removal is made `.after` all of them.
+    * one name at a time. systemd reloads its units once, when a file went (not
+    * at all when only containers are given). The resources are returned in the
+    * order they run, and what must follow the removal is made `.after` all of
+    * them.
     */
   def absentContainerUnits(
       units: List[(String, String)],
@@ -5274,7 +5275,8 @@ esac
       else List(stopped, file, removal(container).after(stopped))
     }
     val extra = extraContainers.map(removal)
-    (each ++ extra) :+ reload
+    // No unit file goes without units, so nothing would notify the reload.
+    if units.isEmpty then extra else (each ++ extra) :+ reload
 
   /** Removes a container image from the node, as a description: `podman rmi -f`
     * runs only when podman is installed and has the image, so a node without
