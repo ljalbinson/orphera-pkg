@@ -6849,7 +6849,7 @@ object Apply:
           case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
           case f: OpenstackFlavor        => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair       => IO.pure(compareKeypair(k, seen))
-          case i: OpenstackImage => IO.pure(compareImage(i, seen))
+          case i: OpenstackImage         => IO.pure(compareImage(i, seen))
           case n: OpenstackNetwork       => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
             IO.pure(compareSecurityGroup(g, seen))
@@ -8670,7 +8670,7 @@ object Apply:
       case (i, k: ApplyResource.KeystoneEntries)        => keystoneObs(i, k)
       case (i, f: ApplyResource.OpenstackFlavor)        => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair)       => keypairObs(i, k)
-      case (i, img: ApplyResource.OpenstackImage) => imageObs(i, img)
+      case (i, img: ApplyResource.OpenstackImage)       => imageObs(i, img)
       case (i, n: ApplyResource.OpenstackNetwork)       => networkObs(i, n)
       case (i, g: ApplyResource.OpenstackSecurityGroup) =>
         securityGroupObs(i, g)
