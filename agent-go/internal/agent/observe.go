@@ -118,6 +118,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeKeystoneEntries(it.Target, it.Args)
 	case "keystone_exists":
 		return observeKeystoneExists(it.Target, it.Args)
+	case "openstack_flavor":
+		return observeOpenstackFlavor(it.Target, it.Args)
+	case "openstack_keypair":
+		return observeOpenstackKeypair(it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

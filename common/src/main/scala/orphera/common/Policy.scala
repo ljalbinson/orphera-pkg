@@ -90,6 +90,7 @@ object Policy:
     "apply-rabbit" -> Set("ApplyRabbit"),
     "apply-containers" -> Set("ApplyContainers"),
     "apply-keystone" -> Set("ApplyKeystone"),
+    "apply-openstack" -> Set("ApplyOpenstack"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

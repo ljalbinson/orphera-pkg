@@ -156,6 +156,14 @@ object AccessPolicyCheck:
         AccessPolicy.unknownOperations(
           "role d apply-keystone\n",
           "0.1.227+go"
+        ) == Nil &&
+        AccessPolicy.unknownOperations(
+          "role d apply-openstack\n",
+          "0.1.227+go"
+        ) == List("apply-openstack") &&
+        AccessPolicy.unknownOperations(
+          "role d apply-openstack\n",
+          "0.1.228+go"
         ) == Nil
     )
     check(

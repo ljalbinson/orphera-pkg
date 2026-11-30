@@ -233,6 +233,14 @@ message Event {
 // the domain, or a service of one of the types) target is the base URL and args
 // has ca, admin_password, name, service_types (comma separated) and domain; the
 // value is exists yes/no (a Keystone that cannot be reached is no, with why).
+// For openstack_flavor (a Nova flavor of that id exists and has the name, memory,
+// vCPUs and disk wanted) target is Keystone's base URL and args has ca,
+// admin_password, id, name, ram, vcpus and disk; the values are exists yes/no and
+// matches yes/no (a Keystone that cannot be reached or refuses the login is no
+// to both, with why). For openstack_keypair (a Nova key pair of that name exists
+// for the user) target is the base URL and args has ca, admin_password, name,
+// project and, for a user other than admin, user and password; the value is
+// exists yes/no (no, with why, when Keystone cannot be reached).
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -637,6 +645,64 @@ message ApplyKeystoneRequest {
   repeated KeystoneAction actions = 1;
 }
 
+// ApplyOpenstack: Nova flavors and key pairs, made through the cloud's own API
+// as the admin user (or, for a key pair, the user it belongs to), with the CA
+// file the request names. Its own policy operation, `apply-openstack`, since
+// the admin password in the request is the cloud's. Actions run in order and
+// stop at the first that fails.
+//
+// Ensure flavor makes the flavor `id` public with the name, ram (MB), vcpus and
+// disk (GB); a flavor of that id with other values is deleted and made again
+// (servers keep their own copy). Remove flavor deletes it if it is there.
+//
+// Ensure key pair makes the pair `name` for the user (admin when user is empty;
+// then the admin password is used) in `project`, with Nova making the key, if
+// it does not exist; the private half is written to private_key_file (root
+// only) when one is given and the pair is made. Remove key pair deletes it.
+message EnsureOpenstackFlavor {
+  KeystoneAccess keystone = 1;
+  string id = 2;
+  string name = 3;
+  int32 ram = 4;
+  int32 vcpus = 5;
+  int32 disk = 6;
+}
+
+message RemoveOpenstackFlavor {
+  KeystoneAccess keystone = 1;
+  string id = 2;
+}
+
+message EnsureOpenstackKeypair {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string user = 3;                 // the owner; empty: admin
+  string password = 4;             // the owner's; unused for admin
+  string project = 5;
+  string private_key_file = 6;     // empty: the private half is not kept
+}
+
+message RemoveOpenstackKeypair {
+  KeystoneAccess keystone = 1;
+  string name = 2;
+  string user = 3;
+  string password = 4;
+  string project = 5;
+}
+
+message OpenstackAction {
+  oneof action {
+    EnsureOpenstackFlavor ensure_flavor = 1;
+    RemoveOpenstackFlavor remove_flavor = 2;
+    EnsureOpenstackKeypair ensure_keypair = 3;
+    RemoveOpenstackKeypair remove_keypair = 4;
+  }
+}
+
+message ApplyOpenstackRequest {
+  repeated OpenstackAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -663,5 +729,6 @@ service Agent {
   rpc ApplyRabbit(ApplyRabbitRequest) returns (ApplyReply);
   rpc ApplyContainers(ApplyContainersRequest) returns (ApplyReply);
   rpc ApplyKeystone(ApplyKeystoneRequest) returns (ApplyReply);
+  rpc ApplyOpenstack(ApplyOpenstackRequest) returns (ApplyReply);
 }
 

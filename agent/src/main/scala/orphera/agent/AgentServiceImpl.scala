@@ -182,6 +182,12 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     IO.blocking(TypedKeystone.apply(request.actions.toList))
 
+  def applyOpenstack(
+      request: ApplyOpenstackRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.blocking(TypedOpenstack.apply(request.actions.toList))
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

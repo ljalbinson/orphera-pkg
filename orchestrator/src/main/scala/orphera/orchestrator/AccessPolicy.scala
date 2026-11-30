@@ -502,7 +502,8 @@ object AccessPolicy:
     "apply-database" -> "0.1.224",
     "apply-rabbit" -> "0.1.225",
     "apply-containers" -> "0.1.226",
-    "apply-keystone" -> "0.1.227"
+    "apply-keystone" -> "0.1.227",
+    "apply-openstack" -> "0.1.228"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of

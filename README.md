@@ -350,7 +350,7 @@ which nodes; `orphera issue-policy --nodes tst0` puts the part for that node on 
 (`--dry-run` only prints it, `--remove` takes it off again, which allows every call as before). The agent then refuses
 a call, with `PERMISSION_DENIED` and a message naming the role and what it may do, unless the role in the caller's
 certificate may make it; the orchestrator's own `client.crt` has the policy's `default_role`. Operations are `facts`,
-`version`, `uptime`, `thread-info`, `check-file`, `observe`, `apply-files`, `apply-access`, `apply-software`, `apply-database`, `apply-rabbit`, `apply-containers`, `apply-keystone`, `fetch`,
+`version`, `uptime`, `thread-info`, `check-file`, `observe`, `apply-files`, `apply-access`, `apply-software`, `apply-database`, `apply-rabbit`, `apply-containers`, `apply-keystone`, `apply-openstack`, `fetch`,
 `copy`, `packages`, `run`, `reboot`, `shutdown`, `network`, or `all`; a call that no operation lists is refused to every
 role but one with `all`. A role with `run` is root on the node. `orphera apply` reads with `observe` and `facts` and
 changes with `apply-files` (files, directories, links, lines, sysctl, modules), `apply-access` (users, groups, keys,

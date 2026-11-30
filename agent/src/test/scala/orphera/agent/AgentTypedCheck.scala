@@ -540,6 +540,269 @@ object AgentTypedCheck:
       Policy.operationOf("ApplyKeystone").contains("apply-keystone")
     )
 
+  /** ApplyOpenstack and its two reads, against a fake Keystone and Nova. */
+  private def openstackChecks(): Unit =
+    def access(url: String, admin: String = "adminpw"): Option[KeystoneAccess] =
+      Some(KeystoneAccess(url = url, adminPassword = admin))
+    def flavor(
+        url: String,
+        id: String,
+        ram: Int,
+        admin: String = "adminpw"
+    ): EnsureOpenstackFlavor =
+      EnsureOpenstackFlavor(
+        keystone = access(url, admin),
+        id = id,
+        name = s"orphera.$id",
+        ram = ram,
+        vcpus = 2,
+        disk = 30
+      )
+    def run(actions: OpenstackAction.Action*): ApplyReply =
+      TypedOpenstack.apply(actions.toList.map(a => OpenstackAction(a)))
+    def flavorProbe(
+        url: String,
+        e: EnsureOpenstackFlavor
+    ): Map[String, String] =
+      TypedOpenstack.observeFlavor(
+        url,
+        Map(
+          "admin_password" -> "adminpw",
+          "id" -> e.id,
+          "name" -> e.name,
+          "ram" -> e.ram.toString,
+          "vcpus" -> e.vcpus.toString,
+          "disk" -> e.disk.toString
+        )
+      )
+    def pairProbe(url: String, args: (String, String)*): Map[String, String] =
+      TypedOpenstack.observeKeypair(url, Map("admin_password" -> "adminpw") ++ args)
+    def withCloud(body: FakeCloud => Unit): Unit =
+      val c = new FakeCloud("adminpw")
+      try body(c)
+      finally c.stop()
+
+    withCloud { c =>
+      val e = flavor(c.url, "k8s", 3072)
+      check(
+        "openstack: a flavor that is not there reads as not there",
+        flavorProbe(c.url, e) == Map("exists" -> "no", "matches" -> "no")
+      )
+      val r = run(OpenstackAction.Action.EnsureFlavor(e))
+      check(
+        "openstack: ensure makes the flavor",
+        r.error.isEmpty && r.completed == 1 && c.written("POST /flavors") == 1,
+        r.toString
+      )
+      check(
+        "openstack: the flavor now reads as wanted",
+        flavorProbe(c.url, e) == Map("exists" -> "yes", "matches" -> "yes")
+      )
+      run(OpenstackAction.Action.EnsureFlavor(e))
+      check(
+        "openstack: a second run changes nothing",
+        c.written("POST /flavors") == 1 && c.written("DELETE") == 0
+      )
+      val bigger = flavor(c.url, "k8s", 4096)
+      check(
+        "openstack: other values read as existing but different",
+        flavorProbe(c.url, bigger) == Map("exists" -> "yes", "matches" -> "no")
+      )
+      val again = run(OpenstackAction.Action.EnsureFlavor(bigger))
+      check(
+        "openstack: a different flavor is deleted and made again",
+        again.error.isEmpty && c.written("DELETE /flavors/k8s") == 1 &&
+          c.written("POST /flavors") == 2,
+        c.writes.toString
+      )
+      val gone = run(
+        OpenstackAction.Action.RemoveFlavor(
+          RemoveOpenstackFlavor(keystone = access(c.url), id = "k8s")
+        )
+      )
+      check(
+        "openstack: remove deletes the flavor",
+        gone.error.isEmpty && c.flavors.isEmpty,
+        gone.toString
+      )
+      val before = c.writes.size
+      run(
+        OpenstackAction.Action.RemoveFlavor(
+          RemoveOpenstackFlavor(keystone = access(c.url), id = "k8s")
+        )
+      )
+      check(
+        "openstack: removing what is not there writes nothing",
+        c.writes.size == before
+      )
+    }
+
+    withCloud { c =>
+      val dir = Files.createTempDirectory("openstack-keys")
+      val file = dir.resolve("keys").resolve("pair.pem")
+      val e = EnsureOpenstackKeypair(
+        keystone = access(c.url),
+        name = "orphera-magnum",
+        project = "admin",
+        privateKeyFile = file.toString
+      )
+      val probe = List("name" -> "orphera-magnum", "project" -> "admin")
+      check(
+        "openstack: a key pair that is not there reads as not there",
+        pairProbe(c.url, probe*) == Map("exists" -> "no")
+      )
+      val r = run(OpenstackAction.Action.EnsureKeypair(e))
+      check(
+        "openstack: ensure makes the key pair for admin",
+        r.error.isEmpty && c.keypairs.get("admin").exists(_("orphera-magnum")),
+        r.toString
+      )
+      check(
+        "openstack: the private half is kept, readable by its owner only",
+        text(file) == "-----PRIVATE orphera-magnum-----\n" &&
+          Files
+            .getPosixFilePermissions(file)
+            .toString == "[OWNER_READ, OWNER_WRITE]",
+        Files.getPosixFilePermissions(file).toString
+      )
+      run(OpenstackAction.Action.EnsureKeypair(e))
+      check(
+        "openstack: a second run changes nothing",
+        c.written("POST /os-keypairs") == 1 &&
+          pairProbe(c.url, probe*) == Map("exists" -> "yes")
+      )
+      val rm = RemoveOpenstackKeypair(
+        keystone = access(c.url),
+        name = "orphera-magnum",
+        project = "admin"
+      )
+      run(OpenstackAction.Action.RemoveKeypair(rm))
+      check(
+        "openstack: remove deletes the key pair, once",
+        c.keypairs.get("admin").forall(_.isEmpty) &&
+          {
+            val n = c.writes.size
+            run(OpenstackAction.Action.RemoveKeypair(rm))
+            c.writes.size == n
+          }
+      )
+    }
+
+    withCloud { c =>
+      c.users("trove") = "trovepw"
+      c.scoped("trove") = "service"
+      val e = EnsureOpenstackKeypair(
+        keystone = access(c.url),
+        name = "trove-mgmt",
+        user = "trove",
+        password = "trovepw",
+        project = "service"
+      )
+      run(OpenstackAction.Action.EnsureKeypair(e))
+      check(
+        "openstack: a key pair of another user belongs to that user",
+        c.keypairs.get("trove").exists(_("trove-mgmt")) &&
+          c.keypairs.get("admin").forall(_.isEmpty)
+      )
+      val args = List(
+        "name" -> "trove-mgmt",
+        "user" -> "trove",
+        "password" -> "trovepw",
+        "project" -> "service"
+      )
+      check(
+        "openstack: it reads as there for its owner",
+        pairProbe(c.url, args*) == Map("exists" -> "yes")
+      )
+      val wrong = pairProbe(c.url, args.toMap.updated("password", "guess-secret").toList*)
+      check(
+        "openstack: a wrong password is no, with a reason that hides it",
+        wrong.get("exists").contains("no") &&
+          wrong.get("why").exists(w => w.nonEmpty && !w.contains("guess-secret")),
+        wrong.toString
+      )
+    }
+
+    withCloud { c =>
+      val bad = flavor(c.url, "b", 1024, admin = "wrong-admin-secret")
+      val r = run(OpenstackAction.Action.EnsureFlavor(bad))
+      check(
+        "openstack: a refused login is an error that hides the password",
+        r.error.contains("ensure flavor b") &&
+          r.error.contains("token request for admin failed: HTTP 401") &&
+          !r.error.contains("wrong-admin-secret") && r.completed == 0,
+        r.toString
+      )
+      val two = run(
+        OpenstackAction.Action.EnsureFlavor(flavor(c.url, "a", 1024)),
+        OpenstackAction.Action.EnsureFlavor(bad),
+        OpenstackAction.Action.EnsureFlavor(flavor(c.url, "c", 1024))
+      )
+      check(
+        "openstack: it stops at the first action that fails",
+        two.completed == 1 && two.error.contains("ensure flavor b") &&
+          c.flavors.size == 1,
+        two.toString
+      )
+    }
+
+    val dead = new FakeCloud("adminpw")
+    val deadUrl = dead.url
+    dead.stop()
+    val ghost = flavor(deadUrl, "k8s", 1024)
+    val seen = flavorProbe(deadUrl, ghost)
+    check(
+      "openstack: a cloud that is not there is no, with a reason",
+      seen.get("exists").contains("no") && seen.get("matches").contains("no") &&
+        seen.get("why").exists(_.nonEmpty) &&
+        run(OpenstackAction.Action.EnsureFlavor(ghost)).error.nonEmpty,
+      seen.toString
+    )
+
+    val url = "http://127.0.0.1:1"
+    val refused = List(
+      "flavor id" -> OpenstackAction.Action.EnsureFlavor(
+        flavor(url, "a b", 1)
+      ),
+      "memory" -> OpenstackAction.Action.EnsureFlavor(flavor(url, "a", 0)),
+      "no cloud" -> OpenstackAction.Action.EnsureFlavor(
+        EnsureOpenstackFlavor(id = "a", name = "n", ram = 1, vcpus = 1)
+      ),
+      "key pair name" -> OpenstackAction.Action.EnsureKeypair(
+        EnsureOpenstackKeypair(
+          keystone = access(url),
+          name = "a/b",
+          project = "admin"
+        )
+      ),
+      "owner without a password" -> OpenstackAction.Action.EnsureKeypair(
+        EnsureOpenstackKeypair(
+          keystone = access(url),
+          name = "a",
+          user = "bob",
+          project = "admin"
+        )
+      ),
+      "relative key file" -> OpenstackAction.Action.EnsureKeypair(
+        EnsureOpenstackKeypair(
+          keystone = access(url),
+          name = "a",
+          project = "admin",
+          privateKeyFile = "rel.pem"
+        )
+      ),
+      "nothing" -> OpenstackAction.Action.Empty
+    )
+    check(
+      "openstack: invalid requests are refused before any call",
+      refused.forall((_, a) => run(a).error.nonEmpty),
+      refused.filter((_, a) => run(a).error.isEmpty).map(_._1).toString
+    )
+    check(
+      "openstack: its own policy operation",
+      Policy.operationOf("ApplyOpenstack").contains("apply-openstack")
+    )
+
   def main(args: Array[String]): Unit =
     val dir = Files.createTempDirectory("agent-typed-check")
     val d = dir.toString
@@ -1523,6 +1786,7 @@ object AgentTypedCheck:
     )
 
     keystoneChecks()
+    openstackChecks()
 
     // Path limits
     Files.createDirectories(dir.resolve("allowed"))

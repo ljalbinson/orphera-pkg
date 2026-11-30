@@ -52,7 +52,7 @@ object TypedKeystone:
   def apply(actions: List[KeystoneAction]): ApplyReply =
     sequence(actions)(describe)(applyOne)
 
-  private def needNames(what: String, names: Seq[String]): Unit =
+  private[agent] def needNames(what: String, names: Seq[String]): Unit =
     names.foreach(n =>
       if !Word.matches(n) then fail(s"not a valid $what: '$n'")
     )
@@ -60,7 +60,7 @@ object TypedKeystone:
   /** An http or https URL with a host and no white space or control characters.
     * The path may be a template (`%(tenant_id)s`).
     */
-  private def needUrl(what: String, u: String): Unit =
+  private[agent] def needUrl(what: String, u: String): Unit =
     val schemeEnd = u.indexOf("://")
     val ok = (u.startsWith("http://") || u.startsWith("https://")) &&
       !u.exists(c => c <= ' ' || c == '\u007f') && schemeEnd >= 0 && {
@@ -69,10 +69,10 @@ object TypedKeystone:
       }
     if !ok then fail(s"not a $what URL: '$u'")
 
-  private def needPassword(what: String, p: String): Unit =
+  private[agent] def needPassword(what: String, p: String): Unit =
     if p.isEmpty || p.contains('\u0000') then fail(s"not a valid $what")
 
-  private def validateAccess(k: Option[KeystoneAccess]): KeystoneAccess =
+  private[agent] def validateAccess(k: Option[KeystoneAccess]): KeystoneAccess =
     val access = k.getOrElse(fail("no Keystone to talk to"))
     needUrl("Keystone", access.url)
     if access.ca.nonEmpty && (!access.ca.startsWith("/") || access.ca
@@ -112,7 +112,7 @@ object TypedKeystone:
     access
 
   /** Hides the passwords in an error message. */
-  private def scrub(secrets: List[String])(body: => Unit): Unit =
+  private[agent] def scrub(secrets: List[String])(body: => Unit): Unit =
     try body
     catch
       case f: ApplyFailure =>
@@ -135,10 +135,10 @@ object TypedKeystone:
       }
     case _ => fail("an action this agent does not know")
 
-  private def esc(s: String): String =
+  private[agent] def esc(s: String): String =
     URLEncoder.encode(s, StandardCharsets.UTF_8)
 
-  private def sslContext(ca: String): SSLContext =
+  private[agent] def sslContext(ca: String): SSLContext =
     val bytes =
       try Files.readAllBytes(Paths.get(ca))
       catch
@@ -163,7 +163,7 @@ object TypedKeystone:
     ctx.init(null, trust.getTrustManagers, null)
     ctx
 
-  private final case class Answer(
+  private[agent] final case class Answer(
       status: Int,
       body: Json,
       subjectToken: Option[String]
@@ -177,7 +177,7 @@ object TypedKeystone:
         .filter(_.nonEmpty)
         .fold("")(m => s" $m")
 
-  private def okStatus(s: Int): Boolean = s == 200 || s == 204
+  private[agent] def okStatus(s: Int): Boolean = s == 200 || s == 204
 
   /** Keystone's v3 API. */
   private final class Client(access: KeystoneAccess):
@@ -561,7 +561,7 @@ object TypedKeystone:
     private def nameOf(item: Json): String =
       item.field("name").flatMap(_.text).getOrElse("")
 
-  private def accessFrom(
+  private[agent] def accessFrom(
       target: String,
       args: scala.collection.Map[String, String]
   ): KeystoneAccess =
@@ -571,7 +571,7 @@ object TypedKeystone:
       adminPassword = args.getOrElse("admin_password", "")
     )
 
-  private def splitList(s: String): List[String] =
+  private[agent] def splitList(s: String): List[String] =
     if s.isEmpty then Nil else s.split(",", -1).toList
 
   /** The services of a `keystone_entries` probe: one per line, the name, type,
