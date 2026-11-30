@@ -386,8 +386,10 @@ object AccessPolicy:
           case _                  => false
         }
         val openstack = !check && rs.exists {
-          case _: OpenstackFlavor | _: OpenstackKeypair => true
-          case _                                        => false
+          case _: OpenstackFlavor | _: OpenstackKeypair | _: OpenstackNetwork |
+              _: OpenstackSecurityGroup =>
+            true
+          case _ => false
         }
         val containers = !check && rs.exists {
           case _: ContainerAbsent | _: ContainerImages => true

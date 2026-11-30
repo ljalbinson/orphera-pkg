@@ -4422,6 +4422,10 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
             Resources.openstackFlavorScript(f)
           case k: ApplyResource.OpenstackKeypair =>
             Resources.openstackKeypairScript(k)
+          case n: ApplyResource.OpenstackNetwork =>
+            Resources.openstackNetworkScript(n)
+          case g: ApplyResource.OpenstackSecurityGroup =>
+            Resources.openstackSecurityGroupScript(g)
           case other => s"not an openstack resource: $other"
         val script =
           dir.resolve(s"script-${r.id.hashCode.abs}-${text.hashCode.abs}.py")
@@ -4705,6 +4709,12 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
         case OpenstackChange.RemoveFlavor(f)  => s"remove flavor ${f.flavorId}"
         case OpenstackChange.EnsureKeypair(k) => s"ensure key pair ${k.name}"
         case OpenstackChange.RemoveKeypair(k) => s"remove key pair ${k.name}"
+        case OpenstackChange.EnsureNetwork(n) => s"ensure network ${n.name}"
+        case OpenstackChange.RemoveNetwork(n) => s"remove network ${n.name}"
+        case OpenstackChange.EnsureSecurityGroup(g) =>
+          s"ensure group ${g.name} ${g.rules.size}"
+        case OpenstackChange.RemoveSecurityGroup(g) =>
+          s"remove group ${g.name}"
       check(
         "openstack: no flavor means the agent makes it",
         openstackFor(Map("exists" -> "no", "matches" -> "no"), typedFlavor)._1
@@ -4800,21 +4810,13 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           external = true,
           subnet = Some(sn.copy(cidr = cidr))
         )
-      val (netHelper, netEnsure) = nets()
+      val net = nets()
       check(
-        "openstack: the network helper is named for project and network",
-        netHelper.id == "file[/usr/local/sbin/orphera-network-admin-provider]",
-        netHelper.id
+        "openstack: one typed network resource, named by its label",
+        net.id == "openstack_network[make the network]",
+        net.id
       )
-      check(
-        "openstack: the network command runs the helper and is guarded by its check",
-        part(netEnsure, _.run).contains(
-          "orphera-network-admin-provider' ensure"
-        ) && part(netEnsure, _.unless).contains("check")
-      )
-      val netText = fileText(netHelper)
-      def netRun(arg: String): (Int, String) =
-        helperRun(netHelper, netText, arg)
+      def netRun(arg: String): (Int, String) = scriptRun(net, arg)
       check(
         "openstack: no network fails the check and exists",
         netRun("check")._1 != 0 && netRun("exists")._1 != 0
@@ -4848,51 +4850,43 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .split("\"id\": \"net-")
           .length == 2
       )
-      val (privHelper, _) = nets(shared = false)
+      val privNet = nets(shared = false)
       check(
         "openstack: another shared flag fails the check",
-        helperRun(privHelper, fileText(privHelper), "check")._1 != 0
+        scriptRun(privNet, "check")._1 != 0
       )
       check(
         "openstack: ensure puts the flag right",
-        helperRun(
-          privHelper,
-          fileText(privHelper),
-          "ensure"
-        )._1 == 0 && helperRun(
-          privHelper,
-          fileText(privHelper),
-          "check"
-        )._1 == 0 && netRun("check")._1 != 0
+        scriptRun(privNet, "ensure")._1 == 0 &&
+          scriptRun(privNet, "check")._1 == 0 && netRun("check")._1 != 0
       )
-      val (wrongHelper, _) = nets(cidr = "10.99.0.0/24")
+      val wrongNet = nets(cidr = "10.99.0.0/24")
       check(
         "openstack: another CIDR fails the check and ensure",
-        helperRun(
-          wrongHelper,
-          fileText(wrongHelper),
-          "check"
-        )._1 != 0 && helperRun(
-          wrongHelper,
-          fileText(wrongHelper),
-          "ensure"
-        )._1 != 0
+        scriptRun(wrongNet, "check")._1 != 0 &&
+          scriptRun(wrongNet, "ensure")._1 != 0
       )
-      val netGone = absentOpenstackNetwork("remove the network", "provider")
-      check(
-        "openstack: network removal is guarded by the helper and the network existing",
-        part(netGone, _.onlyIf)
-          .contains("orphera-network-admin-provider' exists"),
-        part(netGone, _.onlyIf)
+      val netGone = absentOpenstackNetwork(
+        "remove the network",
+        "provider",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
       )
       check(
         "openstack: remove deletes the network",
-        netRun("remove")._1 == 0 && netRun("exists")._1 != 0
+        scriptRun(netGone, "remove")._1 == 0 && netRun("exists")._1 != 0
       )
       check(
         "openstack: a network name with a space is refused",
         scala.util
           .Try(openstackNetwork("x", "a b", url, Secret("x"), "/ca"))
+          .isFailure
+      )
+      check(
+        "openstack: a network with a Keystone that is not a URL is refused",
+        scala.util
+          .Try(openstackNetwork("x", "a", "tst6", Secret("x"), "/ca"))
           .isFailure
       )
       check(
@@ -4910,27 +4904,24 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           )
           .isFailure
       )
-      val (sgHelper, sgEnsure) = openstackSecurityGroup(
-        "make the group",
-        "amp-mgmt",
-        "Test",
-        List(("tcp", Some(9443)), ("icmp", None)),
-        url,
-        Secret("adminpw"),
-        "/no/ca.crt",
-        project = "service"
-      )
+      def groups(rules: List[(String, Option[Int])]) =
+        openstackSecurityGroup(
+          "make the group",
+          "amp-mgmt",
+          "Test",
+          rules,
+          url,
+          Secret("adminpw"),
+          "/no/ca.crt",
+          project = "service"
+        )
+      val sg = groups(List(("tcp", Some(9443)), ("icmp", None)))
       check(
-        "openstack: the security group helper is named for project and group",
-        sgHelper.id == "file[/usr/local/sbin/orphera-secgroup-service-amp-mgmt]",
-        sgHelper.id
+        "openstack: one typed security group resource, named by its label",
+        sg.id == "openstack_security_group[make the group]",
+        sg.id
       )
-      check(
-        "openstack: the group command is guarded by its check",
-        part(sgEnsure, _.unless).contains("check")
-      )
-      val sgText = fileText(sgHelper)
-      def sgRun(arg: String): (Int, String) = helperRun(sgHelper, sgText, arg)
+      def sgRun(arg: String): (Int, String) = scriptRun(sg, arg)
       check(
         "openstack: no group fails the check and exists",
         sgRun("check")._1 != 0 && sgRun("exists")._1 != 0
@@ -4951,39 +4942,27 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
           .split("\"protocol\": \"tcp\"")
           .length == 2
       )
-      val (sgMore, _) = openstackSecurityGroup(
-        "more",
-        "amp-mgmt",
-        "Test",
-        List(("tcp", Some(9443)), ("udp", Some(5555))),
-        url,
-        Secret("adminpw"),
-        "/no/ca.crt",
-        project = "service"
-      )
+      val sgMore = groups(List(("tcp", Some(9443)), ("udp", Some(5555))))
       check(
         "openstack: a missing rule fails the check",
-        helperRun(sgMore, fileText(sgMore), "check")._1 != 0
+        scriptRun(sgMore, "check")._1 != 0
       )
       check(
         "openstack: ensure adds the missing rule",
-        helperRun(sgMore, fileText(sgMore), "ensure")._1 == 0 && helperRun(
-          sgMore,
-          fileText(sgMore),
-          "check"
-        )._1 == 0
+        scriptRun(sgMore, "ensure")._1 == 0 &&
+          scriptRun(sgMore, "check")._1 == 0
       )
-      val sgGone =
-        absentOpenstackSecurityGroup("remove the group", "amp-mgmt", "service")
-      check(
-        "openstack: group removal is guarded by the helper and the group existing",
-        part(sgGone, _.onlyIf)
-          .contains("orphera-secgroup-service-amp-mgmt' exists"),
-        part(sgGone, _.onlyIf)
+      val sgGone = absentOpenstackSecurityGroup(
+        "remove the group",
+        "amp-mgmt",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt",
+        "service"
       )
       check(
         "openstack: remove deletes the group",
-        sgRun("remove")._1 == 0 && sgRun("exists")._1 != 0
+        scriptRun(sgGone, "remove")._1 == 0 && sgRun("exists")._1 != 0
       )
       check(
         "openstack: an unknown protocol is refused",
@@ -5000,6 +4979,119 @@ HTTPServer(('127.0.0.1', PORT), H).serve_forever()
             )
           )
           .isFailure
+      )
+      check(
+        "openstack: a description that is not ASCII is refused",
+        scala.util
+          .Try(
+            openstackSecurityGroup(
+              "x",
+              "a",
+              "dä",
+              Nil,
+              url,
+              Secret("x"),
+              "/ca"
+            )
+          )
+          .isFailure
+      )
+      // The agent's typed call
+      check(
+        "openstack: the network is read by the agent, with the secrets only in the arguments",
+        Apply
+          .probe(net)
+          .exists(p =>
+            p.kind == "openstack_network" && p.target == url &&
+              p.args.get("ca").contains("/no/ca.crt") &&
+              p.args.get("admin_password").contains("adminpw") &&
+              p.args.get("name").contains("provider") &&
+              p.args.get("project").contains("admin") &&
+              p.args.get("flat").contains("provider") &&
+              p.args.get("shared").contains("true") &&
+              p.args.get("external").contains("true") &&
+              p.args.get("subnet_cidr").contains("10.10.6.0/24")
+          ) && Apply
+          .probe(
+            openstackNetwork("t", "tenant", url, Secret("x"), "/ca")
+          )
+          .exists(p =>
+            p.args.get("flat").contains("") &&
+              p.args.get("subnet_cidr").contains("") &&
+              p.args.get("shared").contains("false")
+          )
+      )
+      check(
+        "openstack: the security group is read by the agent with its rules as protocol:port",
+        Apply
+          .probe(sg)
+          .exists(p =>
+            p.kind == "openstack_security_group" && p.target == url &&
+              p.args.get("name").contains("amp-mgmt") &&
+              p.args.get("project").contains("service") &&
+              p.args.get("rules").contains("tcp:9443,icmp:") &&
+              p.args.get("admin_password").contains("adminpw")
+          )
+      )
+      check(
+        "openstack: no network means the agent makes it, one that differs is put right, one as wanted is unchanged",
+        openstackFor(Map("exists" -> "no", "matches" -> "no"), net)._1
+          .map(named) == Vector("ensure network provider") &&
+          openstackFor(Map("exists" -> "yes", "matches" -> "no"), net)._1
+            .map(named) == Vector("ensure network provider") &&
+          openstackFor(Map("exists" -> "yes", "matches" -> "yes"), net)._1.isEmpty
+      )
+      val typedNetGone = absentOpenstackNetwork(
+        "remove the typed network",
+        "provider",
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
+      )
+      check(
+        "openstack: a network there means the agent removes it, none means nothing to do",
+        openstackFor(Map("exists" -> "yes"), typedNetGone)._1.map(named) ==
+          Vector("remove network provider") &&
+          openstackFor(Map("exists" -> "no"), typedNetGone)._1.isEmpty
+      )
+      check(
+        "openstack: no group means the agent makes it, a group short of a rule gets it, one as wanted is unchanged",
+        openstackFor(Map("exists" -> "no", "matches" -> "no"), sg)._1
+          .map(named) == Vector("ensure group amp-mgmt 2") &&
+          openstackFor(Map("exists" -> "yes", "matches" -> "no"), sg)._1
+            .map(named) == Vector("ensure group amp-mgmt 2") &&
+          openstackFor(Map("exists" -> "yes", "matches" -> "yes"), sg)._1.isEmpty
+      )
+      check(
+        "openstack: a group there means the agent removes it, none means nothing to do",
+        openstackFor(Map("exists" -> "yes"), sgGone)._1.map(named) ==
+          Vector("remove group amp-mgmt") &&
+          openstackFor(Map("exists" -> "no"), sgGone)._1.isEmpty
+      )
+      check(
+        "openstack: a network read that is neither is an error",
+        openstackFor(Map("exists" -> "maybe", "matches" -> "no"), net)._2.report.failed
+      )
+      check(
+        "openstack: the scripts that read the network and the group agree with the fake",
+        runShell(Apply.observeScript(List(0 -> net)))._2
+          .contains("exists=no matches=no") &&
+          scriptRun(net, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> net)))._2
+            .contains("exists=yes matches=yes") &&
+          runShell(Apply.observeScript(List(0 -> typedNetGone)))._2
+            .contains("exists=yes") &&
+          scriptRun(typedNetGone, "remove")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> typedNetGone)))._2
+            .contains("exists=no") &&
+          runShell(Apply.observeScript(List(0 -> sg)))._2
+            .contains("exists=no matches=no") &&
+          scriptRun(sg, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> sg)))._2
+            .contains("exists=yes matches=yes") &&
+          scriptRun(sgGone, "remove")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> sgGone)))._2
+            .contains("exists=no")
       )
     finally proc.destroy()
 

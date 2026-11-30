@@ -957,6 +957,55 @@ object NodeClient:
             password = password,
             project = k.project
           )
+        )
+      case OpenstackChange.EnsureNetwork(n) =>
+        OpenstackAction.Action.EnsureNetwork(
+          pb.EnsureOpenstackNetwork(
+            keystone = Some(openstackAccess(n.keystone, n.ca, n.adminPassword)),
+            name = n.name,
+            project = n.project,
+            flat = n.flat.getOrElse(""),
+            shared = n.shared,
+            external = n.external,
+            subnet = n.subnet.map(sn =>
+              pb.OpenstackSubnet(
+                name = sn.name,
+                cidr = sn.cidr,
+                gateway = sn.gateway.getOrElse(""),
+                poolStart = sn.pool.fold("")(_._1),
+                poolEnd = sn.pool.fold("")(_._2),
+                dhcp = sn.dhcp
+              )
+            )
+          )
+        )
+      case OpenstackChange.RemoveNetwork(n) =>
+        OpenstackAction.Action.RemoveNetwork(
+          pb.RemoveOpenstackNetwork(
+            keystone = Some(openstackAccess(n.keystone, n.ca, n.adminPassword)),
+            name = n.name,
+            project = n.project
+          )
+        )
+      case OpenstackChange.EnsureSecurityGroup(g) =>
+        OpenstackAction.Action.EnsureSecurityGroup(
+          pb.EnsureOpenstackSecurityGroup(
+            keystone = Some(openstackAccess(g.keystone, g.ca, g.adminPassword)),
+            name = g.name,
+            project = g.project,
+            description = g.description,
+            rules = g.rules.map((proto, port) =>
+              pb.SecurityGroupRule(protocol = proto, port = port.getOrElse(0))
+            )
+          )
+        )
+      case OpenstackChange.RemoveSecurityGroup(g) =>
+        OpenstackAction.Action.RemoveSecurityGroup(
+          pb.RemoveOpenstackSecurityGroup(
+            keystone = Some(openstackAccess(g.keystone, g.ca, g.adminPassword)),
+            name = g.name,
+            project = g.project
+          )
         ))
 
   /** The agent's `ApplyOpenstack`: makes the changes in order and raises,

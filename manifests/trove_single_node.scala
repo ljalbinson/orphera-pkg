@@ -533,7 +533,7 @@ if __name__ == '__main__':
     val registered = ensured.after(ca)
     // The guest security group (ssh and ping in) in project service, and the key pair `trove-mgmt` of the trove
     // user there, whose private half stays in $stateDir/trove-mgmt.pem for troubleshooting.
-    val (groupHelper, groupMade) = openstackSecurityGroup(
+    val groupMade = openstackSecurityGroup(
       "make the guest security group",
       "trove-mgmt",
       "Trove guest management port",
@@ -661,7 +661,6 @@ if __name__ == '__main__':
       srcDirectory,
       helperFile,
       registered,
-      groupHelper,
       groupReady,
       pairReady,
       mgmt,

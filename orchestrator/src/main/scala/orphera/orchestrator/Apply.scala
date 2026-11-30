@@ -393,6 +393,52 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A Neutron network of `project`, present or gone, with at most one IPv4
+    * subnet. The agent calls Neutron itself (ApplyOpenstack, `apply-openstack`);
+    * an agent without it gets the Python script, run from the command line. For
+    * a gone one only `name` and `project` matter.
+    */
+  final case class OpenstackNetwork(
+      label: String,
+      name: String,
+      project: String,
+      flat: Option[String],
+      shared: Boolean,
+      external: Boolean,
+      subnet: Option[Resources.OpenstackSubnet],
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      present: Boolean,
+      timeout: Int = 180,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"openstack_network[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
+  /** A Neutron security group of `project`, present or gone, with ingress
+    * rules from anywhere (IPv4): pairs of protocol and port (None for none).
+    */
+  final case class OpenstackSecurityGroup(
+      label: String,
+      name: String,
+      description: String,
+      rules: List[(String, Option[Int])],
+      project: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      present: Boolean,
+      timeout: Int = 120,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"openstack_security_group[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A container gone from the node: `podman rm -f` when podman has one of that
     * name. The agent runs podman itself (ApplyContainers, policy operation
     * `apply-containers`); an agent without it gets the same as a script.
@@ -3364,8 +3410,8 @@ if __name__ == '__main__':
         die('usage: ensure | check | exists | remove')
 """
 
-  /** The path of the helper `openstackNetwork` writes for the network `name` in
-    * `project`.
+  /** The path of the helper older versions of `openstackNetwork` wrote for the
+    * network `name` in `project`; a teardown still removes it.
     */
   def openstackNetworkHelperPath(
       name: String,
@@ -3373,8 +3419,8 @@ if __name__ == '__main__':
   ): String =
     s"/usr/local/sbin/orphera-network-$project-$name"
 
-  /** The path of the helper `openstackSecurityGroup` writes for the group
-    * `name` in `project`.
+  /** The path of the helper older versions of `openstackSecurityGroup` wrote
+    * for the group `name` in `project`; a teardown still removes it.
     */
   def openstackSecurityGroupHelperPath(
       name: String,
@@ -3738,12 +3784,13 @@ if __name__ == '__main__':
   /** A Neutron network (with at most one IPv4 subnet) of `project` as a
     * description. `flat = Some(physnet)` makes a flat provider network on that
     * physical network; without it the network is a tenant network of whatever
-    * type Neutron chooses. `shared` and `external` are set as given. The result
-    * is the helper (a root-only script holding the admin password) and the
-    * command that runs it, which is `unchanged` while the network, its flags
-    * and its subnet's CIDR are as described. An existing network of that name
-    * in the project has its flags put right; one that is not flat on `flat` is
-    * an error, and so is a subnet with another CIDR.
+    * type Neutron chooses. `shared` and `external` are set as given. It is
+    * `unchanged` while the network, its flags and its subnet's CIDR are as
+    * described. An existing network of that name in the project has its flags
+    * put right; one that is not flat on `flat` is an error, and so is a subnet
+    * with another CIDR. The agent calls Neutron itself (`ApplyOpenstack`,
+    * policy operation `apply-openstack`); an agent without it gets a Python
+    * script, run from the command line.
     */
   def openstackNetwork(
       label: String,
@@ -3757,7 +3804,7 @@ if __name__ == '__main__':
       external: Boolean = false,
       subnet: Option[OpenstackSubnet] = None,
       timeout: Int = 180
-  ): (ApplyResource, ApplyResource) =
+  ): ApplyResource =
     keystoneName("network name", name)
     keystoneName("project", project)
     flat.foreach(keystoneName("physical network", _))
@@ -3769,8 +3816,136 @@ if __name__ == '__main__':
         requireAddress("a pool address", a); requireAddress("a pool address", b)
       })
     }
+    requireKeystoneUrl(keystone)
+    ApplyResource.OpenstackNetwork(
+      label,
+      name,
+      project,
+      flat,
+      shared,
+      external,
+      subnet,
+      keystone,
+      adminPassword,
+      ca,
+      present = true,
+      timeout = timeout
+    )
+
+  /** What `openstackNetwork` made, removed again: the network's ports (except
+    * the DHCP ones) and the network, which Neutron may hold for a while. It does
+    * nothing while the network is not there, or while the cloud cannot be
+    * reached.
+    */
+  def absentOpenstackNetwork(
+      label: String,
+      name: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      project: String = "admin",
+      timeout: Int = 300
+  ): ApplyResource =
+    keystoneName("network name", name)
+    keystoneName("project", project)
+    requireKeystoneUrl(keystone)
+    ApplyResource.OpenstackNetwork(
+      label,
+      name,
+      project,
+      None,
+      shared = false,
+      external = false,
+      None,
+      keystone,
+      adminPassword,
+      ca,
+      present = false,
+      timeout = timeout
+    )
+
+  /** A Neutron security group of `project` with ingress rules from anywhere
+    * (IPv4) as a description. `rules` are pairs of protocol and port,
+    * `("tcp", Some(9443))` or `("icmp", None)`. It is `unchanged` while the
+    * group exists with every rule; missing rules are added and other rules are
+    * left alone. The agent calls Neutron itself (`ApplyOpenstack`); an agent
+    * without it gets a Python script, run from the command line.
+    */
+  def openstackSecurityGroup(
+      label: String,
+      name: String,
+      description: String,
+      rules: List[(String, Option[Int])],
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      project: String = "admin",
+      timeout: Int = 120
+  ): ApplyResource =
+    keystoneName("security group name", name)
+    keystoneName("project", project)
+    rules.foreach { (proto, port) =>
+      require(
+        Set("tcp", "udp", "icmp").contains(proto),
+        s"not a protocol: '$proto'"
+      )
+      require(port.forall(p => p > 0 && p < 65536), s"not a port: $port")
+    }
+    requireKeystoneUrl(keystone)
+    val group = ApplyResource.OpenstackSecurityGroup(
+      label,
+      name,
+      description,
+      rules,
+      project,
+      keystone,
+      adminPassword,
+      ca,
+      present = true,
+      timeout = timeout
+    )
+    // The script of an agent without the call holds the text as Python
+    // literals, which take printable ASCII only: refuse the rest here.
+    openstackSecurityGroupScript(group)
+    group
+
+  /** What `openstackSecurityGroup` made, removed again. It does nothing while
+    * the group is not there, or while the cloud cannot be reached; a group that
+    * is still in use is an error.
+    */
+  def absentOpenstackSecurityGroup(
+      label: String,
+      name: String,
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      project: String = "admin",
+      timeout: Int = 120
+  ): ApplyResource =
+    keystoneName("security group name", name)
+    keystoneName("project", project)
+    requireKeystoneUrl(keystone)
+    ApplyResource.OpenstackSecurityGroup(
+      label,
+      name,
+      "",
+      Nil,
+      project,
+      keystone,
+      adminPassword,
+      ca,
+      present = false,
+      timeout = timeout
+    )
+
+  /** The Python script an agent without `ApplyOpenstack` runs for a network
+    * (`ensure`, `check`, `exists` or `remove`, given as its argument).
+    */
+  private[orchestrator] def openstackNetworkScript(
+      n: ApplyResource.OpenstackNetwork
+  ): String =
     def py(b: Boolean) = if b then "True" else "False"
-    val subnetSpec = subnet match
+    val subnetSpec = n.subnet match
       case None     => "None"
       case Some(sn) =>
         "{" + List(
@@ -3785,137 +3960,44 @@ if __name__ == '__main__':
           "'dhcp': " + py(sn.dhcp)
         ).mkString(", ") + "}"
     val spec = "{" + List(
-      "'name': " + pyString("name", name),
-      "'project': " + pyString("project", project),
-      "'flat': " + flat.map(pyString("physical network", _)).getOrElse("None"),
-      "'shared': " + py(shared),
-      "'external': " + py(external),
+      "'name': " + pyString("name", n.name),
+      "'project': " + pyString("project", n.project),
+      "'flat': " + n.flat
+        .map(pyString("physical network", _))
+        .getOrElse("None"),
+      "'shared': " + py(n.shared),
+      "'external': " + py(n.external),
       "'subnet': " + subnetSpec
     ).mkString(", ") + "}"
-    val path = openstackNetworkHelperPath(name, project)
-    val helper = secretFile(
-      path,
-      Secret(
-        openstackScript(
-          openstackNetworkPython,
-          keystone,
-          adminPassword,
-          ca,
-          spec
-        )
-      ),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    val ensure = command(
-      label,
-      s"${Apply.quote(path)} ensure",
-      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
-      timeout = timeout
-    ).after(helper)
-    (helper, ensure)
-
-  /** What `openstackNetwork` made, removed again: the network's ports (except
-    * the DHCP ones) and the network. It does nothing without the helper or
-    * while the network is not there. A failure is reported and the run goes on.
-    * The helper is left for the caller to remove.
-    */
-  def absentOpenstackNetwork(
-      label: String,
-      name: String,
-      project: String = "admin",
-      timeout: Int = 300
-  ): ApplyResource =
-    keystoneName("network name", name)
-    keystoneName("project", project)
-    val path = Apply.quote(openstackNetworkHelperPath(name, project))
-    command(
-      label,
-      s"""$path remove || echo "Neutron cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
-      timeout = timeout
+    openstackScript(
+      openstackNetworkPython,
+      n.keystone,
+      n.adminPassword,
+      n.ca,
+      spec
     )
 
-  /** A Neutron security group of `project` with ingress rules from anywhere
-    * (IPv4) as a description. `rules` are pairs of protocol and port,
-    * `("tcp", Some(9443))` or `("icmp", None)`. It is `unchanged` while the
-    * group exists with every rule; missing rules are added and other rules are
-    * left alone.
-    */
-  def openstackSecurityGroup(
-      label: String,
-      name: String,
-      description: String,
-      rules: List[(String, Option[Int])],
-      keystone: String,
-      adminPassword: Secret,
-      ca: String,
-      project: String = "admin",
-      timeout: Int = 120
-  ): (ApplyResource, ApplyResource) =
-    keystoneName("security group name", name)
-    keystoneName("project", project)
-    rules.foreach { (proto, port) =>
-      require(
-        Set("tcp", "udp", "icmp").contains(proto),
-        s"not a protocol: '$proto'"
-      )
-      require(port.forall(p => p > 0 && p < 65536), s"not a port: $port")
-    }
-    val ruleText = rules
+  /** The same for a security group. */
+  private[orchestrator] def openstackSecurityGroupScript(
+      g: ApplyResource.OpenstackSecurityGroup
+  ): String =
+    val ruleText = g.rules
       .map((proto, port) =>
         s"(${pyString("protocol", proto)}, ${port.map(_.toString).getOrElse("None")})"
       )
       .mkString("[", ", ", "]")
     val spec = "{" + List(
-      "'name': " + pyString("name", name),
-      "'project': " + pyString("project", project),
-      "'description': " + pyString("description", description),
+      "'name': " + pyString("name", g.name),
+      "'project': " + pyString("project", g.project),
+      "'description': " + pyString("description", g.description),
       "'rules': " + ruleText
     ).mkString(", ") + "}"
-    val path = openstackSecurityGroupHelperPath(name, project)
-    val helper = secretFile(
-      path,
-      Secret(
-        openstackScript(
-          openstackSecurityGroupPython,
-          keystone,
-          adminPassword,
-          ca,
-          spec
-        )
-      ),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    val ensure = command(
-      label,
-      s"${Apply.quote(path)} ensure",
-      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
-      timeout = timeout
-    ).after(helper)
-    (helper, ensure)
-
-  /** What `openstackSecurityGroup` made, removed again. It does nothing without
-    * the helper or while the group is not there; a group that is still in use
-    * is reported and the run goes on.
-    */
-  def absentOpenstackSecurityGroup(
-      label: String,
-      name: String,
-      project: String = "admin",
-      timeout: Int = 120
-  ): ApplyResource =
-    keystoneName("security group name", name)
-    keystoneName("project", project)
-    val path = Apply.quote(openstackSecurityGroupHelperPath(name, project))
-    command(
-      label,
-      s"""$path remove || echo "Neutron cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
-      timeout = timeout
+    openstackScript(
+      openstackSecurityGroupPython,
+      g.keystone,
+      g.adminPassword,
+      g.ca,
+      spec
     )
 
   // The helper of `helmRelease`: a root-only shell script (it may hold secret values) with the whole description
@@ -5825,6 +5907,11 @@ object ApplyPlan:
         if f.label.trim.isEmpty then problems += "a flavor has no label"
       case k: ApplyResource.OpenstackKeypair =>
         if k.label.trim.isEmpty then problems += "a key pair has no label"
+      case n: ApplyResource.OpenstackNetwork =>
+        if n.label.trim.isEmpty then problems += "a network has no label"
+      case g: ApplyResource.OpenstackSecurityGroup =>
+        if g.label.trim.isEmpty then
+          problems += "a security group has no label"
       case d: ApplyResource.SqlDatabase =>
         if d.databases.isEmpty then problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
@@ -6114,6 +6201,10 @@ enum OpenstackChange:
   case RemoveFlavor(flavor: ApplyResource.OpenstackFlavor)
   case EnsureKeypair(keypair: ApplyResource.OpenstackKeypair)
   case RemoveKeypair(keypair: ApplyResource.OpenstackKeypair)
+  case EnsureNetwork(network: ApplyResource.OpenstackNetwork)
+  case RemoveNetwork(network: ApplyResource.OpenstackNetwork)
+  case EnsureSecurityGroup(group: ApplyResource.OpenstackSecurityGroup)
+  case RemoveSecurityGroup(group: ApplyResource.OpenstackSecurityGroup)
 
 /** A change the agent's `ApplyContainers` makes itself (see Protocol.proto). */
 enum ContainerChange:
@@ -6699,6 +6790,9 @@ object Apply:
           case k: KeystoneEntries  => IO.pure(compareKeystone(k, seen))
           case f: OpenstackFlavor  => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
+          case n: OpenstackNetwork => IO.pure(compareNetwork(n, seen))
+          case g: OpenstackSecurityGroup =>
+            IO.pure(compareSecurityGroup(g, seen))
           case c: ContainerAbsent  => IO.pure(compareContainer(c, seen))
           case c: ContainerImages  => IO.pure(compareImages(c, seen))
           case _: SystemdReload    =>
@@ -7214,6 +7308,102 @@ object Apply:
                 Resources.openstackKeypairScript(k),
                 "remove",
                 s""" || echo "Nova cleanup failed (continuing)""""
+              ),
+              None
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def openstackChange(
+      label: String,
+      c: OpenstackChange,
+      fallback: String,
+      why: Option[String]
+  ): Either[String, Difference] =
+    Right(
+      Difference(
+        List(label),
+        List(Action.Openstack(List(c), fallback)),
+        why.toList.map(w => s"not in place: $w")
+      )
+    )
+
+  private def compareNetwork(
+      n: ApplyResource.OpenstackNetwork,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) if n.present =>
+        (kv.get("exists"), kv.get("matches")) match
+          case (_, Some("yes"))          => Right(NoDifference)
+          case (Some("yes"), Some("no")) =>
+            openstackChange(
+              "changed",
+              OpenstackChange.EnsureNetwork(n),
+              Resources.openstackCommandLine(
+                Resources.openstackNetworkScript(n),
+                "ensure"
+              ),
+              kv.get("why")
+            )
+          case (Some("no"), Some("no")) =>
+            openstackChange(
+              "made",
+              OpenstackChange.EnsureNetwork(n),
+              Resources.openstackCommandLine(
+                Resources.openstackNetworkScript(n),
+                "ensure"
+              ),
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            openstackChange(
+              "removed",
+              OpenstackChange.RemoveNetwork(n),
+              Resources.openstackCommandLine(
+                Resources.openstackNetworkScript(n),
+                "remove",
+                s""" || echo "Neutron cleanup failed (continuing)""""
+              ),
+              None
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareSecurityGroup(
+      g: ApplyResource.OpenstackSecurityGroup,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) if g.present =>
+        (kv.get("exists"), kv.get("matches")) match
+          case (_, Some("yes")) => Right(NoDifference)
+          case (Some(e), Some("no")) if e == "yes" || e == "no" =>
+            openstackChange(
+              if e == "yes" then "changed" else "made",
+              OpenstackChange.EnsureSecurityGroup(g),
+              Resources.openstackCommandLine(
+                Resources.openstackSecurityGroupScript(g),
+                "ensure"
+              ),
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            openstackChange(
+              "removed",
+              OpenstackChange.RemoveSecurityGroup(g),
+              Resources.openstackCommandLine(
+                Resources.openstackSecurityGroupScript(g),
+                "remove",
+                s""" || echo "Neutron cleanup failed (continuing)""""
               ),
               None
             )
@@ -8008,6 +8198,10 @@ object Apply:
                                     f.timeout
                                   case k: ApplyResource.OpenstackKeypair =>
                                     k.timeout
+                                  case n: ApplyResource.OpenstackNetwork =>
+                                    n.timeout
+                                  case g: ApplyResource.OpenstackSecurityGroup =>
+                                    g.timeout
                                   case _ => 120
                               d.actions
                                 .traverse_ {
@@ -8309,6 +8503,29 @@ object Apply:
       s"""echo '$Marker$i'
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo exists=yes; else echo exists=no; fi""".stripMargin
+    def networkObs(i: Int, n: ApplyResource.OpenstackNetwork): String =
+      val script = Resources.openstackNetworkScript(n)
+      // As for a flavor: an agent without the typed read cannot tell a
+      // network that differs from one that is not there.
+      val (verb, yes, no) =
+        if n.present then
+          ("check", "exists=yes matches=yes", "exists=no matches=no")
+        else ("exists", "exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
+         |then echo $yes; else echo $no; fi""".stripMargin
+    def securityGroupObs(
+        i: Int,
+        g: ApplyResource.OpenstackSecurityGroup
+    ): String =
+      val script = Resources.openstackSecurityGroupScript(g)
+      val (verb, yes, no) =
+        if g.present then
+          ("check", "exists=yes matches=yes", "exists=no matches=no")
+        else ("exists", "exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
+         |then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)             => pathState(i, f.path)
       case (i, d: ApplyResource.Directory)        => pathState(i, d.path)
@@ -8328,6 +8545,9 @@ object Apply:
       case (i, k: ApplyResource.KeystoneEntries)  => keystoneObs(i, k)
       case (i, f: ApplyResource.OpenstackFlavor)  => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair) => keypairObs(i, k)
+      case (i, n: ApplyResource.OpenstackNetwork) => networkObs(i, n)
+      case (i, g: ApplyResource.OpenstackSecurityGroup) =>
+        securityGroupObs(i, g)
       case (i, c: ApplyResource.ContainerAbsent)  => containerObs(i, c)
       case (i, c: ApplyResource.ContainerImages)  => imagesObs(i, c)
       case (i, _: ApplyResource.SystemdReload)    => s"echo '$Marker$i'"
@@ -8480,6 +8700,41 @@ object Apply:
             .flatten
         )
       )
+    case n: ApplyResource.OpenstackNetwork =>
+      Some(
+        Probe(
+          "openstack_network",
+          n.keystone,
+          "",
+          Map(
+            "ca" -> n.ca,
+            "admin_password" -> n.adminPassword.reveal,
+            "name" -> n.name,
+            "project" -> n.project,
+            "flat" -> n.flat.getOrElse(""),
+            "shared" -> n.shared.toString,
+            "external" -> n.external.toString,
+            "subnet_cidr" -> n.subnet.fold("")(_.cidr)
+          )
+        )
+      )
+    case g: ApplyResource.OpenstackSecurityGroup =>
+      Some(
+        Probe(
+          "openstack_security_group",
+          g.keystone,
+          "",
+          Map(
+            "ca" -> g.ca,
+            "admin_password" -> g.adminPassword.reveal,
+            "name" -> g.name,
+            "project" -> g.project,
+            "rules" -> g.rules
+              .map((proto, port) => s"$proto:${port.fold("")(_.toString)}")
+              .mkString(",")
+          )
+        )
+      )
     case a: ApplyResource.RabbitAccount =>
       Some(
         if a.present then
@@ -8629,6 +8884,8 @@ object Apply:
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
+              _: ApplyResource.OpenstackNetwork |
+              _: ApplyResource.OpenstackSecurityGroup |
               _: ApplyResource.ContainerAbsent |
               _: ApplyResource.ContainerImages =>
             Observed.Facts(kv)

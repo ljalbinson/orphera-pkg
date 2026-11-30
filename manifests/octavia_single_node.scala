@@ -1014,7 +1014,7 @@ if __name__ == '__main__':
     )
     val uploadedImage = ensuredImage.after(fetchedImage, ca, registered)
 
-    val (netHelper, netMade) = openstackNetwork(
+    val netMade = openstackNetwork(
       "make the amphora network and its subnet",
       "lb-mgmt-net",
       ksUrl,
@@ -1023,7 +1023,7 @@ if __name__ == '__main__':
       project = "service",
       subnet = Some(OpenstackSubnet("lb-mgmt-subnet", "192.168.200.0/24"))
     )
-    val (mgmtSgHelper, mgmtSgMade) = openstackSecurityGroup(
+    val mgmtSgMade = openstackSecurityGroup(
       "make the amphora management security group",
       "lb-mgmt-sec-grp",
       "Octavia, managed by Orphera",
@@ -1033,7 +1033,7 @@ if __name__ == '__main__':
       caCert,
       project = "service"
     )
-    val (hmSgHelper, hmSgMade) = openstackSecurityGroup(
+    val hmSgMade = openstackSecurityGroup(
       "make the health manager security group",
       "lb-health-mgr-sec-grp",
       "Octavia, managed by Orphera",
@@ -1218,9 +1218,6 @@ if __name__ == '__main__':
       fetchedImage,
       imageHelper,
       uploadedImage,
-      netHelper,
-      mgmtSgHelper,
-      hmSgHelper,
       network,
       flavor,
       plumbing,

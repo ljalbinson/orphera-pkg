@@ -90,12 +90,18 @@ object octavia_teardown extends OrpheraApply:
       val networkGone = absentOpenstackNetwork(
         "delete the amphora network",
         "lb-mgmt-net",
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa,
         "service"
       ).after(openstack)
       val groupsGone = List("lb-mgmt-sec-grp", "lb-health-mgr-sec-grp").map(g =>
         absentOpenstackSecurityGroup(
           s"delete the security group $g",
           g,
+          keystoneUrl,
+          keystoneAdminPassword,
+          keystoneCa,
           "service"
         ).after(networkGone)
       )

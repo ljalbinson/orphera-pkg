@@ -71,6 +71,9 @@ object trove_teardown extends OrpheraApply:
       val groupGone = absentOpenstackSecurityGroup(
         "delete the guest security group",
         "trove-mgmt",
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa,
         "service"
       )
       val pairGone = absentOpenstackKeypair(

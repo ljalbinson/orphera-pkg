@@ -401,7 +401,7 @@ object neutron_single_node extends OrpheraApply:
   // network on the physical network is not marked external.
   // The persistent flat network `provider` (shared, external, subnet 10.10.6.0/24 with DHCP, pool
   // .200-.220), which Magnum, Trove and nova_compute.scala's boot test use, is made by the
-  // description with openstackNetwork, not by this helper.)
+  // description with openstackNetwork (a typed agent call), not by this helper.)
   private val apiHelperPython =
     """#!/usr/bin/python3
 import json, ssl, sys, time, urllib.request, urllib.error
@@ -780,8 +780,8 @@ if __name__ == '__main__':
     ).after((answering :: running)*)
 
     // Magnum, Trove and the compute boot test need this network and find it by name, so the description makes it
-    // (openstackNetwork: a helper of its own, `check` is its read-only test).
-    val (providerHelper, providerMade) = openstackNetwork(
+    // (openstackNetwork: a typed agent call, or a Python script for an older agent).
+    val providerMade = openstackNetwork(
       "make the flat provider network with its subnet",
       "provider",
       ksUrl,
@@ -815,4 +815,4 @@ if __name__ == '__main__':
       stateDirectory
     ) ++ units
       .flatMap(_._2) ++ List(dbSync, helperFile, registered) ++
-      running ++ List(answering, reporting, providerHelper, providerNet)
+      running ++ List(answering, reporting, providerNet)
