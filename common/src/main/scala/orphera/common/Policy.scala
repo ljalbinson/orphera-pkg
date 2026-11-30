@@ -89,6 +89,7 @@ object Policy:
     "apply-database" -> Set("ApplyDatabase"),
     "apply-rabbit" -> Set("ApplyRabbit"),
     "apply-containers" -> Set("ApplyContainers"),
+    "apply-keystone" -> Set("ApplyKeystone"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

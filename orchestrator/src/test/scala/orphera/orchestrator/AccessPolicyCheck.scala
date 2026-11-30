@@ -148,7 +148,15 @@ object AccessPolicyCheck:
         AccessPolicy.unknownOperations(
           "role d apply-containers\n",
           "0.1.225+go"
-        ) == List("apply-containers")
+        ) == List("apply-containers") &&
+        AccessPolicy.unknownOperations(
+          "role d apply-keystone\n",
+          "0.1.226+go"
+        ) == List("apply-keystone") &&
+        AccessPolicy.unknownOperations(
+          "role d apply-keystone\n",
+          "0.1.227+go"
+        ) == Nil
     )
     check(
       "limitsPaths sees a paths line",

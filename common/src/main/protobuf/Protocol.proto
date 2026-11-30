@@ -220,6 +220,19 @@ message Event {
 // yes/no; for container_images target is the image references, comma
 // separated, and the values are missing and present (comma separated lists of
 // the references the node lacks and has).
+// For keystone_entries (the guard of a service's Keystone entries: the service
+// user gets a token in its project, the extra roles exist, the domain and its
+// admin are as wanted, every service has its three endpoints at the URL) target
+// is Keystone's base URL, such as https://tst6.example.com:5000, and args has
+// ca (the CA file on the node), admin_password, name, password, project, roles
+// (comma separated), services (one per line: name, type, url and admin url
+// separated by tabs, the last one empty when the same as url) and, for a domain,
+// domain, domain_admin and domain_password; the value is registered yes/no (a
+// Keystone that cannot be reached or that refuses a login is no, with why).
+// For keystone_exists (anything of the registration is still there: the user,
+// the domain, or a service of one of the types) target is the base URL and args
+// has ca, admin_password, name, service_types (comma separated) and domain; the
+// value is exists yes/no (a Keystone that cannot be reached is no, with why).
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -557,6 +570,73 @@ message ApplyContainersRequest {
   repeated ContainerAction actions = 1;
 }
 
+// Registers what a service needs in Keystone, or removes it, by calling
+// Keystone's HTTPS API itself as the admin user (a token in project `admin`)
+// with the CA file given: no script and no helper on the node. It is its own
+// policy operation, `apply-keystone`, since the admin password in the request
+// is the cloud's. Names (the user, the project, a role, a domain, a service name
+// and type) are letters, digits, underscores, hyphens and dots; a URL starts
+// with http:// or https://.
+//
+// Ensure makes the project (in the Default domain) if it is missing, the user
+// (in the Default domain) with the password set again each time and the admin
+// role in the project, each role in `roles` if missing, the domain with its admin
+// user (who holds the admin role on it) if one is given, and for each service the
+// service of that type, if missing, with its public, internal and admin
+// endpoints (region RegionOne) at the URL (the admin one at admin_url when that
+// is set), a differing URL being put right.
+//
+// Remove deletes the service of each type (with its endpoints), the user, and the
+// domain with every user and project in it (it is disabled, then deleted), each
+// only if it is there.
+message KeystoneAccess {
+  string url = 1;                  // base URL of Keystone, without /v3
+  string ca = 2;                   // the CA file on this node that verifies it
+  string admin_password = 3;       // of the user `admin`
+}
+
+message KeystoneServiceSpec {
+  string name = 1;
+  string service_type = 2;
+  string url = 3;
+  string admin_url = 4;            // when different from url
+}
+
+message KeystoneDomainSpec {
+  string name = 1;
+  string description = 2;
+  string admin = 3;                // the domain's admin user
+  string password = 4;
+}
+
+message EnsureKeystoneEntries {
+  KeystoneAccess keystone = 1;
+  string name = 2;                 // the service's user
+  string password = 3;
+  string project = 4;
+  repeated string roles = 5;
+  repeated KeystoneServiceSpec services = 6;
+  KeystoneDomainSpec domain = 7;   // none: no domain
+}
+
+message RemoveKeystoneEntries {
+  KeystoneAccess keystone = 1;
+  string name = 2;                 // the service's user
+  repeated string service_types = 3;
+  string domain = 4;               // the name of the domain, if there is one
+}
+
+message KeystoneAction {
+  oneof action {
+    EnsureKeystoneEntries ensure = 1;
+    RemoveKeystoneEntries remove = 2;
+  }
+}
+
+message ApplyKeystoneRequest {
+  repeated KeystoneAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -582,5 +662,6 @@ service Agent {
   rpc ApplyDatabase(ApplyDatabaseRequest) returns (ApplyReply);
   rpc ApplyRabbit(ApplyRabbitRequest) returns (ApplyReply);
   rpc ApplyContainers(ApplyContainersRequest) returns (ApplyReply);
+  rpc ApplyKeystone(ApplyKeystoneRequest) returns (ApplyReply);
 }
 

@@ -493,7 +493,8 @@ object AccessPolicy:
     "apply-software" -> "0.1.216",
     "apply-database" -> "0.1.224",
     "apply-rabbit" -> "0.1.225",
-    "apply-containers" -> "0.1.226"
+    "apply-containers" -> "0.1.226",
+    "apply-keystone" -> "0.1.227"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of
