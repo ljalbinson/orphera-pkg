@@ -6958,7 +6958,7 @@ object Apply:
             change(
               "registered or updated",
               KeystoneChange.Ensure(e),
-              keystoneCommandLine(e, "ensure"),
+              Resources.keystoneCommandLine(e, "ensure"),
               kv.get("why")
             )
           case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
@@ -6969,7 +6969,7 @@ object Apply:
             change(
               "removed",
               KeystoneChange.Remove(e),
-              keystoneCommandLine(
+              Resources.keystoneCommandLine(
                 e,
                 "remove",
                 s""" || echo "keystone cleanup failed (continuing)""""
@@ -8037,7 +8037,7 @@ object Apply:
         if e.present then ("check", "registered=yes", "registered=no")
         else ("exists", "exists=yes", "exists=no")
       s"""echo '$Marker$i'
-         |if ${keystoneCommandLine(e, verb, " >/dev/null 2>&1")}
+         |if ${Resources.keystoneCommandLine(e, verb, " >/dev/null 2>&1")}
          |then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)            => pathState(i, f.path)

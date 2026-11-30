@@ -3669,7 +3669,7 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
       val url = s"http://127.0.0.1:$port"
       def exec(r: ApplyResource, verb: String): (Int, String) = r match
         case e: ApplyResource.KeystoneEntries =>
-          runShell(Apply.keystoneCommandLine(e, verb))
+          runShell(Resources.keystoneCommandLine(e, verb))
         case other => (1, s"not keystone entries: $other")
       def entries(password: String, urlPath: String) =
         keystoneEntries(
