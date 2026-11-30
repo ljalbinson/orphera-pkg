@@ -3667,26 +3667,10 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
         tries += 1
       check("keystone: the fake Keystone is up", up)
       val url = s"http://127.0.0.1:$port"
-      def fileText(r: ApplyResource): String = r match
-        case f: ApplyResource.File =>
-          f.content match
-            case Some(ApplyResource.Content.Hidden(secret)) => secret.reveal
-            case other => s"not hidden text: $other"
-        case other => s"not a file: $other"
-      def part(
-          r: ApplyResource,
-          pick: ApplyResource.Command => String
-      ): String = r match
-        case c: ApplyResource.Command => pick(c)
-        case other                    => s"not a command: $other"
-      def helperRun(
-          r: ApplyResource,
-          text: String,
-          args: String*
-      ): (Int, String) =
-        val script = dir.resolve(s"helper-${r.id.hashCode.abs}.py")
-        Files.writeString(script, text)
-        runShell(s"python3 -I ${script} ${args.mkString(" ")}")
+      def exec(r: ApplyResource, verb: String): (Int, String) = r match
+        case e: ApplyResource.KeystoneEntries =>
+          runShell(Apply.keystoneCommandLine(e, verb))
+        case other => (1, s"not keystone entries: $other")
       def entries(password: String, urlPath: String) =
         keystoneEntries(
           "register placement",
@@ -3704,20 +3688,13 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           "/no/ca.crt",
           roles = List("creator")
         )
-      val (helper, ensure) = entries("p\"w\\1", "")
+      val ensure = entries("p\"w\\1", "")
       check(
-        "keystone: the helper is a root-only secret file named for the service",
-        helper.id == "file[/usr/local/sbin/orphera-keystone-placement]"
+        "keystone: one typed resource, named by its label",
+        ensure.id == "keystone_entries[register placement]",
+        ensure.id
       )
-      check(
-        "keystone: the command runs the helper and is guarded by its check",
-        part(ensure, _.run).contains(
-          "orphera-keystone-placement' ensure"
-        ) && part(ensure, _.unless).contains("check"),
-        part(ensure, _.run)
-      )
-      val text = fileText(helper)
-      def run(arg: String): (Int, String) = helperRun(helper, text, arg)
+      def run(arg: String): (Int, String) = exec(ensure, arg)
       check(
         "keystone: nothing registered fails the check",
         run("check")._1 != 0
@@ -3739,41 +3716,33 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
         "keystone: ensure again changes nothing and succeeds",
         run("ensure")._1 == 0 && run("check")._1 == 0
       )
-      val (urlHelper, _) = entries("p\"w\\1", "/v2")
-      val urlText = fileText(urlHelper)
+      val urlHelper = entries("p\"w\\1", "/v2")
       check(
         "keystone: another endpoint URL fails the check",
-        helperRun(urlHelper, urlText, "check")._1 != 0
+        exec(urlHelper, "check")._1 != 0
       )
       check(
         "keystone: ensure puts the URL right",
-        helperRun(urlHelper, urlText, "ensure")._1 == 0 && helperRun(
-          urlHelper,
-          urlText,
-          "check"
-        )._1 == 0
+        exec(urlHelper, "ensure")._1 == 0 && exec(urlHelper, "check")._1 == 0
       )
-      val (pwHelper, _) = entries("another", "/v2")
-      val pwText = fileText(pwHelper)
+      val pwHelper = entries("another", "/v2")
       check(
         "keystone: another password fails the check",
-        helperRun(pwHelper, pwText, "check")._1 != 0
+        exec(pwHelper, "check")._1 != 0
       )
       check(
         "keystone: ensure sets the password",
-        helperRun(pwHelper, pwText, "ensure")._1 == 0 && helperRun(
-          pwHelper,
-          pwText,
-          "check"
-        )._1 == 0
+        exec(pwHelper, "ensure")._1 == 0 && exec(pwHelper, "check")._1 == 0
       )
-      val gone = absentKeystoneEntries("remove placement", "placement")
-      check(
-        "keystone: removal is guarded by the helper being there and an entry existing",
-        part(gone, _.onlyIf).contains("orphera-keystone-placement' exists"),
-        part(gone, _.onlyIf)
+      val gone = absentKeystoneEntries(
+        "remove placement",
+        "placement",
+        List("placement"),
+        url,
+        Secret("adminpw"),
+        "/no/ca.crt"
       )
-      val removed = helperRun(pwHelper, pwText, "remove")
+      val removed = exec(pwHelper, "remove")
       check(
         "keystone: remove succeeds",
         removed._1 == 0 && removed._2.contains("removed placement"),
@@ -3781,15 +3750,11 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
       )
       check(
         "keystone: and nothing is left",
-        helperRun(pwHelper, pwText, "exists")._1 != 0 && helperRun(
-          pwHelper,
-          pwText,
-          "check"
-        )._1 != 0
+        exec(pwHelper, "exists")._1 != 0 && exec(pwHelper, "check")._1 != 0
       )
       check(
         "keystone: removing again succeeds",
-        helperRun(pwHelper, pwText, "remove")._1 == 0
+        exec(pwHelper, "remove")._1 == 0
       )
       check(
         "keystone: a name with a space is refused",
@@ -3807,7 +3772,7 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           )
           .isFailure
       )
-      val (userHelper, userEnsure) = keystoneEntries(
+      val userHelper = keystoneEntries(
         "register a user",
         "plain",
         Secret("pw"),
@@ -3816,13 +3781,8 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
         Secret("adminpw"),
         "/no/ca.crt"
       )
-      val userText = fileText(userHelper)
       def userRun(arg: String): (Int, String) =
-        helperRun(userHelper, userText, arg)
-      check(
-        "keystone: a user without services is allowed and has the check guard",
-        part(userEnsure, _.unless).contains("orphera-keystone-plain' check")
-      )
+        exec(userHelper, arg)
       check(
         "keystone: a user without services fails the check before it exists",
         userRun("check")._1 != 0 && userRun("exists")._1 != 0
@@ -3875,10 +3835,9 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
             )
           )
         )
-      val (domHelper, _) = domainEntries("dom\"pw")
-      val domText = fileText(domHelper)
+      val domHelper = domainEntries("dom\"pw")
       def domRun(arg: String): (Int, String) =
-        helperRun(domHelper, domText, arg)
+        exec(domHelper, arg)
       check(
         "keystone: a domain registration fails the check before it exists",
         domRun("check")._1 != 0 && domRun("exists")._1 != 0
@@ -3901,19 +3860,14 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
           .split("\"name\": \"heat_domain_admin\"")
           .length == 2
       )
-      val (domPwHelper, _) = domainEntries("another")
-      val domPwText = fileText(domPwHelper)
+      val domPwHelper = domainEntries("another")
       check(
         "keystone: another domain admin password fails the check",
-        helperRun(domPwHelper, domPwText, "check")._1 != 0
+        exec(domPwHelper, "check")._1 != 0
       )
       check(
         "keystone: ensure sets it",
-        helperRun(domPwHelper, domPwText, "ensure")._1 == 0 && helperRun(
-          domPwHelper,
-          domPwText,
-          "check"
-        )._1 == 0
+        exec(domPwHelper, "ensure")._1 == 0 && exec(domPwHelper, "check")._1 == 0
       )
       // The service makes a user and a project of its own in the domain, as Heat does for stacks.
       val domainId =
@@ -3943,7 +3897,7 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
         ),
         seeded.toString
       )
-      val domRemoved = helperRun(domPwHelper, domPwText, "remove")
+      val domRemoved = exec(domPwHelper, "remove")
       check(
         "keystone: remove succeeds and says what went",
         domRemoved._1 == 0 && domRemoved._2.contains("domain heat"),
@@ -4030,10 +3984,9 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
           "/no/ca.crt",
           roles = List("member")
         )
-      val (swiftHelper, _) = swiftEntries(swiftAdmin)
-      val swiftText = fileText(swiftHelper)
+      val swiftHelper = swiftEntries(swiftAdmin)
       def swiftRun(arg: String): (Int, String) =
-        helperRun(swiftHelper, swiftText, arg)
+        exec(swiftHelper, arg)
       check(
         "keystone: object storage fails the check before it exists",
         swiftRun("check")._1 != 0
@@ -4058,23 +4011,14 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
             .length == 2,
         swiftDb
       )
-      val (swiftOtherHelper, _) = swiftEntries("http://rgw:8080/swift/v2")
-      val swiftOtherText = fileText(swiftOtherHelper)
+      val swiftOtherHelper = swiftEntries("http://rgw:8080/swift/v2")
       check(
         "keystone: another admin URL fails the check",
-        helperRun(swiftOtherHelper, swiftOtherText, "check")._1 != 0
+        exec(swiftOtherHelper, "check")._1 != 0
       )
       check(
         "keystone: ensure puts the admin URL right and leaves the others",
-        helperRun(
-          swiftOtherHelper,
-          swiftOtherText,
-          "ensure"
-        )._1 == 0 && helperRun(
-          swiftOtherHelper,
-          swiftOtherText,
-          "check"
-        )._1 == 0 && swiftRun("check")._1 != 0
+        exec(swiftOtherHelper, "ensure")._1 == 0 && exec(swiftOtherHelper, "check")._1 == 0 && swiftRun("check")._1 != 0
       )
       check(
         "keystone: an admin URL that is not a URL is refused",
@@ -4082,15 +4026,90 @@ post('projects', {'project': {'name': 'stack-project', 'domain_id': '$domainId'}
       )
       check(
         "keystone: object storage is removed with its user",
-        helperRun(
-          swiftOtherHelper,
-          swiftOtherText,
-          "remove"
-        )._1 == 0 && helperRun(
-          swiftOtherHelper,
-          swiftOtherText,
-          "exists"
-        )._1 != 0
+        exec(swiftOtherHelper, "remove")._1 == 0 && exec(swiftOtherHelper, "exists")._1 != 0
+      )
+      // The agent's typed call
+      val typed = entries("pw", "")
+      check(
+        "keystone: read by the agent, with the secrets only in the arguments",
+        Apply
+          .probe(typed)
+          .exists(p =>
+            p.kind == "keystone_entries" && p.target == url &&
+              p.args.get("ca").contains("/no/ca.crt") &&
+              p.args.get("admin_password").contains("adminpw") &&
+              p.args.get("name").contains("placement") &&
+              p.args.get("password").contains("pw") &&
+              p.args.get("roles").contains("creator") &&
+              p.args.get("services").contains("placement\tplacement\thttp://tst13:8780\t")
+          ) && Apply
+          .probe(gone)
+          .exists(p =>
+            p.kind == "keystone_exists" && p.target == url &&
+              p.args.get("service_types").contains("placement") &&
+              p.args.get("name").contains("placement")
+          )
+      )
+      class KeystoneTarget(values: Map[String, Map[String, String]])
+          extends TypedTarget(values):
+        var changes: Vector[KeystoneChange] = Vector.empty
+        override def keystone(
+            label: String,
+            cs: List[KeystoneChange],
+            fallback: String,
+            timeout: Int
+        ): IO[Unit] = IO { changes ++= cs }
+      def keystoneFor(
+          values: Map[String, Map[String, String]],
+          r: ApplyResource
+      ): (Vector[KeystoneChange], Ran) =
+        val t = new KeystoneTarget(values)
+        val ran = applyTo(t, List(r))
+        (t.changes, ran)
+      val (madeKs, k1) = keystoneFor(Map(url -> Map("registered" -> "no")), typed)
+      check(
+        "keystone: not registered means the agent makes it",
+        madeKs.map {
+          case KeystoneChange.Ensure(e) => e.name
+          case KeystoneChange.Remove(e) => s"remove ${e.name}"
+        } == Vector("placement") && !k1.report.failed,
+        s"$madeKs ${k1.lines}"
+      )
+      check(
+        "keystone: registered means unchanged",
+        keystoneFor(Map(url -> Map("registered" -> "yes")), typed)._1.isEmpty
+      )
+      check(
+        "keystone: something there means the agent removes it",
+        keystoneFor(Map(url -> Map("exists" -> "yes")), gone)._1.map {
+          case KeystoneChange.Remove(e) => e.name
+          case KeystoneChange.Ensure(e) => s"ensure ${e.name}"
+        } == Vector("placement")
+      )
+      check(
+        "keystone: nothing there means nothing to do",
+        keystoneFor(Map(url -> Map("exists" -> "no")), gone)._1.isEmpty
+      )
+      check(
+        "keystone: an agent without the call gets the script",
+        {
+          val ran = applyTo(
+            new TypedTarget(Map(url -> Map("registered" -> "no"))),
+            List(typed)
+          )
+          ran.report.failed && ran.lines
+            .mkString("\n")
+            .contains("a script ran:")
+        }
+      )
+      check(
+        "keystone: the script that reads it, and the one that is its fallback, agree with the fake",
+        runShell(Apply.observeScript(List(0 -> typed)))._2.contains("registered=no") &&
+          exec(typed, "ensure")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> typed)))._2.contains("registered=yes") &&
+          runShell(Apply.observeScript(List(0 -> gone)))._2.contains("exists=yes") &&
+          exec(gone, "remove")._1 == 0 &&
+          runShell(Apply.observeScript(List(0 -> gone)))._2.contains("exists=no")
       )
     finally proc.destroy()
 

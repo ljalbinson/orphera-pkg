@@ -50,6 +50,10 @@ object cinder_teardown extends OrpheraApply:
   )
 
   // ---- tst0 ----
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/cinder-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -67,7 +71,14 @@ object cinder_teardown extends OrpheraApply:
       List(user, pool)
     else
       val unregistered =
-        absentKeystoneEntries("remove Cinder from Keystone", "cinder")
+        absentKeystoneEntries(
+        "remove Cinder from Keystone",
+        "cinder",
+        List("volumev3"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

@@ -57,6 +57,10 @@ object designate_teardown extends OrpheraApply:
     "/var/log/kolla/designate"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/designate-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -76,7 +80,14 @@ object designate_teardown extends OrpheraApply:
       )
     else
       val unregistered =
-        absentKeystoneEntries("remove Designate from Keystone", "designate")
+        absentKeystoneEntries(
+        "remove Designate from Keystone",
+        "designate",
+        List("dns"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

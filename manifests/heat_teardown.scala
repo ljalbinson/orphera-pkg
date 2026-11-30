@@ -46,6 +46,10 @@ object heat_teardown extends OrpheraApply:
     "/var/log/kolla/heat"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/heat-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -65,7 +69,15 @@ object heat_teardown extends OrpheraApply:
       )
     else
       val unregistered =
-        absentKeystoneEntries("remove Heat from Keystone", "heat")
+        absentKeystoneEntries(
+        "remove Heat from Keystone",
+        "heat",
+        List("orchestration", "cloudformation"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa,
+        domain = Some("heat")
+      )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

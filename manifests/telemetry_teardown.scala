@@ -59,6 +59,10 @@ object telemetry_teardown extends OrpheraApply:
        |fi
        |echo "ceilometer scrape job removed from prometheus"""".stripMargin
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/telemetry-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -97,10 +101,21 @@ object telemetry_teardown extends OrpheraApply:
     else
       val unregisteredAodh = absentKeystoneEntries(
         "remove Aodh and the Prometheus entry from Keystone",
-        "aodh"
+        "aodh",
+        List("alarming", "prometheus"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
       )
       val unregisteredCeilometer =
-        absentKeystoneEntries("remove Ceilometer from Keystone", "ceilometer")
+        absentKeystoneEntries(
+        "remove Ceilometer from Keystone",
+        "ceilometer",
+        Nil,
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val unregistered = List(unregisteredAodh, unregisteredCeilometer)
       val stopped =
         absentContainerUnits(nodeUnits.map(u => s"orphera-$u" -> u))

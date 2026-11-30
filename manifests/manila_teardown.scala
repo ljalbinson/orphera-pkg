@@ -59,6 +59,10 @@ object manila_teardown extends OrpheraApply:
   )
 
   // ---- tst0 ----
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/manila-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -95,7 +99,14 @@ object manila_teardown extends OrpheraApply:
       client :: purge
     else
       val unregistered =
-        absentKeystoneEntries("remove Manila from Keystone", "manila")
+        absentKeystoneEntries(
+        "remove Manila from Keystone",
+        "manila",
+        List("sharev2"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       // A test mount or its directory left by a failed share round trip: unmounted if mounted, no fstab entry
       // (none is made), then the directory removed if it is empty.
       val unmounted = absentMount(mountDir)

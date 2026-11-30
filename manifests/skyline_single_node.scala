@@ -371,7 +371,7 @@ if __name__ == '__main__':
       owner = "root",
       group = "root"
     ).after(ca)
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register the Skyline user in Keystone",
       "skyline",
       skylinePassword,
@@ -462,7 +462,6 @@ if __name__ == '__main__':
       ca,
       tlsCopy,
       helperFile,
-      keystoneHelper,
       registered,
       driver,
       config,

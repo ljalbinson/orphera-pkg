@@ -37,6 +37,10 @@ object placement_teardown extends OrpheraApply:
     "/var/log/kolla/placement"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/placement-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -48,7 +52,14 @@ object placement_teardown extends OrpheraApply:
       )
     else
       val unregistered =
-        absentKeystoneEntries("remove Placement from Keystone", "placement")
+        absentKeystoneEntries(
+        "remove Placement from Keystone",
+        "placement",
+        List("placement"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val stopped = absentContainerUnits(List(unit -> "placement-api"))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

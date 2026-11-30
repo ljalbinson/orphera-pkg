@@ -519,7 +519,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Trove in Keystone",
       "trove",
       trovePassword,
@@ -660,7 +660,6 @@ if __name__ == '__main__':
       troveTmp,
       srcDirectory,
       helperFile,
-      keystoneHelper,
       registered,
       groupHelper,
       groupReady,

@@ -137,7 +137,10 @@ object TaskExecutor:
         NodeClient.applyRabbit(node, changes),
       // The agent's ApplyContainers, likewise.
       applyContainers: (Node, List[ContainerChange]) => IO[Unit] =
-        (node, changes) => NodeClient.applyContainers(node, changes)
+        (node, changes) => NodeClient.applyContainers(node, changes),
+      // The agent's ApplyKeystone, likewise.
+      applyKeystone: (Node, List[KeystoneChange]) => IO[Unit] =
+        (node, changes) => NodeClient.applyKeystone(node, changes)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -946,6 +949,18 @@ object TaskExecutor:
         timeout: Int
     ): IO[Unit] =
       env.applyContainers(n, changes).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
+      }
+
+    override def keystone(
+        label: String,
+        changes: List[KeystoneChange],
+        fallback: String,
+        timeout: Int
+    ): IO[Unit] =
+      env.applyKeystone(n, changes).handleErrorWith {
         case e if NodeError.isUnimplemented(e) =>
           shell(label, fallback, timeout)
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))

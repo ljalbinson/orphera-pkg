@@ -975,7 +975,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Octavia in Keystone",
       "octavia",
       octaviaPassword,
@@ -1214,7 +1214,6 @@ if __name__ == '__main__':
       tmpDirectory,
       srcDirectory,
       helperFile,
-      keystoneHelper,
       registered,
       fetchedImage,
       imageHelper,

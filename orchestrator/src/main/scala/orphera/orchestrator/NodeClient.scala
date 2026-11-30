@@ -833,6 +833,74 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def keystoneAccess(
+      e: ApplyResource.KeystoneEntries
+  ): orphera.common.KeystoneAccess =
+    orphera.common.KeystoneAccess(
+      url = e.keystone,
+      ca = e.ca,
+      adminPassword = e.adminPassword.reveal
+    )
+
+  private def keystoneAction(c: KeystoneChange): KeystoneAction =
+    import orphera.common as pb
+    KeystoneAction(c match
+      case KeystoneChange.Ensure(e) =>
+        KeystoneAction.Action.Ensure(
+          pb.EnsureKeystoneEntries(
+            keystone = Some(keystoneAccess(e)),
+            name = e.name,
+            password = e.password.reveal,
+            project = e.project,
+            roles = e.roles,
+            services = e.services.map(sv =>
+              pb.KeystoneServiceSpec(
+                name = sv.name,
+                serviceType = sv.serviceType,
+                url = sv.url,
+                adminUrl = sv.adminUrl.getOrElse("")
+              )
+            ),
+            domain = e.domain.map(d =>
+              pb.KeystoneDomainSpec(
+                name = d.name,
+                description = d.description,
+                admin = d.adminUser,
+                password = d.adminPassword.reveal
+              )
+            )
+          )
+        )
+      case KeystoneChange.Remove(e) =>
+        KeystoneAction.Action.Remove(
+          pb.RemoveKeystoneEntries(
+            keystone = Some(keystoneAccess(e)),
+            name = e.name,
+            serviceTypes = e.services.map(_.serviceType),
+            domain = e.domain.fold("")(_.name)
+          )
+        )
+    )
+
+  /** The agent's `ApplyKeystone`: makes the changes in order and raises, naming
+    * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that
+    * does not have it.
+    */
+  def applyKeystone(node: Node, changes: List[KeystoneChange]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyKeystone(
+          ApplyKeystoneRequest(changes.map(keystoneAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def databaseAction(c: SqlChange): DatabaseAction =
     import orphera.common as pb
     DatabaseAction(c match

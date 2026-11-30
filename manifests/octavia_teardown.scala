@@ -58,6 +58,10 @@ object octavia_teardown extends OrpheraApply:
       "/var/log/kolla/octavia"
     ) ++ units.map(u => s"/etc/kolla/$u")
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/octavia-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -100,7 +104,14 @@ object octavia_teardown extends OrpheraApply:
           .after(openstack)
       val gone = networkGone :: flavorGone :: groupsGone
       val unregistered =
-        absentKeystoneEntries("remove Octavia from Keystone", "octavia").after(
+        absentKeystoneEntries(
+        "remove Octavia from Keystone",
+        "octavia",
+        List("load-balancer"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      ).after(
           gone*
         )
       val stopped = absentContainerUnits(

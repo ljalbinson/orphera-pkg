@@ -981,7 +981,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Magnum and its trustee domain in Keystone",
       "magnum",
       magnumPassword,
@@ -1093,7 +1093,6 @@ if __name__ == '__main__':
     ) ++ svcs.flatMap(_.resources) ++ List(
       dbSync,
       helperFile,
-      keystoneHelper,
       registered
     ) ++
       running ++ List(

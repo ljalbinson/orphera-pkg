@@ -584,7 +584,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start, as for Nova.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Cinder in Keystone",
       "cinder",
       cinderPassword,
@@ -631,7 +631,6 @@ if __name__ == '__main__':
     ) ++ svcs.flatMap(_.resources) ++ List(
       dbSync,
       helperFile,
-      keystoneHelper,
       registered
     ) ++
       running ++ List(answering, reporting)

@@ -45,6 +45,10 @@ object trove_teardown extends OrpheraApply:
     "/var/log/kolla/trove"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/trove-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -75,7 +79,11 @@ object trove_teardown extends OrpheraApply:
       )
       val unregistered = absentKeystoneEntries(
         "remove Trove from Keystone",
-        "trove"
+        "trove",
+        List("database"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
       ).after(groupGone, pairGone)
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))

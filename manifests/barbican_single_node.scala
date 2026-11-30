@@ -553,7 +553,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Barbican in Keystone",
       "barbican",
       barbicanPassword,
@@ -597,7 +597,6 @@ if __name__ == '__main__':
     ) ++ svcs.flatMap(_.resources) ++ List(
       dbSync,
       helperFile,
-      keystoneHelper,
       registered
     ) ++
       running ++ List(answering, authenticating)

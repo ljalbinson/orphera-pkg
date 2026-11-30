@@ -44,9 +44,20 @@ object rgw_teardown extends OrpheraApply:
       helper
     )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/orphera/rgw-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     val unregistered =
-      absentKeystoneEntries("remove object storage from Keystone", "rgw")
+      absentKeystoneEntries(
+        "remove object storage from Keystone",
+        "rgw",
+        List("object-store", "s3"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
     val service =
       absentCephOrchService("remove the RGW service", "rgw", serviceId).after(
         unregistered

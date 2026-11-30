@@ -749,7 +749,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start, as for Nova.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Neutron in Keystone",
       "neutron",
       neutronPassword,
@@ -814,5 +814,5 @@ if __name__ == '__main__':
       logDirectory,
       stateDirectory
     ) ++ units
-      .flatMap(_._2) ++ List(dbSync, helperFile, keystoneHelper, registered) ++
+      .flatMap(_._2) ++ List(dbSync, helperFile, registered) ++
       running ++ List(answering, reporting, providerHelper, providerNet)

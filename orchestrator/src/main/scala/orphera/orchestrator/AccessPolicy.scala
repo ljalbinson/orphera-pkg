@@ -378,6 +378,10 @@ object AccessPolicy:
           case _: RabbitAccount => true
           case _                => false
         }
+        val keystone = !check && rs.exists {
+          case _: KeystoneEntries => true
+          case _                  => false
+        }
         val containers = !check && rs.exists {
           case _: ContainerAbsent | _: ContainerImages => true
           case _                                       => false
@@ -388,6 +392,7 @@ object AccessPolicy:
           Option.when(software)("ApplySoftware"),
           Option.when(database)("ApplyDatabase"),
           Option.when(rabbit)("ApplyRabbit"),
+          Option.when(keystone)("ApplyKeystone"),
           Option.when(containers)("ApplyContainers"),
           Option.when(runs)("ExecuteCommand")
         ).flatten

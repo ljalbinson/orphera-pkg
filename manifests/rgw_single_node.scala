@@ -345,7 +345,7 @@ if __name__ == '__main__':
       owner = "root",
       group = "root"
     ).after(ca)
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register object-store and s3 in Keystone",
       "rgw",
       rgwPassword,
@@ -423,7 +423,6 @@ if __name__ == '__main__':
       caDirectory,
       ca,
       helperFile,
-      keystoneHelper,
       registeredAndNotifying,
       oldOption,
       configAndNotifying,

@@ -806,7 +806,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Designate in Keystone",
       "designate",
       designatePassword,
@@ -876,5 +876,5 @@ if __name__ == '__main__':
       logDirectory,
       stateDirectory
     ) ++ bindResources ++ svcs.flatMap(_.resources) ++
-      List(dbSync, helperFile, keystoneHelper, registered, pool) ++ running ++
+      List(dbSync, helperFile, registered, pool) ++ running ++
       List(apiAnswers, bindAnswers, authenticating)

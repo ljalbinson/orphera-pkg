@@ -312,6 +312,35 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** The Keystone entries a service needs, present or gone: the user (with
+    * `password` and the admin role in `project`), the extra `roles`, an
+    * optional domain with its admin, and each service of `services` with its
+    * three endpoints. For a gone one only `name`, the service types and the
+    * domain's name are used. The agent calls Keystone's API itself
+    * (ApplyKeystone), so a role needs `apply-keystone` and not `run`; an agent
+    * without it gets the Python script the helper used to be, run from the
+    * command line.
+    */
+  final case class KeystoneEntries(
+      label: String,
+      name: String,
+      password: Secret,
+      services: List[Resources.KeystoneService],
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      roles: List[String],
+      project: String,
+      domain: Option[Resources.KeystoneDomain],
+      present: Boolean,
+      timeout: Int = 120,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"keystone_entries[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A container gone from the node: `podman rm -f` when podman has one of that
     * name. The agent runs podman itself (ApplyContainers, policy operation
     * `apply-containers`); an agent without it gets the same as a script.
@@ -2018,24 +2047,91 @@ if __name__ == '__main__':
       s"$what must be letters, digits and _ - . , not '$text'"
     )
 
-  /** The path of the helper `keystoneEntries` writes for the entries of `name`.
+  /** The path of the helper older versions of `keystoneEntries` wrote for the
+    * entries of `name`; a teardown still removes it.
     */
   def keystoneHelperPath(name: String): String =
     s"/usr/local/sbin/orphera-keystone-$name"
+
+  /** The Python script an agent without `ApplyKeystone` runs (`ensure`, `check`,
+    * `exists` or `remove`, given as its argument): the same steps as the agent
+    * takes, with the passwords as literals.
+    */
+  private[orchestrator] def keystoneScript(
+      e: ApplyResource.KeystoneEntries
+  ): String =
+    def field(key: String, value: String): String =
+      pyString(key, key) + ": " + value
+    val serviceSpecs = e.services.map { sv =>
+      "{" + (List(
+        field("name", pyString("a service name", sv.name)),
+        field("type", pyString("a service type", sv.serviceType)),
+        field("url", pyString("a URL", sv.url))
+      ) ::: sv.adminUrl.toList.map(u =>
+        field("admin_url", pyString("a URL", u))
+      )).mkString(", ") + "}"
+    }
+    val domainSpec = e.domain.fold("") { d =>
+      ", " + field(
+        "domain",
+        "{" + List(
+          field("name", pyString("the domain name", d.name)),
+          field(
+            "description",
+            pyString("the domain description", d.description)
+          ),
+          field("admin", pyString("the domain admin", d.adminUser)),
+          field(
+            "password",
+            pyString("the domain admin password", d.adminPassword.reveal)
+          )
+        ).mkString(", ") + "}"
+      )
+    }
+    val spec = "{" + List(
+      field("name", pyString("name", e.name)),
+      field("password", pyString("password", e.password.reveal)),
+      field("project", pyString("project", e.project)),
+      field(
+        "roles",
+        e.roles.map(pyString("a role", _)).mkString("[", ", ", "]")
+      ),
+      field("services", serviceSpecs.mkString("[", ", ", "]"))
+    ).mkString(", ") + domainSpec + "}"
+    keystoneHelperPython
+      .replace(
+        "@@KS@@",
+        pyString("keystone", e.keystone.stripSuffix("/") + "/v3")
+      )
+      .replace(
+        "@@ADMINPW@@",
+        pyString("the admin password", e.adminPassword.reveal)
+      )
+      .replace("@@CA@@", pyString("ca", e.ca))
+      .replace("@@SPEC@@", spec)
+
+  /** The script run from the command line with the verb as its argument. */
+  private[orchestrator] def keystoneCommandLine(
+      e: ApplyResource.KeystoneEntries,
+      verb: String,
+      redirect: String = ""
+  ): String =
+    s"python3 - $verb$redirect <<'ORPHERA_KEYSTONE'\n${keystoneScript(e)}\nORPHERA_KEYSTONE"
+
 
   /** The Keystone entries a service needs, as a description: a user `name` with
     * `password` and the admin role in `project`, the extra `roles` made if
     * missing, and each service of `services` (found by its type) with its
     * public, internal and admin endpoints at the given URL (`services` may be
     * empty: a user only; `domain` adds a domain with its admin, who holds the
-    * admin role on it). The result is the helper (a root-only script that holds
-    * the admin password, `keystone` being the base URL such as
-    * `https://tst6.example.com:5000`, and `ca` the CA file that verifies it)
-    * and the command that runs it. The command is `unchanged` while the user
-    * can get a token in the project, the roles exist, the domain admin can get
-    * a token and holds admin on the domain, and every service has its three
-    * endpoints at the URL, so a changed password, role or URL is put right by
-    * running it again.
+    * admin role on it). `keystone` is the base URL such as
+    * `https://tst6.example.com:5000`, and `ca` the CA file on the node that
+    * verifies it. It is `unchanged` while the user can get a token in the
+    * project, the roles exist, the domain admin can get a token and holds admin
+    * on the domain, and every service has its three endpoints at the URL, so a
+    * changed password, role or URL is put right by running it again. The agent
+    * calls Keystone itself (`ApplyKeystone`, policy operation `apply-keystone`);
+    * an agent without it gets a Python script, run from the command line.
     */
   def keystoneEntries(
       label: String,
@@ -2049,7 +2145,7 @@ if __name__ == '__main__':
       project: String = "service",
       domain: Option[KeystoneDomain] = None,
       timeout: Int = 120
-  ): (ApplyResource, ApplyResource) =
+  ): ApplyResource =
     keystoneName("name", name)
     domain.foreach { d =>
       keystoneName("the domain name", d.name)
@@ -2071,67 +2167,26 @@ if __name__ == '__main__':
       keystone.startsWith("https://") || keystone.startsWith("http://"),
       s"not a Keystone URL: '$keystone'"
     )
-    def field(key: String, value: String): String =
-      pyString(key, key) + ": " + value
-    val serviceSpecs = services.map { sv =>
-      "{" + (List(
-        field("name", pyString("a service name", sv.name)),
-        field("type", pyString("a service type", sv.serviceType)),
-        field("url", pyString("a URL", sv.url))
-      ) ::: sv.adminUrl.toList.map(u =>
-        field("admin_url", pyString("a URL", u))
-      )).mkString(", ") + "}"
-    }
-    val domainSpec = domain.fold("") { d =>
-      ", " + field(
-        "domain",
-        "{" + List(
-          field("name", pyString("the domain name", d.name)),
-          field(
-            "description",
-            pyString("the domain description", d.description)
-          ),
-          field("admin", pyString("the domain admin", d.adminUser)),
-          field(
-            "password",
-            pyString("the domain admin password", d.adminPassword.reveal)
-          )
-        ).mkString(", ") + "}"
-      )
-    }
-    val spec = "{" + List(
-      field("name", pyString("name", name)),
-      field("password", pyString("password", password.reveal)),
-      field("project", pyString("project", project)),
-      field("roles", roles.map(pyString("a role", _)).mkString("[", ", ", "]")),
-      field("services", serviceSpecs.mkString("[", ", ", "]"))
-    ).mkString(", ") + domainSpec + "}"
-    val script = keystoneHelperPython
-      .replace(
-        "@@KS@@",
-        pyString("keystone", keystone.stripSuffix("/") + "/v3")
-      )
-      .replace(
-        "@@ADMINPW@@",
-        pyString("the admin password", adminPassword.reveal)
-      )
-      .replace("@@CA@@", pyString("ca", ca))
-      .replace("@@SPEC@@", spec)
-    val path = keystoneHelperPath(name)
-    val helper = secretFile(
-      path,
-      Secret(script),
-      mode = "0700",
-      owner = "root",
-      group = "root"
-    )
-    val ensure = command(
+    val entries = ApplyResource.KeystoneEntries(
       label,
-      s"${Apply.quote(path)} ensure",
-      unless = s"${Apply.quote(path)} check >/dev/null 2>&1",
+      name,
+      password,
+      services,
+      keystone,
+      adminPassword,
+      ca,
+      roles,
+      project,
+      domain,
+      present = true,
       timeout = timeout
-    ).after(helper)
-    (helper, ensure)
+    )
+    // The script of an agent without the call holds the text as Python
+    // literals, which take printable ASCII only: refuse the rest here, not on
+    // the node.
+    keystoneScript(entries)
+    entries
+
 
   private val keycloakClientPython: String =
     """#!/usr/bin/python3
@@ -2702,24 +2757,42 @@ else:
     ).after(helper)
     (helper, ensure)
 
-  /** What `keystoneEntries` made, removed again: the services of the
-    * registration with their endpoints, the user, and the domain with every
-    * user and project in it. It does nothing without the helper on the node or
-    * while nothing is there, and a failure is reported but does not stop the
-    * run (the node is being torn down). The helper is left for the caller to
-    * remove.
+  /** What `keystoneEntries` made, removed again: the service of each of
+    * `serviceTypes` with its endpoints, the user, and the domain `domain` with
+    * every user and project in it. It does nothing while none of them is there,
+    * or while Keystone cannot be reached (the node is being torn down).
+    * `keystone`, `adminPassword` and `ca` are as for `keystoneEntries`. The
+    * agent calls Keystone itself (`ApplyKeystone`).
     */
   def absentKeystoneEntries(
       label: String,
       name: String,
+      serviceTypes: List[String],
+      keystone: String,
+      adminPassword: Secret,
+      ca: String,
+      domain: Option[String] = None,
       timeout: Int = 120
   ): ApplyResource =
     keystoneName("name", name)
-    val path = Apply.quote(keystoneHelperPath(name))
-    command(
+    serviceTypes.foreach(keystoneName("a service type", _))
+    domain.foreach(keystoneName("the domain name", _))
+    require(
+      keystone.startsWith("https://") || keystone.startsWith("http://"),
+      s"not a Keystone URL: '$keystone'"
+    )
+    ApplyResource.KeystoneEntries(
       label,
-      s"""$path remove || echo "keystone cleanup failed (continuing)"""",
-      onlyIf = s"[ -x $path ] && $path exists >/dev/null 2>&1",
+      name,
+      Secret(""),
+      serviceTypes.map(t => KeystoneService(t, t, keystone)),
+      keystone,
+      adminPassword,
+      ca,
+      Nil,
+      "service",
+      domain.map(d => KeystoneDomain(d, "", "", Secret(""))),
+      present = false,
       timeout = timeout
     )
 
@@ -5638,6 +5711,9 @@ object ApplyPlan:
       case _: ApplyResource.SystemdReload => ()
       case a: ApplyResource.RabbitAccount =>
         if a.label.trim.isEmpty then problems += "a rabbit account has no label"
+      case k: ApplyResource.KeystoneEntries =>
+        if k.label.trim.isEmpty then
+          problems += "keystone entries have no label"
       case d: ApplyResource.SqlDatabase =>
         if d.databases.isEmpty then problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
@@ -5912,6 +5988,13 @@ enum RabbitChange:
   case Ensure(vhost: String, user: String, password: String)
   case Drop(vhost: String, user: String)
 
+/** A change the agent's `ApplyKeystone` makes itself (see Protocol.proto): the
+  * resource says what to make or to remove.
+  */
+enum KeystoneChange:
+  case Ensure(entries: ApplyResource.KeystoneEntries)
+  case Remove(entries: ApplyResource.KeystoneEntries)
+
 /** A change the agent's `ApplyContainers` makes itself (see Protocol.proto). */
 enum ContainerChange:
   case RemoveContainer(name: String)
@@ -5985,6 +6068,14 @@ trait ApplyTarget:
   def containers(
       label: String,
       @scala.annotation.unused changes: List[ContainerChange],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
+  /** The same for Keystone entries (`ApplyKeystone`). */
+  def keystone(
+      label: String,
+      @scala.annotation.unused changes: List[KeystoneChange],
       fallback: String,
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
@@ -6121,6 +6212,9 @@ object Apply:
 
     /** The same through `ApplyRabbit`. */
     case Rabbit(changes: List[RabbitChange], fallback: String)
+
+    /** The same through `ApplyKeystone`. */
+    case Keystone(changes: List[KeystoneChange], fallback: String)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -6471,6 +6565,7 @@ object Apply:
           case m: Mount           => IO.pure(compareMount(m, seen))
           case d: SqlDatabase     => IO.pure(compareSql(d, seen))
           case a: RabbitAccount   => IO.pure(compareRabbit(a, seen))
+          case k: KeystoneEntries => IO.pure(compareKeystone(k, seen))
           case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
           case c: ContainerImages => IO.pure(compareImages(c, seen))
           case _: SystemdReload   =>
@@ -6835,6 +6930,52 @@ object Apply:
           case Some("no")  => Right(NoDifference)
           case Some("yes") =>
             change("removed", RabbitChange.Drop(a.vhost, a.user))
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareKeystone(
+      e: ApplyResource.KeystoneEntries,
+      seen: Observed
+  ): Either[String, Difference] =
+    def change(
+        label: String,
+        c: KeystoneChange,
+        fallback: String,
+        why: Option[String]
+    ) =
+      Right(
+        Difference(
+          List(label),
+          List(Action.Keystone(List(c), fallback)),
+          why.toList.map(w => s"not in place: $w")
+        )
+      )
+    seen match
+      case Observed.Facts(kv) if e.present =>
+        kv.get("registered") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  =>
+            change(
+              "registered or updated",
+              KeystoneChange.Ensure(e),
+              keystoneCommandLine(e, "ensure"),
+              kv.get("why")
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Facts(kv) =>
+        kv.get("exists") match
+          case Some("no")  => Right(NoDifference)
+          case Some("yes") =>
+            change(
+              "removed",
+              KeystoneChange.Remove(e),
+              keystoneCommandLine(
+                e,
+                "remove",
+                s""" || echo "keystone cleanup failed (continuing)""""
+              ),
+              None
+            )
           case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
       case other => Left(s"unexpected state: $other")
 
@@ -7619,6 +7760,8 @@ object Apply:
                                 case _: ApplyResource.SqlDatabase => 300
                                 case c: ApplyResource.ContainerImages =>
                                   c.timeout
+                                case k: ApplyResource.KeystoneEntries =>
+                                  k.timeout
                                 case _ => 120
                               d.actions
                                 .traverse_ {
@@ -7649,6 +7792,13 @@ object Apply:
                                     )
                                   case Action.Rabbit(changes, fallback) =>
                                     target.rabbit(
+                                      r.id,
+                                      changes,
+                                      fallback,
+                                      timeout
+                                    )
+                                  case Action.Keystone(changes, fallback) =>
+                                    target.keystone(
                                       r.id,
                                       changes,
                                       fallback,
@@ -7882,6 +8032,13 @@ object Apply:
         else ("exists=yes", "exists=no")
       s"""echo '$Marker$i'
          |if $g; then echo $yes; else echo $no; fi""".stripMargin
+    def keystoneObs(i: Int, e: ApplyResource.KeystoneEntries): String =
+      val (verb, yes, no) =
+        if e.present then ("check", "registered=yes", "registered=no")
+        else ("exists", "exists=yes", "exists=no")
+      s"""echo '$Marker$i'
+         |if ${keystoneCommandLine(e, verb, " >/dev/null 2>&1")}
+         |then echo $yes; else echo $no; fi""".stripMargin
     ("set +e" :: resources.map {
       case (i, f: ApplyResource.File)            => pathState(i, f.path)
       case (i, d: ApplyResource.Directory)       => pathState(i, d.path)
@@ -7898,6 +8055,7 @@ object Apply:
       case (i, m: ApplyResource.Mount)           => mountObs(i, m)
       case (i, d: ApplyResource.SqlDatabase)     => sqlObs(i, d)
       case (i, a: ApplyResource.RabbitAccount)   => rabbitObs(i, a)
+      case (i, k: ApplyResource.KeystoneEntries) => keystoneObs(i, k)
       case (i, c: ApplyResource.ContainerAbsent) => containerObs(i, c)
       case (i, c: ApplyResource.ContainerImages) => imagesObs(i, c)
       case (i, _: ApplyResource.SystemdReload)   => s"echo '$Marker$i'"
@@ -7968,6 +8126,52 @@ object Apply:
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
     case _: ApplyResource.SystemdReload => None
+    case k: ApplyResource.KeystoneEntries =>
+      Some(
+        if k.present then
+          Probe(
+            "keystone_entries",
+            k.keystone,
+            "",
+            Map(
+              "ca" -> k.ca,
+              "admin_password" -> k.adminPassword.reveal,
+              "name" -> k.name,
+              "password" -> k.password.reveal,
+              "project" -> k.project,
+              "roles" -> k.roles.mkString(","),
+              "services" -> k.services
+                .map(sv =>
+                  List(
+                    sv.name,
+                    sv.serviceType,
+                    sv.url,
+                    sv.adminUrl.getOrElse("")
+                  ).mkString("\t")
+                )
+                .mkString("\n")
+            ) ++ k.domain.toList.flatMap(d =>
+              List(
+                "domain" -> d.name,
+                "domain_admin" -> d.adminUser,
+                "domain_password" -> d.adminPassword.reveal
+              )
+            )
+          )
+        else
+          Probe(
+            "keystone_exists",
+            k.keystone,
+            "",
+            Map(
+              "ca" -> k.ca,
+              "admin_password" -> k.adminPassword.reveal,
+              "name" -> k.name,
+              "service_types" -> k.services.map(_.serviceType).mkString(","),
+              "domain" -> k.domain.fold("")(_.name)
+            )
+          )
+      )
     case a: ApplyResource.RabbitAccount =>
       Some(
         if a.present then
@@ -8114,6 +8318,7 @@ object Apply:
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
               _: ApplyResource.RabbitAccount |
+              _: ApplyResource.KeystoneEntries |
               _: ApplyResource.ContainerAbsent |
               _: ApplyResource.ContainerImages =>
             Observed.Facts(kv)

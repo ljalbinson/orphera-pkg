@@ -591,7 +591,7 @@ if __name__ == '__main__':
     )
     // Registration comes before the services start. Aodh has the alarming service and the Prometheus entry,
     // Ceilometer only its user.
-    val (aodhKeystoneHelper, aodhEnsured) = keystoneEntries(
+    val aodhEnsured = keystoneEntries(
       "register Aodh and the Prometheus entry in Keystone",
       "aodh",
       aodhPassword,
@@ -604,7 +604,7 @@ if __name__ == '__main__':
       caCert
     )
     val registered = aodhEnsured.after(ca)
-    val (ceilometerKeystoneHelper, ceilometerEnsured) = keystoneEntries(
+    val ceilometerEnsured = keystoneEntries(
       "register Ceilometer in Keystone",
       "ceilometer",
       ceilometerPassword,
@@ -768,8 +768,6 @@ if __name__ == '__main__':
       ceilometerState,
       ceilometerTmp,
       helperFile,
-      aodhKeystoneHelper,
-      ceilometerKeystoneHelper,
       registered,
       ceilometerRegistered
     ) ++ centralResources ++ aodhResources ++ List(dbSync) ++ running ++

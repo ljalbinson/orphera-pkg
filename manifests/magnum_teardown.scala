@@ -55,6 +55,10 @@ object magnum_teardown extends OrpheraApply:
     "/var/log/kolla/magnum"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/magnum-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -86,7 +90,15 @@ object magnum_teardown extends OrpheraApply:
         absentOpenstackKeypair("delete the Kubernetes node key pair", keypair)
           .after(openstack)
       val unregistered =
-        absentKeystoneEntries("remove Magnum from Keystone", "magnum").after(
+        absentKeystoneEntries(
+        "remove Magnum from Keystone",
+        "magnum",
+        List("container-infra"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa,
+        domain = Some("magnum")
+      ).after(
           openstack,
           flavorGone,
           keypairGone

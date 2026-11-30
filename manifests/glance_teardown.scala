@@ -43,6 +43,10 @@ object glance_teardown extends OrpheraApply:
   )
 
   // ---- tst0 ----
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/glance-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -60,7 +64,14 @@ object glance_teardown extends OrpheraApply:
       List(user, pool)
     else
       val unregistered =
-        absentKeystoneEntries("remove Glance from Keystone", "glance")
+        absentKeystoneEntries(
+        "remove Glance from Keystone",
+        "glance",
+        List("image"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val stopped = absentContainerUnits(List(unit -> "glance-api"))
         .map(_.after(unregistered))
       // Typed removal, no script: each directory with its contents, then the helper.

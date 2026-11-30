@@ -53,6 +53,10 @@ object neutron_teardown extends OrpheraApply:
     "/var/log/kolla/neutron"
   )
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/kolla/neutron-ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -72,7 +76,14 @@ object neutron_teardown extends OrpheraApply:
       )
     else
       val unregistered =
-        absentKeystoneEntries("remove Neutron from Keystone", "neutron")
+        absentKeystoneEntries(
+        "remove Neutron from Keystone",
+        "neutron",
+        List("network"),
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
+      )
       val stopped = absentContainerUnits(units.map(u => s"orphera-$u" -> u))
         .map(_.after(unregistered))
       val bridges = absentOvsBridge(

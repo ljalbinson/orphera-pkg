@@ -562,7 +562,7 @@ if __name__ == '__main__':
     )
     // Registration comes before the services start: the scheduler and conductor
     // authenticate as `nova` when they start.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Nova in Keystone",
       "nova",
       novaPassword,
@@ -610,5 +610,5 @@ if __name__ == '__main__':
       logDirectory,
       stateDirectory
     ) ++ units
-      .flatMap(_._3) ++ List(dbSync, helperFile, keystoneHelper, registered) ++
+      .flatMap(_._3) ++ List(dbSync, helperFile, registered) ++
       running ++ List(answering, reporting)

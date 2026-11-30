@@ -433,7 +433,7 @@ if __name__ == '__main__':
       timeout = 90,
       hint = s"see 'journalctl -xeu ${glanceApi.unitName}' and $logDir"
     ).after(running)
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Glance in Keystone",
       "glance",
       glancePassword,
@@ -469,7 +469,6 @@ if __name__ == '__main__':
       running,
       helperFile,
       answering,
-      keystoneHelper,
       registered,
       listing
     )

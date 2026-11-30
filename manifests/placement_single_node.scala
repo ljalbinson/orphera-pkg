@@ -416,7 +416,7 @@ if __name__ == '__main__':
       timeout = 90,
       hint = s"see 'journalctl -xeu ${placementApi.unitName}' and $logDir"
     ).after(running)
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Placement in Keystone",
       "placement",
       placementPassword,
@@ -450,7 +450,6 @@ if __name__ == '__main__':
       running,
       helperFile,
       answering,
-      keystoneHelper,
       registered,
       listing
     )

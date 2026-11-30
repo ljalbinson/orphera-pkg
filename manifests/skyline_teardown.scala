@@ -26,6 +26,10 @@ object skyline_teardown extends OrpheraApply:
 
   override def nodes: List[String] = List(dbNode, node)
 
+  private val keystoneUrl = "https://tst6.ljalbinson.com:5000"
+  private val keystoneAdminPassword = Secrets.secret("keystone/admin")
+  private val keystoneCa = "/etc/skyline/ca/ca.crt"
+
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -38,7 +42,11 @@ object skyline_teardown extends OrpheraApply:
     else
       val unregistered = absentKeystoneEntries(
         "remove the Skyline user from Keystone",
-        "skyline"
+        "skyline",
+        Nil,
+        keystoneUrl,
+        keystoneAdminPassword,
+        keystoneCa
       )
       val stopped = absentContainerUnits(
         List("orphera-skyline" -> "skyline"),

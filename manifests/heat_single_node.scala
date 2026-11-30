@@ -577,7 +577,7 @@ if __name__ == '__main__':
       group = "root"
     )
     // Registration comes before the services start: the engine needs the stack domain.
-    val (keystoneHelper, ensured) = keystoneEntries(
+    val ensured = keystoneEntries(
       "register Heat in Keystone (the stack domain and its admin)",
       "heat",
       heatPassword,
@@ -645,7 +645,6 @@ if __name__ == '__main__':
     ) ++ svcs.flatMap(_.resources) ++ List(
       dbSync,
       helperFile,
-      keystoneHelper,
       registered
     ) ++
       running ++ List(apiAnswers, cfnAnswers, reporting)
