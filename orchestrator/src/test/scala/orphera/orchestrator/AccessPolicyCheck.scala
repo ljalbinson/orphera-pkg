@@ -460,8 +460,15 @@ object AccessPolicyCheck:
       refusal(runOn(List("tst0", "tst1")), viewer).toString
     )
     check(
-      "a viewer may not apply, which runs commands on the node",
-      refusal(Command.Apply("x.scala", false, None, false), viewer).isDefined
+      "a viewer may not apply a YAML description, which runs commands on the node",
+      refusal(Command.Apply("x.yaml", false, None, false), viewer).isDefined
+    )
+    check(
+      "a Scala description is not guessed at before a node is contacted: the agent enforces",
+      refusal(Command.Apply("x.scala", false, None, false), viewer).isEmpty &&
+        AccessPolicy
+          .callsOf(Command.Apply("x.scala", false, None, false))
+          .isEmpty
     )
     check(
       "apply --check makes only the ObserveNode call; a real apply runs commands too",

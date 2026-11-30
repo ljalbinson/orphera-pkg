@@ -327,8 +327,11 @@ object AccessPolicy:
       // An apply reads the node with GatherFacts and ObserveNode, and changes
       // it with the typed calls its kinds need (ApplyFiles, ApplyAccess,
       // ApplySoftware); only a `command` resource, or a guard on one, runs
-      // anything (ExecuteCommand). A description that cannot be read here (a
-      // Scala one) is taken to need it.
+      // anything (ExecuteCommand). A YAML description that cannot be read is taken to need it.
+      // A Scala description is not read here, so neither what it needs nor
+      // the nodes it names are known: guessing run on every node refused a role
+      // that needs no run. The agents enforce, naming what was refused.
+      case Command.Apply(path, _, _, _) if path.endsWith(".scala") => None
       case Command.Apply(path, check, nodes, _) =>
         Some(
           (
