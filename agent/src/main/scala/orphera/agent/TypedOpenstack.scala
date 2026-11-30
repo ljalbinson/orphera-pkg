@@ -21,10 +21,10 @@ import TypedKeystone.{Answer, requestTimeout}
   * security groups (the latter in `TypedNeutron`), or removes them, by calling
   * the cloud's own HTTPS API itself (a token from Keystone, then Nova or
   * Neutron from the catalogue), with the CA file the request names: no script
-  * and no helper on the node. It is its own policy operation, `apply-openstack`, since
-  * the admin password in the request is the cloud's. The same as the Go agent
-  * (`applyopenstack.go`); keep the two the same. The two reads
-  * (`openstack_flavor`, `openstack_keypair`) are ObserveNode kinds.
+  * and no helper on the node. It is its own policy operation,
+  * `apply-openstack`, since the admin password in the request is the cloud's.
+  * The same as the Go agent (`applyopenstack.go`); keep the two the same. The
+  * two reads (`openstack_flavor`, `openstack_keypair`) are ObserveNode kinds.
   */
 object TypedOpenstack:
 

@@ -49,7 +49,8 @@ object TypedNeutron:
   ): Unit =
     TypedKeystone.needNames("network name", List(name))
     TypedKeystone.needNames("project", List(project))
-    if flat.nonEmpty then TypedKeystone.needNames("physical network", List(flat))
+    if flat.nonEmpty then
+      TypedKeystone.needNames("physical network", List(flat))
     validateSubnet(subnet)
 
   private def validateRules(rules: Seq[SecurityGroupRule]): Unit =
@@ -130,12 +131,14 @@ object TypedNeutron:
 
     def findNetwork(name: String, project: String): (String, Option[Json]) =
       val pid = projectId(project)
-      val q = s"name=${TypedKeystone.esc(name)}&project_id=${TypedKeystone.esc(pid)}"
+      val q =
+        s"name=${TypedKeystone.esc(name)}&project_id=${TypedKeystone.esc(pid)}"
       (pid, first(s"/networks?$q", "networks", "network"))
 
     def findGroup(name: String, project: String): (String, Option[Json]) =
       val pid = projectId(project)
-      val q = s"name=${TypedKeystone.esc(name)}&project_id=${TypedKeystone.esc(pid)}"
+      val q =
+        s"name=${TypedKeystone.esc(name)}&project_id=${TypedKeystone.esc(pid)}"
       (pid, first(s"/security-groups?$q", "security_groups", "security group"))
 
     def subnetOf(net: Json): Option[Json] =
@@ -172,7 +175,13 @@ object TypedNeutron:
     )
     val keystone = access.url.stripSuffix("/")
     val r =
-      send(http, "POST", keystone + "/v3/auth/tokens", Some(obj("auth" -> auth)), "")
+      send(
+        http,
+        "POST",
+        keystone + "/v3/auth/tokens",
+        Some(obj("auth" -> auth)),
+        ""
+      )
     if r.status != 201 then
       fail(s"token request for admin failed: HTTP ${r.status}${r.reason}")
     val token = r.subjectToken.getOrElse(
@@ -430,7 +439,10 @@ object TypedNeutron:
     val n = login(access)
     n.findGroup(r.name, r.project)._2.foreach { sg =>
       val d =
-        n.call("DELETE", "/security-groups/" + TypedKeystone.esc(textOf(sg, "id")))
+        n.call(
+          "DELETE",
+          "/security-groups/" + TypedKeystone.esc(textOf(sg, "id"))
+        )
       if d.status != 204 && d.status != 404 then
         fail(
           s"deleting security group ${r.name} failed: HTTP ${d.status}${novaReason(d)}"

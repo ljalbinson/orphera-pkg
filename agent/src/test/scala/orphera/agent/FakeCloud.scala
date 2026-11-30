@@ -159,15 +159,19 @@ final class FakeCloud(adminPassword: String):
 
   private def query(x: HttpExchange): Map[String, String] =
     Option(x.getRequestURI.getRawQuery)
-      .map(_.split("&").toList.flatMap { kv =>
-        kv.split("=", 2) match
-          case Array(k, v) =>
-            Some(
-              java.net.URLDecoder.decode(k, UTF_8) ->
-                java.net.URLDecoder.decode(v, UTF_8)
-            )
-          case _ => None
-      }.toMap)
+      .map(
+        _.split("&").toList
+          .flatMap { kv =>
+            kv.split("=", 2) match
+              case Array(k, v) =>
+                Some(
+                  java.net.URLDecoder.decode(k, UTF_8) ->
+                    java.net.URLDecoder.decode(v, UTF_8)
+                )
+              case _ => None
+          }
+          .toMap
+      )
       .getOrElse(Map.empty)
 
   private def projects(x: HttpExchange): Unit =

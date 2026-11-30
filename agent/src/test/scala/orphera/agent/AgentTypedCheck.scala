@@ -1125,9 +1125,7 @@ object AgentTypedCheck:
         "gateway" -> net(n =>
           n.copy(subnet = n.subnet.map(_.copy(gateway = "gw")))
         ),
-        "pool" -> net(n =>
-          n.copy(subnet = n.subnet.map(_.copy(poolEnd = "")))
-        ),
+        "pool" -> net(n => n.copy(subnet = n.subnet.map(_.copy(poolEnd = "")))),
         "name" -> net(_.copy(name = "a b")),
         "flat" -> net(_.copy(flat = "x/y")),
         "project" -> net(_.copy(project = "")),
