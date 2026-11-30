@@ -117,7 +117,7 @@ lines:
 	git ls-files -co --exclude-standard | grep -v '/internal/pb/' | python3 utils/count-lines.py
 
 deploy-agents:
-	sbt "orchestrator/runMain orphera.orchestrator.Main deploy-agent orphera-agent_$(VERSION)_amd64.deb"
+	sbt "orchestrator/runMain orphera.orchestrator.Main deploy-agent --agent orphera-agent_$(VERSION)_amd64.deb"
 
 check-versions:
 	sbt "orchestrator/runMain orphera.orchestrator.Main version"
