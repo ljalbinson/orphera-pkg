@@ -2083,7 +2083,9 @@ func (x *Event) GetSuccess() bool {
 // x509_signed, x509_chain, trusted_ca, server_ca) take the fields of the
 // matching ApplyCerts action as args (names newline-joined) and answer ok
 // yes/no and why; x509_ca's target is the directory, the others' their first
-// path.
+// path. download (target the file; args magic, sha256) and apt_repository
+// (target the sources file; args keyring, repository, offers) likewise answer
+// ok yes/no and why.
 type Observation struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -7642,6 +7644,289 @@ func (x *ApplyCertsRequest) GetActions() []*CertAction {
 	return nil
 }
 
+// ApplyFetch: a file fetched from a URL, and an apt repository with its signing
+// key, made by the agent itself (no curl, gpg or script on the node). Its own
+// policy operation, `apply-fetch`, since it makes the node fetch from the
+// network and write the result. The paths are checked against the role's
+// `paths` and the agent's own directory is refused. Each action does nothing
+// when the files are already as described.
+type EnsureDownload struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Url    string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`       // http or https; redirects are followed
+	Path   string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`     // fetched to path.part, checked, then moved into place
+	Magic  string `protobuf:"bytes,3,opt,name=magic,proto3" json:"magic,omitempty"`   // up to 8 letters or digits the file must start with
+	Sha256 string `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"` // lower-case hex, if not ""
+}
+
+func (x *EnsureDownload) Reset() {
+	*x = EnsureDownload{}
+	mi := &file_Protocol_proto_msgTypes[111]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnsureDownload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnsureDownload) ProtoMessage() {}
+
+func (x *EnsureDownload) ProtoReflect() protoreflect.Message {
+	mi := &file_Protocol_proto_msgTypes[111]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnsureDownload.ProtoReflect.Descriptor instead.
+func (*EnsureDownload) Descriptor() ([]byte, []int) {
+	return file_Protocol_proto_rawDescGZIP(), []int{111}
+}
+
+func (x *EnsureDownload) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *EnsureDownload) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *EnsureDownload) GetMagic() string {
+	if x != nil {
+		return x.Magic
+	}
+	return ""
+}
+
+func (x *EnsureDownload) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type EnsureAptRepository struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	KeyUrl      string `protobuf:"bytes,1,opt,name=key_url,json=keyUrl,proto3" json:"key_url,omitempty"` // https; the key is dearmored into keyring
+	Keyring     string `protobuf:"bytes,2,opt,name=keyring,proto3" json:"keyring,omitempty"`
+	SourcesFile string `protobuf:"bytes,3,opt,name=sources_file,json=sourcesFile,proto3" json:"sources_file,omitempty"` // holds the one line: deb [signed-by=keyring] repository
+	Repository  string `protobuf:"bytes,4,opt,name=repository,proto3" json:"repository,omitempty"`                      // https://host suite component...
+	Offers      string `protobuf:"bytes,5,opt,name=offers,proto3" json:"offers,omitempty"`                              // if not "", apt must offer this package from the host
+	Update      bool   `protobuf:"varint,6,opt,name=update,proto3" json:"update,omitempty"`                             // refresh the package lists of this source alone
+}
+
+func (x *EnsureAptRepository) Reset() {
+	*x = EnsureAptRepository{}
+	mi := &file_Protocol_proto_msgTypes[112]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnsureAptRepository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnsureAptRepository) ProtoMessage() {}
+
+func (x *EnsureAptRepository) ProtoReflect() protoreflect.Message {
+	mi := &file_Protocol_proto_msgTypes[112]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnsureAptRepository.ProtoReflect.Descriptor instead.
+func (*EnsureAptRepository) Descriptor() ([]byte, []int) {
+	return file_Protocol_proto_rawDescGZIP(), []int{112}
+}
+
+func (x *EnsureAptRepository) GetKeyUrl() string {
+	if x != nil {
+		return x.KeyUrl
+	}
+	return ""
+}
+
+func (x *EnsureAptRepository) GetKeyring() string {
+	if x != nil {
+		return x.Keyring
+	}
+	return ""
+}
+
+func (x *EnsureAptRepository) GetSourcesFile() string {
+	if x != nil {
+		return x.SourcesFile
+	}
+	return ""
+}
+
+func (x *EnsureAptRepository) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *EnsureAptRepository) GetOffers() string {
+	if x != nil {
+		return x.Offers
+	}
+	return ""
+}
+
+func (x *EnsureAptRepository) GetUpdate() bool {
+	if x != nil {
+		return x.Update
+	}
+	return false
+}
+
+type FetchAction struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Types that are assignable to Action:
+	//	*FetchAction_EnsureDownload
+	//	*FetchAction_EnsureAptRepository
+	Action isFetchAction_Action `protobuf_oneof:"action"`
+}
+
+func (x *FetchAction) Reset() {
+	*x = FetchAction{}
+	mi := &file_Protocol_proto_msgTypes[113]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchAction) ProtoMessage() {}
+
+func (x *FetchAction) ProtoReflect() protoreflect.Message {
+	mi := &file_Protocol_proto_msgTypes[113]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchAction.ProtoReflect.Descriptor instead.
+func (*FetchAction) Descriptor() ([]byte, []int) {
+	return file_Protocol_proto_rawDescGZIP(), []int{113}
+}
+
+func (m *FetchAction) GetAction() isFetchAction_Action {
+	if m != nil {
+		return m.Action
+	}
+	return nil
+}
+
+func (x *FetchAction) GetEnsureDownload() *EnsureDownload {
+	if x, ok := x.GetAction().(*FetchAction_EnsureDownload); ok {
+		return x.EnsureDownload
+	}
+	return nil
+}
+
+func (x *FetchAction) GetEnsureAptRepository() *EnsureAptRepository {
+	if x, ok := x.GetAction().(*FetchAction_EnsureAptRepository); ok {
+		return x.EnsureAptRepository
+	}
+	return nil
+}
+
+type isFetchAction_Action interface {
+	isFetchAction_Action()
+}
+
+type FetchAction_EnsureDownload struct {
+	EnsureDownload *EnsureDownload `protobuf:"bytes,1,opt,name=ensure_download,json=ensureDownload,proto3,oneof"`
+}
+
+type FetchAction_EnsureAptRepository struct {
+	EnsureAptRepository *EnsureAptRepository `protobuf:"bytes,2,opt,name=ensure_apt_repository,json=ensureAptRepository,proto3,oneof"`
+}
+
+func (*FetchAction_EnsureDownload) isFetchAction_Action() {}
+
+func (*FetchAction_EnsureAptRepository) isFetchAction_Action() {}
+
+type ApplyFetchRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Actions []*FetchAction `protobuf:"bytes,1,rep,name=actions,proto3" json:"actions,omitempty"`
+}
+
+func (x *ApplyFetchRequest) Reset() {
+	*x = ApplyFetchRequest{}
+	mi := &file_Protocol_proto_msgTypes[114]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyFetchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyFetchRequest) ProtoMessage() {}
+
+func (x *ApplyFetchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_Protocol_proto_msgTypes[114]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyFetchRequest.ProtoReflect.Descriptor instead.
+func (*ApplyFetchRequest) Descriptor() ([]byte, []int) {
+	return file_Protocol_proto_rawDescGZIP(), []int{114}
+}
+
+func (x *ApplyFetchRequest) GetActions() []*FetchAction {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
 var File_Protocol_proto protoreflect.FileDescriptor
 
 var file_Protocol_proto_rawDesc = []byte{
@@ -8565,7 +8850,42 @@ var file_Protocol_proto_rawDesc = []byte{
 	0x07, 0x61, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x1a,
 	0x2e, 0x6f, 0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e,
 	0x43, 0x65, 0x72, 0x74, 0x41, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x52, 0x07, 0x61, 0x63, 0x74, 0x69,
-	0x6f, 0x6e, 0x73, 0x32, 0x95, 0x10, 0x0a, 0x05, 0x41, 0x67, 0x65, 0x6e, 0x74, 0x12, 0x43, 0x0a,
+	0x6f, 0x6e, 0x73, 0x22, 0x64, 0x0a, 0x0e, 0x45, 0x6e, 0x73, 0x75, 0x72, 0x65, 0x44, 0x6f, 0x77,
+	0x6e, 0x6c, 0x6f, 0x61, 0x64, 0x12, 0x10, 0x0a, 0x03, 0x75, 0x72, 0x6c, 0x18, 0x01, 0x20, 0x01,
+	0x28, 0x09, 0x52, 0x03, 0x75, 0x72, 0x6c, 0x12, 0x12, 0x0a, 0x04, 0x70, 0x61, 0x74, 0x68, 0x18,
+	0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x70, 0x61, 0x74, 0x68, 0x12, 0x14, 0x0a, 0x05, 0x6d,
+	0x61, 0x67, 0x69, 0x63, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x52, 0x05, 0x6d, 0x61, 0x67, 0x69,
+	0x63, 0x12, 0x16, 0x0a, 0x06, 0x73, 0x68, 0x61, 0x32, 0x35, 0x36, 0x18, 0x04, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x06, 0x73, 0x68, 0x61, 0x32, 0x35, 0x36, 0x22, 0xbb, 0x01, 0x0a, 0x13, 0x45, 0x6e,
+	0x73, 0x75, 0x72, 0x65, 0x41, 0x70, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72,
+	0x79, 0x12, 0x17, 0x0a, 0x07, 0x6b, 0x65, 0x79, 0x5f, 0x75, 0x72, 0x6c, 0x18, 0x01, 0x20, 0x01,
+	0x28, 0x09, 0x52, 0x06, 0x6b, 0x65, 0x79, 0x55, 0x72, 0x6c, 0x12, 0x18, 0x0a, 0x07, 0x6b, 0x65,
+	0x79, 0x72, 0x69, 0x6e, 0x67, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x07, 0x6b, 0x65, 0x79,
+	0x72, 0x69, 0x6e, 0x67, 0x12, 0x21, 0x0a, 0x0c, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x73, 0x5f,
+	0x66, 0x69, 0x6c, 0x65, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0b, 0x73, 0x6f, 0x75, 0x72,
+	0x63, 0x65, 0x73, 0x46, 0x69, 0x6c, 0x65, 0x12, 0x1e, 0x0a, 0x0a, 0x72, 0x65, 0x70, 0x6f, 0x73,
+	0x69, 0x74, 0x6f, 0x72, 0x79, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0a, 0x72, 0x65, 0x70,
+	0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x12, 0x16, 0x0a, 0x06, 0x6f, 0x66, 0x66, 0x65, 0x72,
+	0x73, 0x18, 0x05, 0x20, 0x01, 0x28, 0x09, 0x52, 0x06, 0x6f, 0x66, 0x66, 0x65, 0x72, 0x73, 0x12,
+	0x16, 0x0a, 0x06, 0x75, 0x70, 0x64, 0x61, 0x74, 0x65, 0x18, 0x06, 0x20, 0x01, 0x28, 0x08, 0x52,
+	0x06, 0x75, 0x70, 0x64, 0x61, 0x74, 0x65, 0x22, 0xbd, 0x01, 0x0a, 0x0b, 0x46, 0x65, 0x74, 0x63,
+	0x68, 0x41, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x12, 0x49, 0x0a, 0x0f, 0x65, 0x6e, 0x73, 0x75, 0x72,
+	0x65, 0x5f, 0x64, 0x6f, 0x77, 0x6e, 0x6c, 0x6f, 0x61, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0b,
+	0x32, 0x1e, 0x2e, 0x6f, 0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f,
+	0x6e, 0x2e, 0x45, 0x6e, 0x73, 0x75, 0x72, 0x65, 0x44, 0x6f, 0x77, 0x6e, 0x6c, 0x6f, 0x61, 0x64,
+	0x48, 0x00, 0x52, 0x0e, 0x65, 0x6e, 0x73, 0x75, 0x72, 0x65, 0x44, 0x6f, 0x77, 0x6e, 0x6c, 0x6f,
+	0x61, 0x64, 0x12, 0x59, 0x0a, 0x15, 0x65, 0x6e, 0x73, 0x75, 0x72, 0x65, 0x5f, 0x61, 0x70, 0x74,
+	0x5f, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x18, 0x02, 0x20, 0x01, 0x28,
+	0x0b, 0x32, 0x23, 0x2e, 0x6f, 0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d,
+	0x6f, 0x6e, 0x2e, 0x45, 0x6e, 0x73, 0x75, 0x72, 0x65, 0x41, 0x70, 0x74, 0x52, 0x65, 0x70, 0x6f,
+	0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x48, 0x00, 0x52, 0x13, 0x65, 0x6e, 0x73, 0x75, 0x72, 0x65,
+	0x41, 0x70, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x42, 0x08, 0x0a,
+	0x06, 0x61, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x22, 0x4a, 0x0a, 0x11, 0x41, 0x70, 0x70, 0x6c, 0x79,
+	0x46, 0x65, 0x74, 0x63, 0x68, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x35, 0x0a, 0x07,
+	0x61, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x1b, 0x2e,
+	0x6f, 0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e, 0x46,
+	0x65, 0x74, 0x63, 0x68, 0x41, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x52, 0x07, 0x61, 0x63, 0x74, 0x69,
+	0x6f, 0x6e, 0x73, 0x32, 0xe2, 0x10, 0x0a, 0x05, 0x41, 0x67, 0x65, 0x6e, 0x74, 0x12, 0x43, 0x0a,
 	0x07, 0x49, 0x6e, 0x73, 0x74, 0x61, 0x6c, 0x6c, 0x12, 0x1f, 0x2e, 0x6f, 0x72, 0x70, 0x68, 0x65,
 	0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e, 0x49, 0x6e, 0x73, 0x74, 0x61, 0x6c,
 	0x6c, 0x50, 0x61, 0x63, 0x6b, 0x61, 0x67, 0x65, 0x73, 0x1a, 0x15, 0x2e, 0x6f, 0x72, 0x70, 0x68,
@@ -8694,8 +9014,12 @@ var file_Protocol_proto_rawDesc = []byte{
 	0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e, 0x41, 0x70,
 	0x70, 0x6c, 0x79, 0x43, 0x65, 0x72, 0x74, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a,
 	0x1a, 0x2e, 0x6f, 0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e,
-	0x2e, 0x41, 0x70, 0x70, 0x6c, 0x79, 0x52, 0x65, 0x70, 0x6c, 0x79, 0x62, 0x06, 0x70, 0x72, 0x6f,
-	0x74, 0x6f, 0x33,
+	0x2e, 0x41, 0x70, 0x70, 0x6c, 0x79, 0x52, 0x65, 0x70, 0x6c, 0x79, 0x12, 0x4b, 0x0a, 0x0a, 0x41,
+	0x70, 0x70, 0x6c, 0x79, 0x46, 0x65, 0x74, 0x63, 0x68, 0x12, 0x21, 0x2e, 0x6f, 0x72, 0x70, 0x68,
+	0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e, 0x41, 0x70, 0x70, 0x6c, 0x79,
+	0x46, 0x65, 0x74, 0x63, 0x68, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x1a, 0x2e, 0x6f,
+	0x72, 0x70, 0x68, 0x65, 0x72, 0x61, 0x2e, 0x63, 0x6f, 0x6d, 0x6d, 0x6f, 0x6e, 0x2e, 0x41, 0x70,
+	0x70, 0x6c, 0x79, 0x52, 0x65, 0x70, 0x6c, 0x79, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -8711,7 +9035,7 @@ func file_Protocol_proto_rawDescGZIP() []byte {
 }
 
 var file_Protocol_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_Protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 114)
+var file_Protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 118)
 var file_Protocol_proto_goTypes = []any{
 	(Event_Kind)(0),                      // 0: orphera.common.Event.Kind
 	(*InstallPackages)(nil),              // 1: orphera.common.InstallPackages
@@ -8825,9 +9149,13 @@ var file_Protocol_proto_goTypes = []any{
 	(*FetchServerCa)(nil),                // 109: orphera.common.FetchServerCa
 	(*CertAction)(nil),                   // 110: orphera.common.CertAction
 	(*ApplyCertsRequest)(nil),            // 111: orphera.common.ApplyCertsRequest
-	nil,                                  // 112: orphera.common.Observation.ArgsEntry
-	nil,                                  // 113: orphera.common.ObservedItem.ValuesEntry
-	nil,                                  // 114: orphera.common.EnsureOpenstackImage.PropertiesEntry
+	(*EnsureDownload)(nil),               // 112: orphera.common.EnsureDownload
+	(*EnsureAptRepository)(nil),          // 113: orphera.common.EnsureAptRepository
+	(*FetchAction)(nil),                  // 114: orphera.common.FetchAction
+	(*ApplyFetchRequest)(nil),            // 115: orphera.common.ApplyFetchRequest
+	nil,                                  // 116: orphera.common.Observation.ArgsEntry
+	nil,                                  // 117: orphera.common.ObservedItem.ValuesEntry
+	nil,                                  // 118: orphera.common.EnsureOpenstackImage.PropertiesEntry
 }
 var file_Protocol_proto_depIdxs = []int32{
 	5,   // 0: orphera.common.FileChunk.metadata:type_name -> orphera.common.FileMetadata
@@ -8837,9 +9165,9 @@ var file_Protocol_proto_depIdxs = []int32{
 	28,  // 4: orphera.common.ThreadInfo.states:type_name -> orphera.common.NameCount
 	28,  // 5: orphera.common.ThreadInfo.groups:type_name -> orphera.common.NameCount
 	0,   // 6: orphera.common.Event.kind:type_name -> orphera.common.Event.Kind
-	112, // 7: orphera.common.Observation.args:type_name -> orphera.common.Observation.ArgsEntry
+	116, // 7: orphera.common.Observation.args:type_name -> orphera.common.Observation.ArgsEntry
 	35,  // 8: orphera.common.ObserveRequest.items:type_name -> orphera.common.Observation
-	113, // 9: orphera.common.ObservedItem.values:type_name -> orphera.common.ObservedItem.ValuesEntry
+	117, // 9: orphera.common.ObservedItem.values:type_name -> orphera.common.ObservedItem.ValuesEntry
 	37,  // 10: orphera.common.ObserveReply.items:type_name -> orphera.common.ObservedItem
 	39,  // 11: orphera.common.FileAction.make_directory:type_name -> orphera.common.MakeDirectory
 	40,  // 12: orphera.common.FileAction.set_attributes:type_name -> orphera.common.SetAttributes
@@ -8895,7 +9223,7 @@ var file_Protocol_proto_depIdxs = []int32{
 	96,  // 62: orphera.common.EnsureOpenstackSecurityGroup.rules:type_name -> orphera.common.SecurityGroupRule
 	82,  // 63: orphera.common.RemoveOpenstackSecurityGroup.keystone:type_name -> orphera.common.KeystoneAccess
 	82,  // 64: orphera.common.EnsureOpenstackImage.keystone:type_name -> orphera.common.KeystoneAccess
-	114, // 65: orphera.common.EnsureOpenstackImage.properties:type_name -> orphera.common.EnsureOpenstackImage.PropertiesEntry
+	118, // 65: orphera.common.EnsureOpenstackImage.properties:type_name -> orphera.common.EnsureOpenstackImage.PropertiesEntry
 	82,  // 66: orphera.common.RemoveOpenstackImage.keystone:type_name -> orphera.common.KeystoneAccess
 	89,  // 67: orphera.common.OpenstackAction.ensure_flavor:type_name -> orphera.common.EnsureOpenstackFlavor
 	90,  // 68: orphera.common.OpenstackAction.remove_flavor:type_name -> orphera.common.RemoveOpenstackFlavor
@@ -8916,65 +9244,70 @@ var file_Protocol_proto_depIdxs = []int32{
 	108, // 83: orphera.common.CertAction.trust_ca:type_name -> orphera.common.TrustCa
 	109, // 84: orphera.common.CertAction.fetch_server_ca:type_name -> orphera.common.FetchServerCa
 	110, // 85: orphera.common.ApplyCertsRequest.actions:type_name -> orphera.common.CertAction
-	1,   // 86: orphera.common.Agent.Install:input_type -> orphera.common.InstallPackages
-	2,   // 87: orphera.common.Agent.Remove:input_type -> orphera.common.RemovePackages
-	3,   // 88: orphera.common.Agent.RunAutoRemove:input_type -> orphera.common.AutoRemove
-	4,   // 89: orphera.common.Agent.RunDistUpgrade:input_type -> orphera.common.DistUpgrade
-	6,   // 90: orphera.common.Agent.CopyFile:input_type -> orphera.common.FileChunk
-	7,   // 91: orphera.common.Agent.CheckFile:input_type -> orphera.common.FileCheck
-	9,   // 92: orphera.common.Agent.ReloadNetwork:input_type -> orphera.common.NetworkReload
-	11,  // 93: orphera.common.Agent.ConfirmNetwork:input_type -> orphera.common.NetworkConfirm
-	12,  // 94: orphera.common.Agent.InstallDebPackage:input_type -> orphera.common.InstallDeb
-	13,  // 95: orphera.common.Agent.RemoteFetchFile:input_type -> orphera.common.FetchFile
-	15,  // 96: orphera.common.Agent.GatherFacts:input_type -> orphera.common.FactsRequest
-	19,  // 97: orphera.common.Agent.TriggerReboot:input_type -> orphera.common.RebootRequest
-	21,  // 98: orphera.common.Agent.TriggerShutdown:input_type -> orphera.common.ShutdownRequest
-	23,  // 99: orphera.common.Agent.GetVersion:input_type -> orphera.common.VersionRequest
-	25,  // 100: orphera.common.Agent.GetUptime:input_type -> orphera.common.UptimeRequest
-	27,  // 101: orphera.common.Agent.GetThreadInfo:input_type -> orphera.common.ThreadInfoRequest
-	30,  // 102: orphera.common.Agent.ExecuteCommand:input_type -> orphera.common.RunCommandRequest
-	36,  // 103: orphera.common.Agent.ObserveNode:input_type -> orphera.common.ObserveRequest
-	47,  // 104: orphera.common.Agent.ApplyFiles:input_type -> orphera.common.ApplyFilesRequest
-	62,  // 105: orphera.common.Agent.ApplyAccess:input_type -> orphera.common.ApplyAccessRequest
-	68,  // 106: orphera.common.Agent.ApplySoftware:input_type -> orphera.common.ApplySoftwareRequest
-	72,  // 107: orphera.common.Agent.ApplyDatabase:input_type -> orphera.common.ApplyDatabaseRequest
-	76,  // 108: orphera.common.Agent.ApplyRabbit:input_type -> orphera.common.ApplyRabbitRequest
-	81,  // 109: orphera.common.Agent.ApplyContainers:input_type -> orphera.common.ApplyContainersRequest
-	88,  // 110: orphera.common.Agent.ApplyKeystone:input_type -> orphera.common.ApplyKeystoneRequest
-	102, // 111: orphera.common.Agent.ApplyOpenstack:input_type -> orphera.common.ApplyOpenstackRequest
-	111, // 112: orphera.common.Agent.ApplyCerts:input_type -> orphera.common.ApplyCertsRequest
-	34,  // 113: orphera.common.Agent.Install:output_type -> orphera.common.Event
-	34,  // 114: orphera.common.Agent.Remove:output_type -> orphera.common.Event
-	34,  // 115: orphera.common.Agent.RunAutoRemove:output_type -> orphera.common.Event
-	34,  // 116: orphera.common.Agent.RunDistUpgrade:output_type -> orphera.common.Event
-	34,  // 117: orphera.common.Agent.CopyFile:output_type -> orphera.common.Event
-	8,   // 118: orphera.common.Agent.CheckFile:output_type -> orphera.common.FileCheckResult
-	10,  // 119: orphera.common.Agent.ReloadNetwork:output_type -> orphera.common.NetworkReloadResult
-	33,  // 120: orphera.common.Agent.ConfirmNetwork:output_type -> orphera.common.Empty
-	34,  // 121: orphera.common.Agent.InstallDebPackage:output_type -> orphera.common.Event
-	14,  // 122: orphera.common.Agent.RemoteFetchFile:output_type -> orphera.common.FileData
-	18,  // 123: orphera.common.Agent.GatherFacts:output_type -> orphera.common.Facts
-	20,  // 124: orphera.common.Agent.TriggerReboot:output_type -> orphera.common.RebootAck
-	22,  // 125: orphera.common.Agent.TriggerShutdown:output_type -> orphera.common.ShutdownAck
-	24,  // 126: orphera.common.Agent.GetVersion:output_type -> orphera.common.VersionInfo
-	26,  // 127: orphera.common.Agent.GetUptime:output_type -> orphera.common.UptimeInfo
-	29,  // 128: orphera.common.Agent.GetThreadInfo:output_type -> orphera.common.ThreadInfo
-	34,  // 129: orphera.common.Agent.ExecuteCommand:output_type -> orphera.common.Event
-	38,  // 130: orphera.common.Agent.ObserveNode:output_type -> orphera.common.ObserveReply
-	48,  // 131: orphera.common.Agent.ApplyFiles:output_type -> orphera.common.ApplyReply
-	48,  // 132: orphera.common.Agent.ApplyAccess:output_type -> orphera.common.ApplyReply
-	48,  // 133: orphera.common.Agent.ApplySoftware:output_type -> orphera.common.ApplyReply
-	48,  // 134: orphera.common.Agent.ApplyDatabase:output_type -> orphera.common.ApplyReply
-	48,  // 135: orphera.common.Agent.ApplyRabbit:output_type -> orphera.common.ApplyReply
-	48,  // 136: orphera.common.Agent.ApplyContainers:output_type -> orphera.common.ApplyReply
-	48,  // 137: orphera.common.Agent.ApplyKeystone:output_type -> orphera.common.ApplyReply
-	48,  // 138: orphera.common.Agent.ApplyOpenstack:output_type -> orphera.common.ApplyReply
-	48,  // 139: orphera.common.Agent.ApplyCerts:output_type -> orphera.common.ApplyReply
-	113, // [113:140] is the sub-list for method output_type
-	86,  // [86:113] is the sub-list for method input_type
-	86,  // [86:86] is the sub-list for extension type_name
-	86,  // [86:86] is the sub-list for extension extendee
-	0,   // [0:86] is the sub-list for field type_name
+	112, // 86: orphera.common.FetchAction.ensure_download:type_name -> orphera.common.EnsureDownload
+	113, // 87: orphera.common.FetchAction.ensure_apt_repository:type_name -> orphera.common.EnsureAptRepository
+	114, // 88: orphera.common.ApplyFetchRequest.actions:type_name -> orphera.common.FetchAction
+	1,   // 89: orphera.common.Agent.Install:input_type -> orphera.common.InstallPackages
+	2,   // 90: orphera.common.Agent.Remove:input_type -> orphera.common.RemovePackages
+	3,   // 91: orphera.common.Agent.RunAutoRemove:input_type -> orphera.common.AutoRemove
+	4,   // 92: orphera.common.Agent.RunDistUpgrade:input_type -> orphera.common.DistUpgrade
+	6,   // 93: orphera.common.Agent.CopyFile:input_type -> orphera.common.FileChunk
+	7,   // 94: orphera.common.Agent.CheckFile:input_type -> orphera.common.FileCheck
+	9,   // 95: orphera.common.Agent.ReloadNetwork:input_type -> orphera.common.NetworkReload
+	11,  // 96: orphera.common.Agent.ConfirmNetwork:input_type -> orphera.common.NetworkConfirm
+	12,  // 97: orphera.common.Agent.InstallDebPackage:input_type -> orphera.common.InstallDeb
+	13,  // 98: orphera.common.Agent.RemoteFetchFile:input_type -> orphera.common.FetchFile
+	15,  // 99: orphera.common.Agent.GatherFacts:input_type -> orphera.common.FactsRequest
+	19,  // 100: orphera.common.Agent.TriggerReboot:input_type -> orphera.common.RebootRequest
+	21,  // 101: orphera.common.Agent.TriggerShutdown:input_type -> orphera.common.ShutdownRequest
+	23,  // 102: orphera.common.Agent.GetVersion:input_type -> orphera.common.VersionRequest
+	25,  // 103: orphera.common.Agent.GetUptime:input_type -> orphera.common.UptimeRequest
+	27,  // 104: orphera.common.Agent.GetThreadInfo:input_type -> orphera.common.ThreadInfoRequest
+	30,  // 105: orphera.common.Agent.ExecuteCommand:input_type -> orphera.common.RunCommandRequest
+	36,  // 106: orphera.common.Agent.ObserveNode:input_type -> orphera.common.ObserveRequest
+	47,  // 107: orphera.common.Agent.ApplyFiles:input_type -> orphera.common.ApplyFilesRequest
+	62,  // 108: orphera.common.Agent.ApplyAccess:input_type -> orphera.common.ApplyAccessRequest
+	68,  // 109: orphera.common.Agent.ApplySoftware:input_type -> orphera.common.ApplySoftwareRequest
+	72,  // 110: orphera.common.Agent.ApplyDatabase:input_type -> orphera.common.ApplyDatabaseRequest
+	76,  // 111: orphera.common.Agent.ApplyRabbit:input_type -> orphera.common.ApplyRabbitRequest
+	81,  // 112: orphera.common.Agent.ApplyContainers:input_type -> orphera.common.ApplyContainersRequest
+	88,  // 113: orphera.common.Agent.ApplyKeystone:input_type -> orphera.common.ApplyKeystoneRequest
+	102, // 114: orphera.common.Agent.ApplyOpenstack:input_type -> orphera.common.ApplyOpenstackRequest
+	111, // 115: orphera.common.Agent.ApplyCerts:input_type -> orphera.common.ApplyCertsRequest
+	115, // 116: orphera.common.Agent.ApplyFetch:input_type -> orphera.common.ApplyFetchRequest
+	34,  // 117: orphera.common.Agent.Install:output_type -> orphera.common.Event
+	34,  // 118: orphera.common.Agent.Remove:output_type -> orphera.common.Event
+	34,  // 119: orphera.common.Agent.RunAutoRemove:output_type -> orphera.common.Event
+	34,  // 120: orphera.common.Agent.RunDistUpgrade:output_type -> orphera.common.Event
+	34,  // 121: orphera.common.Agent.CopyFile:output_type -> orphera.common.Event
+	8,   // 122: orphera.common.Agent.CheckFile:output_type -> orphera.common.FileCheckResult
+	10,  // 123: orphera.common.Agent.ReloadNetwork:output_type -> orphera.common.NetworkReloadResult
+	33,  // 124: orphera.common.Agent.ConfirmNetwork:output_type -> orphera.common.Empty
+	34,  // 125: orphera.common.Agent.InstallDebPackage:output_type -> orphera.common.Event
+	14,  // 126: orphera.common.Agent.RemoteFetchFile:output_type -> orphera.common.FileData
+	18,  // 127: orphera.common.Agent.GatherFacts:output_type -> orphera.common.Facts
+	20,  // 128: orphera.common.Agent.TriggerReboot:output_type -> orphera.common.RebootAck
+	22,  // 129: orphera.common.Agent.TriggerShutdown:output_type -> orphera.common.ShutdownAck
+	24,  // 130: orphera.common.Agent.GetVersion:output_type -> orphera.common.VersionInfo
+	26,  // 131: orphera.common.Agent.GetUptime:output_type -> orphera.common.UptimeInfo
+	29,  // 132: orphera.common.Agent.GetThreadInfo:output_type -> orphera.common.ThreadInfo
+	34,  // 133: orphera.common.Agent.ExecuteCommand:output_type -> orphera.common.Event
+	38,  // 134: orphera.common.Agent.ObserveNode:output_type -> orphera.common.ObserveReply
+	48,  // 135: orphera.common.Agent.ApplyFiles:output_type -> orphera.common.ApplyReply
+	48,  // 136: orphera.common.Agent.ApplyAccess:output_type -> orphera.common.ApplyReply
+	48,  // 137: orphera.common.Agent.ApplySoftware:output_type -> orphera.common.ApplyReply
+	48,  // 138: orphera.common.Agent.ApplyDatabase:output_type -> orphera.common.ApplyReply
+	48,  // 139: orphera.common.Agent.ApplyRabbit:output_type -> orphera.common.ApplyReply
+	48,  // 140: orphera.common.Agent.ApplyContainers:output_type -> orphera.common.ApplyReply
+	48,  // 141: orphera.common.Agent.ApplyKeystone:output_type -> orphera.common.ApplyReply
+	48,  // 142: orphera.common.Agent.ApplyOpenstack:output_type -> orphera.common.ApplyReply
+	48,  // 143: orphera.common.Agent.ApplyCerts:output_type -> orphera.common.ApplyReply
+	48,  // 144: orphera.common.Agent.ApplyFetch:output_type -> orphera.common.ApplyReply
+	117, // [117:145] is the sub-list for method output_type
+	89,  // [89:117] is the sub-list for method input_type
+	89,  // [89:89] is the sub-list for extension type_name
+	89,  // [89:89] is the sub-list for extension extendee
+	0,   // [0:89] is the sub-list for field type_name
 }
 
 func init() { file_Protocol_proto_init() }
@@ -9062,13 +9395,17 @@ func file_Protocol_proto_init() {
 		(*CertAction_TrustCa)(nil),
 		(*CertAction_FetchServerCa)(nil),
 	}
+	file_Protocol_proto_msgTypes[113].OneofWrappers = []any{
+		(*FetchAction_EnsureDownload)(nil),
+		(*FetchAction_EnsureAptRepository)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_Protocol_proto_rawDesc,
 			NumEnums:      1,
-			NumMessages:   114,
+			NumMessages:   118,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
