@@ -9369,6 +9369,190 @@ exit 3
       guard(http)
     )
 
+  /** The certificate helpers read and made through the agent (`ApplyCerts`),
+    * with their scripts as the fallback.
+    */
+  private def certsChecks(): Unit =
+    class CertTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var made: Vector[List[CertSpec]] = Vector.empty
+      override def certs(
+          label: String,
+          specs: List[CertSpec],
+          fallback: String,
+          timeout: Int
+      ): IO[Unit] = IO { made :+= specs }
+    val ca = x509Ca("ca", "/etc/lab/ca", "Lab CA", days = 30, keyBits = 2048)
+    val server = x509Certificate(
+      "web",
+      "/etc/lab/web.key",
+      "/etc/lab/web.crt",
+      "/etc/lab/ca/ca.crt",
+      "/etc/lab/ca/ca.key",
+      "web",
+      dnsNames = List("web.lab", "*.web.lab"),
+      ipAddresses = List("10.0.0.5"),
+      renewDays = 10
+    )
+    val request = x509Request("req", "/e/r.key", "/e/r.csr", "sub")
+    val signed = x509Sign(
+      "sign",
+      "/e/r.csr",
+      "/e/r.crt",
+      "/e/ca.crt",
+      "/e/ca.key",
+      dnsNames = List("a.lab"),
+      caCopy = "/e/copy.crt"
+    )
+    val chain = certificateChain(
+      "chain",
+      "/e/r.crt",
+      "/e/ca.crt",
+      "/e/chain.pem",
+      key = "/e/r.key",
+      caCopy = "/e/c.crt",
+      chainMode = "0640"
+    )
+    val trust = trustedCa("trust", "/e/ca.crt", name = "lab-ca")
+    val fetched = serverCa(
+      "fetch",
+      "ks.lab",
+      5000,
+      "/e/ks-ca.crt",
+      hint = "apply keystone"
+    )
+    def probeOf(r: ApplyResource) = Apply.probe(r)
+    check(
+      "certs: a CA is read as its directory",
+      probeOf(ca).exists(p => p.kind == "x509_ca" && p.target == "/etc/lab/ca"),
+      probeOf(ca).toString
+    )
+    check(
+      "certs: a server certificate is read with its key, CA, names and renewal",
+      probeOf(server).exists(p =>
+        p.kind == "x509_server_cert" && p.target == "/etc/lab/web.crt" &&
+          p.args.get("key").contains("/etc/lab/web.key") &&
+          p.args.get("ca_cert").contains("/etc/lab/ca/ca.crt") &&
+          p.args.get("dns_names").contains("web.lab\n*.web.lab") &&
+          p.args.get("ip_addresses").contains("10.0.0.5") &&
+          p.args.get("renew_days").contains("10")
+      ),
+      probeOf(server).toString
+    )
+    check(
+      "certs: a request, a signed request, a chain, a trusted CA and a server's CA are read by their kinds",
+      probeOf(request).exists(p =>
+        p.kind == "x509_request" && p.target == "/e/r.csr" &&
+          p.args.get("key").contains("/e/r.key")
+      ) &&
+        probeOf(signed).exists(p =>
+          p.kind == "x509_signed" && p.target == "/e/r.crt" &&
+            p.args.get("csr").contains("/e/r.csr") &&
+            p.args.get("ca_copy").contains("/e/copy.crt")
+        ) &&
+        probeOf(chain).exists(p =>
+          p.kind == "x509_chain" && p.target == "/e/chain.pem" &&
+            p.args.get("cert").contains("/e/r.crt") &&
+            p.args.get("key").contains("/e/r.key")
+        ) &&
+        probeOf(trust).exists(p =>
+          p.kind == "trusted_ca" && p.target == "/e/ca.crt" &&
+            p.args.get("name").contains("lab-ca")
+        ) &&
+        probeOf(fetched).exists(p =>
+          p.kind == "server_ca" && p.target == "ks.lab:5000" &&
+            p.args.get("ca_file").contains("/e/ks-ca.crt") &&
+            p.args.get("trust").contains("yes")
+        )
+    )
+    check(
+      "certs: the helpers are still commands with their scripts",
+      List(ca, server, request, signed, chain, trust, fetched).forall {
+        case c: ApplyResource.Command =>
+          c.certs.isDefined && c.run.nonEmpty && c.unless.nonEmpty
+        case _ => false
+      }
+    )
+    def run(
+        r: ApplyResource,
+        facts: Map[String, String],
+        dry: Boolean = false
+    ) =
+      val t = new CertTarget(
+        Map(Apply.probe(r).map(_.target).getOrElse("") -> facts)
+      )
+      val ran = applyTo(t, List(r), check = dry)
+      (t.made, ran)
+    val current = run(server, Map("ok" -> "yes", "why" -> ""))
+    check(
+      "certs: files as wanted are unchanged and nothing is made",
+      current._1.isEmpty &&
+        outcome(current._2.report, server.id)
+          .exists(_.isInstanceOf[ApplyOutcome.Unchanged])
+    )
+    val stale =
+      run(server, Map("ok" -> "no", "why" -> "it expires within 10 days"))
+    check(
+      "certs: files that are not are made through the agent, once",
+      stale._1.size == 1 && stale._1.headOption.exists(_.size == 1) &&
+        stale._1.flatten.exists {
+          case s: CertSpec.ServerCertificate => s.cert == "/etc/lab/web.crt"
+          case _                             => false
+        } &&
+        outcome(stale._2.report, server.id)
+          .exists(_.isInstanceOf[ApplyOutcome.Changed]),
+      stale._2.lines.mkString("\n")
+    )
+    check(
+      "certs: the reason is shown",
+      stale._2.lines.exists(_.contains("it expires within 10 days")),
+      stale._2.lines.mkString("\n")
+    )
+    val dry = run(trust, Map("ok" -> "no", "why" -> "not trusted"), dry = true)
+    check(
+      "certs: a check makes nothing and says it would change",
+      dry._1.isEmpty &&
+        outcome(dry._2.report, trust.id)
+          .exists(_.isInstanceOf[ApplyOutcome.WouldChange])
+    )
+    check(
+      "certs: a read that says neither yes nor no is an error",
+      outcome(
+        run(ca, Map("ok" -> "maybe"))._2.report,
+        ca.id
+      ).exists(_.isInstanceOf[ApplyOutcome.Failed])
+    )
+    check(
+      "certs: an agent without the call runs the helper's script",
+      scala.util
+        .Try(
+          applyTo(
+            new TypedTarget(
+              Map("/etc/lab/ca" -> Map("ok" -> "no", "why" -> "none"))
+            ),
+            List(ca)
+          )
+        )
+        .toOption
+        .exists(_.lines.mkString("\n").contains("a script ran:"))
+    )
+    check(
+      "certs: each kind is made through the agent, by its own spec",
+      List(
+        ca -> "Ca",
+        server -> "ServerCertificate",
+        request -> "Request",
+        signed -> "Sign",
+        chain -> "Chain",
+        trust -> "Trust",
+        fetched -> "ServerCa"
+      ).forall { (r, name) =>
+        val ran = run(r, Map("ok" -> "no", "why" -> ""))
+        ran._1.flatten.map(_.toString).exists(_.startsWith(s"$name(")) &&
+        ran._2.lines.exists(_.contains(r.id))
+      }
+    )
+
   def main(args: Array[String]): Unit =
     typedChecks()
     accessChecks()
@@ -9378,6 +9562,7 @@ exit 3
     runChecks()
     owedChecks()
     waitForChecks()
+    certsChecks()
     pullImagesChecks()
     absentContainerUnitsChecks()
     absentContainerImageChecks()

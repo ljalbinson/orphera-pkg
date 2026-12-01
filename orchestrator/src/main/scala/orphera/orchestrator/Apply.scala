@@ -130,7 +130,8 @@ object ApplyResource:
       timeout: Int = 300,
       gate: Boolean = false,
       needs: List[String] = Nil,
-      triggers: List[String] = Nil
+      triggers: List[String] = Nil,
+      certs: Option[CertSpec] = None
   ) extends ApplyResource:
     def id: String = s"command[$label]"
     def guarded: Boolean =
@@ -866,6 +867,21 @@ object Resources:
   ): ApplyResource =
     Command(label, run, onlyIf, unless, creates, onChangeOnly, timeout)
 
+  /** A `command` that also carries what the agent's `ApplyCerts` would do. */
+  private def certCommand(spec: CertSpec)(
+      label: String,
+      run: String,
+      unless: String,
+      timeout: Int
+  ): ApplyResource =
+    Command(
+      label,
+      run,
+      unless = unless,
+      timeout = timeout,
+      certs = Some(spec)
+    )
+
   private def rabbitName(what: String, text: String): Unit =
     require(
       text.nonEmpty && !text.startsWith("-") && text.forall(c =>
@@ -997,7 +1013,7 @@ object Resources:
          |ISS=$$(openssl x509 -in $cf -noout -issuer | sed 's/^issuer=//')
          |if [ "$$SUBJ" != "$$ISS" ]; then echo "last certificate is not self-signed: $$SUBJ / $$ISS" >&2; exit 1; fi
          |${install}echo "CA of $host:$port installed: $$SUBJ"""".stripMargin
-    command(label, run, unless = unless, timeout = 60)
+    certCommand(CertSpec.ServerCa(host, port, caFile, trust, hint, anchorsDeb, anchorsRpm))(label, run, unless = unless, timeout = 60)
 
   /** An apt repository with its signing key, as a description: the key fetched
     * from `keyUrl` and dearmored into `keyring`, and `sourcesFile` holding the
@@ -1362,7 +1378,7 @@ object Resources:
           .quote(s"/CN=$commonName")} >/dev/null 2>&1
          |chmod 600 $key
          |echo ${Apply.quote(s"test CA made in $dir")}""".stripMargin
-    command(
+    certCommand(CertSpec.Ca(dir, commonName, days, keyBits))(
       label,
       run,
       unless = s"[ -f $key ] && [ -f $crt ]",
@@ -1453,7 +1469,7 @@ object Resources:
          |echo ${Apply.quote(
           s"certificate made for $commonName"
         )}""".stripMargin
-    command(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.ServerCertificate(key, cert, caCert, caKey, commonName, dnsNames, ipAddresses, days, renewDays, keyBits))(label, run, unless = unless, timeout = 120)
 
   /** A private key and a certificate request for it, as a description, to be
     * signed elsewhere (see `x509Sign`). The key is made once, with the mode
@@ -1498,7 +1514,7 @@ object Resources:
          |echo ${Apply.quote(
           s"key and certificate request ready: $csr"
         )}""".stripMargin
-    command(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Request(key, csr, commonName, keyBits, keyMode, csrMode))(label, run, unless = unless, timeout = 120)
 
   /** A certificate request signed with a CA on this node, as a description: the
     * request in `csr` (made elsewhere with `x509Request`) is signed with the
@@ -1579,7 +1595,7 @@ object Resources:
          |${copy}echo ${Apply.quote(
           s"signed a certificate for $csr"
         )}""".stripMargin
-    command(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Sign(csr, cert, caCert, caKey, caCopy, dnsNames, ipAddresses, days, renewDays, subCa))(label, run, unless = unless, timeout = 120)
 
   /** A certificate chain written beside its certificate, as a description:
     * `chain` is the certificate followed by the CA certificate, with mode
@@ -1635,7 +1651,7 @@ object Resources:
          |${copy}cat $c $a > $ch.new
          |chmod ${chainMode.drop(1)} $ch.new
          |mv $ch.new $ch""".stripMargin
-    command(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Chain(cert, ca, chain, key, caCopy, chainMode))(label, run, unless = unless, timeout = 120)
 
   /** A CA certificate trusted by the whole system, as a description: it is
     * copied to the CA directory of the distribution (under
@@ -1663,7 +1679,7 @@ object Resources:
          |$target
          |cp $a "$$t"
          |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; else update-ca-trust; fi""".stripMargin
-    command(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Trust(ca, name))(label, run, unless = unless, timeout = 120)
 
   /** A note of what some files held, as a description, so a service that reads
     * them only at start can be restarted when they change: the `sha256sum` of
@@ -6348,6 +6364,66 @@ enum KeystoneChange:
   case Ensure(entries: ApplyResource.KeystoneEntries)
   case Remove(entries: ApplyResource.KeystoneEntries)
 
+/** What the agent's `ApplyCerts` makes itself (see Protocol.proto): keys,
+  * certificate authorities and certificates with the agent's own crypto, no
+  * openssl and no script. A `command` made by one of the certificate helpers
+  * (`x509Ca`, `serverCa` and the rest) carries its spec in `certs`; its `run`
+  * and `unless` are the scripts an agent without `ApplyCerts` (or without the
+  * read) runs instead.
+  */
+enum CertSpec:
+  case Ca(dir: String, commonName: String, days: Int, keyBits: Int)
+  case ServerCertificate(
+      key: String,
+      cert: String,
+      caCert: String,
+      caKey: String,
+      commonName: String,
+      dnsNames: List[String],
+      ipAddresses: List[String],
+      days: Int,
+      renewDays: Int,
+      keyBits: Int
+  )
+  case Request(
+      key: String,
+      csr: String,
+      commonName: String,
+      keyBits: Int,
+      keyMode: String,
+      csrMode: String
+  )
+  case Sign(
+      csr: String,
+      cert: String,
+      caCert: String,
+      caKey: String,
+      caCopy: String,
+      dnsNames: List[String],
+      ipAddresses: List[String],
+      days: Int,
+      renewDays: Int,
+      subCa: Boolean
+  )
+  case Chain(
+      cert: String,
+      ca: String,
+      chain: String,
+      key: String,
+      caCopy: String,
+      chainMode: String
+  )
+  case Trust(ca: String, name: String)
+  case ServerCa(
+      host: String,
+      port: Int,
+      caFile: String,
+      trust: Boolean,
+      hint: String,
+      anchorsDeb: String,
+      anchorsRpm: String
+  )
+
 /** A change the agent's `ApplyOpenstack` makes itself (see Protocol.proto): the
   * resource says what to make or to remove.
   */
@@ -6456,6 +6532,14 @@ trait ApplyTarget:
       label: String,
       spec: ApplyResource.WaitFor
   ): IO[Unit] = shell(label, spec.fallback.run, spec.fallback.timeout)
+
+  /** The same for keys and certificates (`ApplyCerts`). */
+  def certs(
+      label: String,
+      @scala.annotation.unused specs: List[CertSpec],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
 
   /** The same for Nova flavors and key pairs (`ApplyOpenstack`). */
   def openstack(
@@ -6608,6 +6692,11 @@ object Apply:
       * shell loop of the resource runs on an agent without it.
       */
     case Wait(spec: ApplyResource.WaitFor)
+
+    /** Keys and certificates through `ApplyCerts`; the script of the helper
+      * (`fallback`) runs on an agent that does not have it.
+      */
+    case Certs(specs: List[CertSpec], fallback: String, timeout: Int)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -6943,6 +7032,8 @@ object Apply:
                 Left(
                   s"$path is a directory or other: not replaced by a symlink"
                 ))
+          case c: Command if c.certs.isDefined =>
+            IO.pure(compareCerts(c, seen))
           case c: Command =>
             IO.pure(
               Right(Difference(List("run"), List(Action.Shell(c.run)), Nil))
@@ -7552,6 +7643,40 @@ object Apply:
             )
           case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
       case other => Left(s"unexpected state: $other")
+
+  /** A certificate helper: the agent's read says `ok` yes or no; a script read
+    * (an agent without the typed read) says whether the guard is needed.
+    */
+  private def compareCerts(
+      c: ApplyResource.Command,
+      seen: Observed
+  ): Either[String, Difference] =
+    def make(why: Option[String]) =
+      Right(
+        Difference(
+          List(c.certs.fold("made")(certChange)),
+          List(Action.Certs(c.certs.toList, c.run, c.timeout)),
+          why.filter(_.nonEmpty).toList.map(w => s"not in place: $w")
+        )
+      )
+    seen match
+      case Observed.Facts(kv) =>
+        kv.get("ok") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  => make(kv.get("why"))
+          case _           => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Guard(needed, _) =>
+        if needed then make(None) else Right(NoDifference)
+      case other => Left(s"unexpected state: $other")
+
+  private def certChange(spec: CertSpec): String = spec match
+    case _: CertSpec.Ca                => "made"
+    case _: CertSpec.ServerCertificate => "issued"
+    case _: CertSpec.Request           => "made"
+    case _: CertSpec.Sign              => "signed"
+    case _: CertSpec.Chain             => "written"
+    case _: CertSpec.Trust             => "trusted"
+    case _: CertSpec.ServerCa          => "installed"
 
   private def compareWait(
       w: ApplyResource.WaitFor,
@@ -8503,6 +8628,8 @@ object Apply:
                                     )
                                   case Action.Wait(w) =>
                                     target.waitFor(r.id, w)
+                                  case Action.Certs(specs, fallback, t) =>
+                                    target.certs(r.id, specs, fallback, t)
                                   case Action.Database(changes, fallback) =>
                                     target.database(
                                       r.id,
@@ -8864,7 +8991,80 @@ object Apply:
   /** What `ObserveNode` reads for a resource, or None for one that has no typed
     * read (a command's guard is a script, so it is read by `observeScript`).
     */
+  /** The read of a certificate helper: the agent says `ok` yes or no, and why,
+    * for the files the spec names (the agent's `x509_*`, `trusted_ca` and
+    * `server_ca` kinds).
+    */
+  private def certProbe(spec: CertSpec): Probe =
+    def lines(l: List[String]) = l.mkString("\n")
+    spec match
+      case CertSpec.Ca(dir, _, _, _) => Probe("x509_ca", dir)
+      case CertSpec.ServerCertificate(
+            key,
+            cert,
+            caCert,
+            caKey,
+            _,
+            dns,
+            ips,
+            _,
+            renew,
+            _
+          ) =>
+        Probe(
+          "x509_server_cert",
+          cert,
+          "",
+          Map(
+            "key" -> key,
+            "ca_cert" -> caCert,
+            "ca_key" -> caKey,
+            "dns_names" -> lines(dns),
+            "ip_addresses" -> lines(ips),
+            "renew_days" -> renew.toString
+          )
+        )
+      case CertSpec.Request(key, csr, _, _, _, _) =>
+        Probe("x509_request", csr, "", Map("key" -> key))
+      case CertSpec.Sign(csr, cert, caCert, _, caCopy, dns, ips, _, renew, _) =>
+        Probe(
+          "x509_signed",
+          cert,
+          "",
+          Map(
+            "csr" -> csr,
+            "ca_cert" -> caCert,
+            "ca_copy" -> caCopy,
+            "dns_names" -> lines(dns),
+            "ip_addresses" -> lines(ips),
+            "renew_days" -> renew.toString
+          )
+        )
+      case CertSpec.Chain(cert, ca, chain, key, caCopy, _) =>
+        Probe(
+          "x509_chain",
+          chain,
+          "",
+          Map("cert" -> cert, "ca" -> ca, "key" -> key, "ca_copy" -> caCopy)
+        )
+      case CertSpec.Trust(ca, name) =>
+        Probe("trusted_ca", ca, "", Map("name" -> name))
+      case CertSpec.ServerCa(host, port, caFile, trust, _, deb, rpm) =>
+        Probe(
+          "server_ca",
+          s"$host:$port",
+          "",
+          Map(
+            "ca_file" -> caFile,
+            "trust" -> (if trust then "yes" else "no"),
+            "anchors_deb" -> deb,
+            "anchors_rpm" -> rpm
+          )
+        )
+
   def probe(r: ApplyResource): Option[Probe] = r match
+    case c: ApplyResource.Command if c.certs.isDefined =>
+      c.certs.map(certProbe)
     case f: ApplyResource.File      => Some(Probe("path", f.path))
     case d: ApplyResource.Directory => Some(Probe("path", d.path))
     case s: ApplyResource.Symlink   => Some(Probe("path", s.path))
@@ -9119,6 +9319,8 @@ object Apply:
           .flatMap(m => Try(Integer.parseInt(m, 8)).toOption)
           .getOrElse(-1)
         val seen = r match
+          case c: ApplyResource.Command if c.certs.isDefined && kv.contains("ok") =>
+            Observed.Facts(kv)
           case c: ApplyResource.Command =>
             val note =
               if c.onlyIf.nonEmpty then "onlyIf: false"

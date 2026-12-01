@@ -44,6 +44,12 @@ roles:
     allow: [facts, version, observe, apply-openstack]
     nodes: [tst23]
     paths: [/var/lib/orphera/norun-image/]
+  # Applying the certificate kinds without run, tried on tst13 with
+  # manifests/norun_certs_lab.scala (agent 0.1.232):
+  noruncerts:
+    allow: [facts, version, observe, apply-files, apply-certs]
+    nodes: [tst13]
+    paths: [/var/lib/orphera/norun-certs/, /usr/local/share/ca-certificates/]
   rebooter:
     allow: [facts, version, uptime, check-file, reboot, shutdown]
     nodes: [group:ceph]

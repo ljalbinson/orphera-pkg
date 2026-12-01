@@ -143,7 +143,10 @@ object TaskExecutor:
         (node, changes) => NodeClient.applyKeystone(node, changes),
       // The agent's ApplyOpenstack, likewise.
       applyOpenstack: (Node, List[OpenstackChange]) => IO[Unit] =
-        (node, changes) => NodeClient.applyOpenstack(node, changes)
+        (node, changes) => NodeClient.applyOpenstack(node, changes),
+      // The agent's ApplyCerts, likewise.
+      applyCerts: (Node, List[CertSpec]) => IO[Unit] = (node, specs) =>
+        NodeClient.applyCerts(node, specs)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -911,14 +914,24 @@ object TaskExecutor:
             .observe(n, typed.map((i, _, p) => (i, p)))
             .attempt
             .flatMap {
-              case Right((read, _)) =>
+              case Right((read, bad)) =>
+                // A kind this agent does not know (an older agent, or the Scala
+                // agent for the certificate kinds) is read by script instead.
+                val unknown = bad.collect {
+                  case (i, why) if why.startsWith("unknown kind of observation") =>
+                    i
+                }.toSet
                 IO.pure(
                   (
                     Apply.observedFromAgent(
-                      typed.map((i, r, _) => (i, r)),
+                      typed.collect {
+                        case (i, r, _) if !unknown.contains(i) => (i, r)
+                      },
                       read
                     ),
-                    Nil
+                    typed.collect {
+                      case (i, r, _) if unknown.contains(i) => (i, r)
+                    }
                   )
                 )
               case Left(e) if NodeError.isUnimplemented(e) =>
@@ -1000,6 +1013,18 @@ object TaskExecutor:
         case e if NodeError.isUnimplemented(e) =>
           shell(label, spec.fallback.run, spec.fallback.timeout)
         case e => IO.raiseError(e)
+      }
+
+    override def certs(
+        label: String,
+        specs: List[CertSpec],
+        fallback: String,
+        timeout: Int
+    ): IO[Unit] =
+      env.applyCerts(n, specs).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
 
     override def openstack(

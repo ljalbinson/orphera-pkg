@@ -1048,6 +1048,97 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def certAction(c: CertSpec): CertAction =
+    import orphera.common as pb
+    CertAction(c match
+      case CertSpec.Ca(dir, cn, days, bits) =>
+        CertAction.Action.EnsureCa(pb.EnsureCa(dir, cn, days, bits))
+      case CertSpec.ServerCertificate(
+            key,
+            cert,
+            caCert,
+            caKey,
+            cn,
+            dns,
+            ips,
+            days,
+            renew,
+            bits
+          ) =>
+        CertAction.Action.EnsureServerCertificate(
+          pb.EnsureServerCertificate(
+            key,
+            cert,
+            caCert,
+            caKey,
+            cn,
+            dns,
+            ips,
+            days,
+            renew,
+            bits
+          )
+        )
+      case CertSpec.Request(key, csr, cn, bits, keyMode, csrMode) =>
+        CertAction.Action.EnsureRequest(
+          pb.EnsureCertificateRequest(key, csr, cn, bits, keyMode, csrMode)
+        )
+      case CertSpec.Sign(
+            csr,
+            cert,
+            caCert,
+            caKey,
+            caCopy,
+            dns,
+            ips,
+            days,
+            renew,
+            subCa
+          ) =>
+        CertAction.Action.SignRequest(
+          pb.SignCertificateRequest(
+            csr,
+            cert,
+            caCert,
+            caKey,
+            caCopy,
+            dns,
+            ips,
+            days,
+            renew,
+            subCa
+          )
+        )
+      case CertSpec.Chain(cert, ca, chain, key, caCopy, mode) =>
+        CertAction.Action.EnsureChain(
+          pb.EnsureCertificateChain(cert, ca, chain, key, caCopy, mode)
+        )
+      case CertSpec.Trust(ca, name) =>
+        CertAction.Action.TrustCa(pb.TrustCa(ca, name))
+      case CertSpec.ServerCa(host, port, caFile, trust, hint, deb, rpm) =>
+        CertAction.Action.FetchServerCa(
+          pb.FetchServerCa(host, port, caFile, trust, hint, deb, rpm)
+        ))
+
+  /** The agent's `ApplyCerts`: makes the keys and certificates in order and
+    * raises, naming the one that failed, if one does. Raises UNIMPLEMENTED on
+    * an agent that does not have it.
+    */
+  def applyCerts(node: Node, specs: List[CertSpec]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyCerts(
+          ApplyCertsRequest(specs.map(certAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def databaseAction(c: SqlChange): DatabaseAction =
     import orphera.common as pb
     DatabaseAction(c match
