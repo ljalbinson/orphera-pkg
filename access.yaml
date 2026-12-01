@@ -14,7 +14,7 @@
 # issue-policy refuses a node whose agent does not know one the policy names.
 #
 # Operations: facts version uptime thread-info check-file observe apply-files
-#             apply-access apply-software apply-database apply-rabbit apply-containers apply-keystone apply-openstack apply-certs fetch copy packages run reboot
+#             apply-access apply-software apply-database apply-rabbit apply-containers apply-keystone apply-openstack apply-certs apply-fetch fetch copy packages run reboot
 #             shutdown network, or all.
 
 # The role of a certificate with no role in it: the orchestrator's own
@@ -50,6 +50,12 @@ roles:
     allow: [facts, version, observe, apply-files, apply-certs]
     nodes: [tst13]
     paths: [/var/lib/orphera/norun-certs/, /usr/local/share/ca-certificates/]
+  # Applying downloads and apt repositories without run, tried on tst13 with
+  # manifests/norun_fetch_lab.scala (agent 0.1.233):
+  norunfetch:
+    allow: [facts, version, observe, apply-files, apply-fetch]
+    nodes: [tst13]
+    paths: [/var/lib/orphera/norun-fetch/, /etc/apt/keyrings/, /etc/apt/sources.list.d/]
   rebooter:
     allow: [facts, version, uptime, check-file, reboot, shutdown]
     nodes: [group:ceph]

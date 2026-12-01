@@ -9553,6 +9553,153 @@ exit 3
       }
     )
 
+  /** `download` and `aptRepository` read and made through the agent
+    * (`ApplyFetch`), with their scripts as the fallback.
+    */
+  private def fetchChecks(): Unit =
+    class FetchTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var made: Vector[List[FetchSpec]] = Vector.empty
+      override def fetch(
+          label: String,
+          specs: List[FetchSpec],
+          fallback: String,
+          timeout: Int
+      ): IO[Unit] = IO { made :+= specs }
+    val image = download(
+      "the image",
+      "https://images.example.com/img.qcow2",
+      "/var/lib/img/img.qcow2",
+      magic = "QFI",
+      sha256 = "a" * 64
+    )
+    val own = download(
+      "with a test of its own",
+      "https://images.example.com/crds.yaml",
+      "/var/lib/crds.yaml",
+      skipIf = "true"
+    )
+    val repo = aptRepository(
+      "the repository",
+      "https://pkgs.example.com/key.gpg",
+      "/etc/apt/keyrings/x.gpg",
+      "/etc/apt/sources.list.d/x.list",
+      "https://pkgs.example.com/deb stable main",
+      offers = "kubeadm",
+      update = true
+    )
+    check(
+      "fetch: a download is read as its file with the checks in the arguments",
+      Apply
+        .probe(image)
+        .exists(p =>
+          p.kind == "download" && p.target == "/var/lib/img/img.qcow2" &&
+            p.args.get("magic").contains("QFI") &&
+            p.args.get("sha256").contains("a" * 64)
+        ),
+      Apply.probe(image).toString
+    )
+    check(
+      "fetch: an apt repository is read as its sources file, key and line",
+      Apply
+        .probe(repo)
+        .exists(p =>
+          p.kind == "apt_repository" &&
+            p.target == "/etc/apt/sources.list.d/x.list" &&
+            p.args.get("keyring").contains("/etc/apt/keyrings/x.gpg") &&
+            p.args
+              .get("repository")
+              .contains("https://pkgs.example.com/deb stable main") &&
+            p.args.get("offers").contains("kubeadm")
+        ),
+      Apply.probe(repo).toString
+    )
+    check(
+      "fetch: a download with a test of its own stays a script",
+      Apply.probe(own).isEmpty && (own match
+        case c: ApplyResource.Command => c.fetch.isEmpty && c.unless.nonEmpty
+        case _                        => false
+      )
+    )
+    check(
+      "fetch: the helpers are still commands with their scripts",
+      List(image, repo).forall {
+        case c: ApplyResource.Command =>
+          c.fetch.isDefined && c.run.nonEmpty && c.unless.nonEmpty
+        case _ => false
+      }
+    )
+    def run(
+        r: ApplyResource,
+        facts: Map[String, String],
+        dry: Boolean = false
+    ) =
+      val t = new FetchTarget(
+        Map(Apply.probe(r).map(_.target).getOrElse("") -> facts)
+      )
+      val ran = applyTo(t, List(r), check = dry)
+      (t.made, ran)
+    val current = run(image, Map("ok" -> "yes", "why" -> ""))
+    check(
+      "fetch: a file as wanted is unchanged and nothing is fetched",
+      current._1.isEmpty &&
+        outcome(current._2.report, image.id)
+          .exists(_.isInstanceOf[ApplyOutcome.Unchanged])
+    )
+    val missing = run(image, Map("ok" -> "no", "why" -> "it is not there"))
+    check(
+      "fetch: one that is not is fetched through the agent, once, with the reason shown",
+      missing._1.size == 1 && missing._1.flatten.exists {
+        case d: FetchSpec.Download =>
+          d.url == "https://images.example.com/img.qcow2" && d.magic == "QFI"
+        case _ => false
+      } && outcome(missing._2.report, image.id)
+        .exists(_.isInstanceOf[ApplyOutcome.Changed]) &&
+        missing._2.lines.exists(_.contains("it is not there")),
+      missing._2.lines.mkString("\n")
+    )
+    val configured = run(repo, Map("ok" -> "no", "why" -> "no key"))
+    check(
+      "fetch: a repository that is not in place is made through the agent",
+      configured._1.flatten.exists {
+        case a: FetchSpec.AptRepository =>
+          a.update && a.offers == "kubeadm" && a.keyUrl.endsWith("key.gpg")
+        case _ => false
+      }
+    )
+    check(
+      "fetch: a check fetches nothing and says it would change",
+      {
+        val dry = run(repo, Map("ok" -> "no", "why" -> ""), dry = true)
+        dry._1.isEmpty && outcome(dry._2.report, repo.id)
+          .exists(_.isInstanceOf[ApplyOutcome.WouldChange])
+      }
+    )
+    check(
+      "fetch: a read that says neither yes nor no is an error",
+      outcome(run(image, Map("ok" -> "maybe"))._2.report, image.id)
+        .exists(_.isInstanceOf[ApplyOutcome.Failed])
+    )
+    check(
+      "fetch: an agent without the call runs the helper's script",
+      scala.util
+        .Try(
+          applyTo(
+            new TypedTarget(
+              Map(
+                "/etc/apt/sources.list.d/x.list" -> Map(
+                  "ok" -> "no",
+                  "why" -> ""
+                )
+              )
+            ),
+            List(repo)
+          )
+        )
+        .toOption
+        .exists(_.lines.mkString("\n").contains("a script ran:"))
+    )
+
   def main(args: Array[String]): Unit =
     typedChecks()
     accessChecks()
@@ -9563,6 +9710,7 @@ exit 3
     owedChecks()
     waitForChecks()
     certsChecks()
+    fetchChecks()
     pullImagesChecks()
     absentContainerUnitsChecks()
     absentContainerImageChecks()

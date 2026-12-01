@@ -204,6 +204,20 @@ class AgentServiceImpl(
         .asRuntimeException()
     )
 
+  /** Files fetched from a URL and apt repositories are made by the Go agent
+    * only; this one answers UNIMPLEMENTED, as an older agent does, and the
+    * orchestrator runs its script instead.
+    */
+  def applyFetch(
+      request: ApplyFetchRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.raiseError(
+      io.grpc.Status.UNIMPLEMENTED
+        .withDescription("ApplyFetch is not implemented by this agent")
+        .asRuntimeException()
+    )
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

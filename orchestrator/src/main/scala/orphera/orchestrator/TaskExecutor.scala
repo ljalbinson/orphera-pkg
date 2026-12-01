@@ -146,7 +146,10 @@ object TaskExecutor:
         (node, changes) => NodeClient.applyOpenstack(node, changes),
       // The agent's ApplyCerts, likewise.
       applyCerts: (Node, List[CertSpec]) => IO[Unit] = (node, specs) =>
-        NodeClient.applyCerts(node, specs)
+        NodeClient.applyCerts(node, specs),
+      // The agent's ApplyFetch, likewise.
+      applyFetch: (Node, List[FetchSpec]) => IO[Unit] = (node, specs) =>
+        NodeClient.applyFetch(node, specs)
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -1013,6 +1016,18 @@ object TaskExecutor:
         case e if NodeError.isUnimplemented(e) =>
           shell(label, spec.fallback.run, spec.fallback.timeout)
         case e => IO.raiseError(e)
+      }
+
+    override def fetch(
+        label: String,
+        specs: List[FetchSpec],
+        fallback: String,
+        timeout: Int
+    ): IO[Unit] =
+      env.applyFetch(n, specs).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
 
     override def certs(

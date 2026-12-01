@@ -92,6 +92,7 @@ object Policy:
     "apply-keystone" -> Set("ApplyKeystone"),
     "apply-openstack" -> Set("ApplyOpenstack"),
     "apply-certs" -> Set("ApplyCerts"),
+    "apply-fetch" -> Set("ApplyFetch"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

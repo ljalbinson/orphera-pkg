@@ -1139,6 +1139,51 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  private def fetchAction(c: FetchSpec): FetchAction =
+    import orphera.common as pb
+    FetchAction(c match
+      case FetchSpec.Download(url, path, magic, sha256) =>
+        FetchAction.Action.EnsureDownload(
+          pb.EnsureDownload(url, path, magic, sha256)
+        )
+      case FetchSpec.AptRepository(
+            keyUrl,
+            keyring,
+            sources,
+            repository,
+            offers,
+            update
+          ) =>
+        FetchAction.Action.EnsureAptRepository(
+          pb.EnsureAptRepository(
+            keyUrl,
+            keyring,
+            sources,
+            repository,
+            offers,
+            update
+          )
+        ))
+
+  /** The agent's `ApplyFetch`: makes the fetches in order and raises, naming
+    * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that
+    * does not have it.
+    */
+  def applyFetch(node: Node, specs: List[FetchSpec]): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyFetch(
+          ApplyFetchRequest(specs.map(fetchAction)),
+          authMetadata()
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
   private def databaseAction(c: SqlChange): DatabaseAction =
     import orphera.common as pb
     DatabaseAction(c match

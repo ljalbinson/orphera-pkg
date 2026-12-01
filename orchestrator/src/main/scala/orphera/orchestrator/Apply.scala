@@ -131,7 +131,8 @@ object ApplyResource:
       gate: Boolean = false,
       needs: List[String] = Nil,
       triggers: List[String] = Nil,
-      certs: Option[CertSpec] = None
+      certs: Option[CertSpec] = None,
+      fetch: Option[FetchSpec] = None
   ) extends ApplyResource:
     def id: String = s"command[$label]"
     def guarded: Boolean =
@@ -882,6 +883,21 @@ object Resources:
       certs = Some(spec)
     )
 
+  /** A `command` that also carries what the agent's `ApplyFetch` would do. */
+  private def fetchCommand(spec: FetchSpec)(
+      label: String,
+      run: String,
+      unless: String,
+      timeout: Int
+  ): ApplyResource =
+    Command(
+      label,
+      run,
+      unless = unless,
+      timeout = timeout,
+      fetch = Some(spec)
+    )
+
   private def rabbitName(what: String, text: String): Unit =
     require(
       text.nonEmpty && !text.startsWith("-") && text.forall(c =>
@@ -1100,7 +1116,7 @@ object Resources:
          |chmod 644 ${Apply.quote(keyring)}
          |printf '%s\\n' ${Apply.quote(line)} > ${Apply.quote(sourcesFile)}
          |$refresh$check""".stripMargin + s"""echo "apt repository $host configured""""
-    command(label, run, unless = unless, timeout = timeout)
+    fetchCommand(FetchSpec.AptRepository(keyUrl, keyring, sourcesFile, repository, offers, update))(label, run, unless = unless, timeout = timeout)
 
   private def absoluteClean(what: String, path: String): Unit =
     require(
@@ -1186,7 +1202,11 @@ object Resources:
          |fi
          |mv ${Apply.quote(path + ".part")} ${Apply.quote(path)}
          |ls -l ${Apply.quote(path)}""".stripMargin
-    command(label, run, unless = unless, timeout = timeout)
+    // A test of the caller's own (`skipIf`) is a script; only a download with
+    // none is made by the agent.
+    if skipIf.isEmpty then
+      fetchCommand(FetchSpec.Download(url, path, magic, sha256))(label, run, unless = unless, timeout = timeout)
+    else command(label, run, unless = unless, timeout = timeout)
 
   /** A Python virtual environment with packages installed, as a description:
     * `python3 -m venv path`, then (when `upgrade` is not empty) those packages
@@ -6364,6 +6384,23 @@ enum KeystoneChange:
   case Ensure(entries: ApplyResource.KeystoneEntries)
   case Remove(entries: ApplyResource.KeystoneEntries)
 
+/** What the agent's `ApplyFetch` makes itself (see Protocol.proto): a file
+  * fetched from a URL, and an apt repository with its key, with no curl, gpg
+  * or script on the node. A `command` made by `download` or `aptRepository`
+  * carries its spec in `fetch`; its `run` and `unless` are the scripts an agent
+  * without `ApplyFetch` runs instead.
+  */
+enum FetchSpec:
+  case Download(url: String, path: String, magic: String, sha256: String)
+  case AptRepository(
+      keyUrl: String,
+      keyring: String,
+      sourcesFile: String,
+      repository: String,
+      offers: String,
+      update: Boolean
+  )
+
 /** What the agent's `ApplyCerts` makes itself (see Protocol.proto): keys,
   * certificate authorities and certificates with the agent's own crypto, no
   * openssl and no script. A `command` made by one of the certificate helpers
@@ -6533,6 +6570,14 @@ trait ApplyTarget:
       spec: ApplyResource.WaitFor
   ): IO[Unit] = shell(label, spec.fallback.run, spec.fallback.timeout)
 
+  /** The same for fetched files and apt repositories (`ApplyFetch`). */
+  def fetch(
+      label: String,
+      @scala.annotation.unused specs: List[FetchSpec],
+      fallback: String,
+      timeout: Int
+  ): IO[Unit] = shell(label, fallback, timeout)
+
   /** The same for keys and certificates (`ApplyCerts`). */
   def certs(
       label: String,
@@ -6697,6 +6742,11 @@ object Apply:
       * (`fallback`) runs on an agent that does not have it.
       */
     case Certs(specs: List[CertSpec], fallback: String, timeout: Int)
+
+    /** Files fetched and apt repositories through `ApplyFetch`; the script of
+      * the helper (`fallback`) runs on an agent that does not have it.
+      */
+    case Fetch(specs: List[FetchSpec], fallback: String, timeout: Int)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -7034,6 +7084,8 @@ object Apply:
                 ))
           case c: Command if c.certs.isDefined =>
             IO.pure(compareCerts(c, seen))
+          case c: Command if c.fetch.isDefined =>
+            IO.pure(compareFetch(c, seen))
           case c: Command =>
             IO.pure(
               Right(Difference(List("run"), List(Action.Shell(c.run)), Nil))
@@ -7656,6 +7708,34 @@ object Apply:
         Difference(
           List(c.certs.fold("made")(certChange)),
           List(Action.Certs(c.certs.toList, c.run, c.timeout)),
+          why.filter(_.nonEmpty).toList.map(w => s"not in place: $w")
+        )
+      )
+    seen match
+      case Observed.Facts(kv) =>
+        kv.get("ok") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no")  => make(kv.get("why"))
+          case _           => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case Observed.Guard(needed, _) =>
+        if needed then make(None) else Right(NoDifference)
+      case other => Left(s"unexpected state: $other")
+
+  /** `download` and `aptRepository`: as `compareCerts`, for the agent's
+    * `ApplyFetch`.
+    */
+  private def compareFetch(
+      c: ApplyResource.Command,
+      seen: Observed
+  ): Either[String, Difference] =
+    def make(why: Option[String]) =
+      Right(
+        Difference(
+          List(c.fetch.fold("fetched") {
+            case _: FetchSpec.Download      => "downloaded"
+            case _: FetchSpec.AptRepository => "configured"
+          }),
+          List(Action.Fetch(c.fetch.toList, c.run, c.timeout)),
           why.filter(_.nonEmpty).toList.map(w => s"not in place: $w")
         )
       )
@@ -8630,6 +8710,8 @@ object Apply:
                                     target.waitFor(r.id, w)
                                   case Action.Certs(specs, fallback, t) =>
                                     target.certs(r.id, specs, fallback, t)
+                                  case Action.Fetch(specs, fallback, t) =>
+                                    target.fetch(r.id, specs, fallback, t)
                                   case Action.Database(changes, fallback) =>
                                     target.database(
                                       r.id,
@@ -8991,6 +9073,21 @@ object Apply:
   /** What `ObserveNode` reads for a resource, or None for one that has no typed
     * read (a command's guard is a script, so it is read by `observeScript`).
     */
+  /** The read of `download` and `aptRepository`: the agent says `ok` yes or no,
+    * and why, for the files the spec names (the agent's `download` and
+    * `apt_repository` kinds).
+    */
+  private def fetchProbe(spec: FetchSpec): Probe = spec match
+    case FetchSpec.Download(_, path, magic, sha256) =>
+      Probe("download", path, "", Map("magic" -> magic, "sha256" -> sha256))
+    case FetchSpec.AptRepository(_, keyring, sources, repository, offers, _) =>
+      Probe(
+        "apt_repository",
+        sources,
+        "",
+        Map("keyring" -> keyring, "repository" -> repository, "offers" -> offers)
+      )
+
   /** The read of a certificate helper: the agent says `ok` yes or no, and why,
     * for the files the spec names (the agent's `x509_*`, `trusted_ca` and
     * `server_ca` kinds).
@@ -9065,6 +9162,8 @@ object Apply:
   def probe(r: ApplyResource): Option[Probe] = r match
     case c: ApplyResource.Command if c.certs.isDefined =>
       c.certs.map(certProbe)
+    case c: ApplyResource.Command if c.fetch.isDefined =>
+      c.fetch.map(fetchProbe)
     case f: ApplyResource.File      => Some(Probe("path", f.path))
     case d: ApplyResource.Directory => Some(Probe("path", d.path))
     case s: ApplyResource.Symlink   => Some(Probe("path", s.path))
@@ -9319,7 +9418,8 @@ object Apply:
           .flatMap(m => Try(Integer.parseInt(m, 8)).toOption)
           .getOrElse(-1)
         val seen = r match
-          case c: ApplyResource.Command if c.certs.isDefined && kv.contains("ok") =>
+          case c: ApplyResource.Command
+              if (c.certs.isDefined || c.fetch.isDefined) && kv.contains("ok") =>
             Observed.Facts(kv)
           case c: ApplyResource.Command =>
             val note =

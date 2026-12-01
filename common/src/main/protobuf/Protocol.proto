@@ -265,7 +265,9 @@ message Event {
 // x509_signed, x509_chain, trusted_ca, server_ca) take the fields of the
 // matching ApplyCerts action as args (names newline-joined) and answer ok
 // yes/no and why; x509_ca's target is the directory, the others' their first
-// path.
+// path. download (target the file; args magic, sha256) and apt_repository
+// (target the sources file; args keyring, repository, offers) likewise answer
+// ok yes/no and why.
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -909,6 +911,39 @@ message ApplyCertsRequest {
   repeated CertAction actions = 1;
 }
 
+// ApplyFetch: a file fetched from a URL, and an apt repository with its signing
+// key, made by the agent itself (no curl, gpg or script on the node). Its own
+// policy operation, `apply-fetch`, since it makes the node fetch from the
+// network and write the result. The paths are checked against the role's
+// `paths` and the agent's own directory is refused. Each action does nothing
+// when the files are already as described.
+message EnsureDownload {
+  string url = 1;          // http or https; redirects are followed
+  string path = 2;         // fetched to path.part, checked, then moved into place
+  string magic = 3;        // up to 8 letters or digits the file must start with
+  string sha256 = 4;       // lower-case hex, if not ""
+}
+
+message EnsureAptRepository {
+  string key_url = 1;      // https; the key is dearmored into keyring
+  string keyring = 2;
+  string sources_file = 3; // holds the one line: deb [signed-by=keyring] repository
+  string repository = 4;   // https://host suite component...
+  string offers = 5;       // if not "", apt must offer this package from the host
+  bool update = 6;         // refresh the package lists of this source alone
+}
+
+message FetchAction {
+  oneof action {
+    EnsureDownload ensure_download = 1;
+    EnsureAptRepository ensure_apt_repository = 2;
+  }
+}
+
+message ApplyFetchRequest {
+  repeated FetchAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -937,5 +972,6 @@ service Agent {
   rpc ApplyKeystone(ApplyKeystoneRequest) returns (ApplyReply);
   rpc ApplyOpenstack(ApplyOpenstackRequest) returns (ApplyReply);
   rpc ApplyCerts(ApplyCertsRequest) returns (ApplyReply);
+  rpc ApplyFetch(ApplyFetchRequest) returns (ApplyReply);
 }
 
