@@ -6061,6 +6061,8 @@ object ApplyPlan:
         if k.label.trim.isEmpty then problems += "a key pair has no label"
       case i: ApplyResource.OpenstackImage =>
         if i.label.trim.isEmpty then problems += "an image has no label"
+      case w: ApplyResource.WaitFor =>
+        if w.label.trim.isEmpty then problems += "a wait has no label"
       case n: ApplyResource.OpenstackNetwork =>
         if n.label.trim.isEmpty then problems += "a network has no label"
       case g: ApplyResource.OpenstackSecurityGroup =>

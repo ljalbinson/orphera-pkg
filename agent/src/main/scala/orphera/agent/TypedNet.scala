@@ -63,7 +63,7 @@ object TypedNet:
           case Some((_, code, _)) =>
             Map("answered" -> "yes", "code" -> code, "why" -> "")
           case None =>
-            val (_, code, why) = tries.last
+            val (_, code, why) = tries.lastOption.getOrElse((false, "", ""))
             Map("answered" -> "no", "code" -> code, "why" -> why)
 
   def observeTcp(target: String): Map[String, String] =
