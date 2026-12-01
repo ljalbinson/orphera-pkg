@@ -7573,7 +7573,10 @@ exit 3
     )
     check(
       "sqlUser: a difference means the agent ensures the user",
-      sqlFor(Map("exporter" -> Map("ok" -> "no", "why" -> "grants differ")), sqlu)._1 ==
+      sqlFor(
+        Map("exporter" -> Map("ok" -> "no", "why" -> "grants differ")),
+        sqlu
+      )._1 ==
         Vector(
           SqlChange.EnsureUser(
             "exporter",
@@ -7592,8 +7595,7 @@ exit 3
       Apply
         .sqlUserScript(sqlu match
           case d: ApplyResource.SqlDatabase => d
-          case _                            => sys.error("not sql")
-        )
+          case _                            => sys.error("not sql"))
         .contains("GRANT PROCESS, SELECT ON *.* TO 'exporter'@'%'")
     )
     check(
@@ -9681,8 +9683,7 @@ exit 3
       "fetch: a download with a test of its own stays a script",
       Apply.probe(own).isEmpty && (own match
         case c: ApplyResource.Command => c.fetch.isEmpty && c.unless.nonEmpty
-        case _                        => false
-      )
+        case _                        => false)
     )
     check(
       "fetch: the helpers are still commands with their scripts",
@@ -9731,8 +9732,7 @@ exit 3
       }
     )
     check(
-      "fetch: a check fetches nothing and says it would change",
-      {
+      "fetch: a check fetches nothing and says it would change", {
         val dry = run(repo, Map("ok" -> "no", "why" -> ""), dry = true)
         dry._1.isEmpty && outcome(dry._2.report, repo.id)
           .exists(_.isInstanceOf[ApplyOutcome.WouldChange])

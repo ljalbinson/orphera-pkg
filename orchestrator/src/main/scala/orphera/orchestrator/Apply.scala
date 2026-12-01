@@ -1035,7 +1035,9 @@ object Resources:
          |ISS=$$(openssl x509 -in $cf -noout -issuer | sed 's/^issuer=//')
          |if [ "$$SUBJ" != "$$ISS" ]; then echo "last certificate is not self-signed: $$SUBJ / $$ISS" >&2; exit 1; fi
          |${install}echo "CA of $host:$port installed: $$SUBJ"""".stripMargin
-    certCommand(CertSpec.ServerCa(host, port, caFile, trust, hint, anchorsDeb, anchorsRpm))(label, run, unless = unless, timeout = 60)
+    certCommand(
+      CertSpec.ServerCa(host, port, caFile, trust, hint, anchorsDeb, anchorsRpm)
+    )(label, run, unless = unless, timeout = 60)
 
   /** An apt repository with its signing key, as a description: the key fetched
     * from `keyUrl` and dearmored into `keyring`, and `sourcesFile` holding the
@@ -1122,7 +1124,16 @@ object Resources:
          |chmod 644 ${Apply.quote(keyring)}
          |printf '%s\\n' ${Apply.quote(line)} > ${Apply.quote(sourcesFile)}
          |$refresh$check""".stripMargin + s"""echo "apt repository $host configured""""
-    fetchCommand(FetchSpec.AptRepository(keyUrl, keyring, sourcesFile, repository, offers, update))(label, run, unless = unless, timeout = timeout)
+    fetchCommand(
+      FetchSpec.AptRepository(
+        keyUrl,
+        keyring,
+        sourcesFile,
+        repository,
+        offers,
+        update
+      )
+    )(label, run, unless = unless, timeout = timeout)
 
   private def absoluteClean(what: String, path: String): Unit =
     require(
@@ -1211,7 +1222,12 @@ object Resources:
     // A test of the caller's own (`skipIf`) is a script; only a download with
     // none is made by the agent.
     if skipIf.isEmpty then
-      fetchCommand(FetchSpec.Download(url, path, magic, sha256))(label, run, unless = unless, timeout = timeout)
+      fetchCommand(FetchSpec.Download(url, path, magic, sha256))(
+        label,
+        run,
+        unless = unless,
+        timeout = timeout
+      )
     else command(label, run, unless = unless, timeout = timeout)
 
   /** A Python virtual environment with packages installed, as a description:
@@ -1495,7 +1511,20 @@ object Resources:
          |echo ${Apply.quote(
           s"certificate made for $commonName"
         )}""".stripMargin
-    certCommand(CertSpec.ServerCertificate(key, cert, caCert, caKey, commonName, dnsNames, ipAddresses, days, renewDays, keyBits))(label, run, unless = unless, timeout = 120)
+    certCommand(
+      CertSpec.ServerCertificate(
+        key,
+        cert,
+        caCert,
+        caKey,
+        commonName,
+        dnsNames,
+        ipAddresses,
+        days,
+        renewDays,
+        keyBits
+      )
+    )(label, run, unless = unless, timeout = 120)
 
   /** A private key and a certificate request for it, as a description, to be
     * signed elsewhere (see `x509Sign`). The key is made once, with the mode
@@ -1540,7 +1569,9 @@ object Resources:
          |echo ${Apply.quote(
           s"key and certificate request ready: $csr"
         )}""".stripMargin
-    certCommand(CertSpec.Request(key, csr, commonName, keyBits, keyMode, csrMode))(label, run, unless = unless, timeout = 120)
+    certCommand(
+      CertSpec.Request(key, csr, commonName, keyBits, keyMode, csrMode)
+    )(label, run, unless = unless, timeout = 120)
 
   /** A certificate request signed with a CA on this node, as a description: the
     * request in `csr` (made elsewhere with `x509Request`) is signed with the
@@ -1621,7 +1652,20 @@ object Resources:
          |${copy}echo ${Apply.quote(
           s"signed a certificate for $csr"
         )}""".stripMargin
-    certCommand(CertSpec.Sign(csr, cert, caCert, caKey, caCopy, dnsNames, ipAddresses, days, renewDays, subCa))(label, run, unless = unless, timeout = 120)
+    certCommand(
+      CertSpec.Sign(
+        csr,
+        cert,
+        caCert,
+        caKey,
+        caCopy,
+        dnsNames,
+        ipAddresses,
+        days,
+        renewDays,
+        subCa
+      )
+    )(label, run, unless = unless, timeout = 120)
 
   /** A certificate chain written beside its certificate, as a description:
     * `chain` is the certificate followed by the CA certificate, with mode
@@ -1677,7 +1721,12 @@ object Resources:
          |${copy}cat $c $a > $ch.new
          |chmod ${chainMode.drop(1)} $ch.new
          |mv $ch.new $ch""".stripMargin
-    certCommand(CertSpec.Chain(cert, ca, chain, key, caCopy, chainMode))(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Chain(cert, ca, chain, key, caCopy, chainMode))(
+      label,
+      run,
+      unless = unless,
+      timeout = 120
+    )
 
   /** A CA certificate trusted by the whole system, as a description: it is
     * copied to the CA directory of the distribution (under
@@ -1705,7 +1754,12 @@ object Resources:
          |$target
          |cp $a "$$t"
          |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates; else update-ca-trust; fi""".stripMargin
-    certCommand(CertSpec.Trust(ca, name))(label, run, unless = unless, timeout = 120)
+    certCommand(CertSpec.Trust(ca, name))(
+      label,
+      run,
+      unless = unless,
+      timeout = 120
+    )
 
   /** A note of what some files held, as a description, so a service that reads
     * them only at start can be restarted when they change: the `sha256sum` of
@@ -6451,8 +6505,8 @@ enum KeystoneChange:
   case Remove(entries: ApplyResource.KeystoneEntries)
 
 /** What the agent's `ApplyFetch` makes itself (see Protocol.proto): a file
-  * fetched from a URL, and an apt repository with its key, with no curl, gpg
-  * or script on the node. A `command` made by `download` or `aptRepository`
+  * fetched from a URL, and an apt repository with its key, with no curl, gpg or
+  * script on the node. A `command` made by `download` or `aptRepository`
   * carries its spec in `fetch`; its `run` and `unless` are the scripts an agent
   * without `ApplyFetch` runs instead.
   */
@@ -7992,7 +8046,7 @@ object Apply:
       case Observed.Facts(kv) if d.userOnly && d.present =>
         kv.get("ok") match
           case Some("yes") => Right(NoDifference)
-          case Some("no") =>
+          case Some("no")  =>
             Right(
               Difference(
                 List(kv.getOrElse("why", "created or updated")),
@@ -9201,7 +9255,11 @@ object Apply:
         "apt_repository",
         sources,
         "",
-        Map("keyring" -> keyring, "repository" -> repository, "offers" -> offers)
+        Map(
+          "keyring" -> keyring,
+          "repository" -> repository,
+          "offers" -> offers
+        )
       )
 
   /** The read of a certificate helper: the agent says `ok` yes or no, and why,
@@ -9546,7 +9604,9 @@ object Apply:
           .getOrElse(-1)
         val seen = r match
           case c: ApplyResource.Command
-              if (c.certs.isDefined || c.fetch.isDefined) && kv.contains("ok") =>
+              if (c.certs.isDefined || c.fetch.isDefined) && kv.contains(
+                "ok"
+              ) =>
             Observed.Facts(kv)
           case c: ApplyResource.Command =>
             val note =

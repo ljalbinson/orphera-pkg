@@ -31,7 +31,8 @@ object norun_fetch_lab extends OrpheraApply:
 
   override def nodes: List[String] = List("tst13")
 
-  private val dir = sys.env.getOrElse("NORUN_DIR", "/var/lib/orphera/norun-fetch")
+  private val dir =
+    sys.env.getOrElse("NORUN_DIR", "/var/lib/orphera/norun-fetch")
   private val magic = sys.env.getOrElse("NORUN_MAGIC", "QFI")
 
   def describe(target: Node): List[ApplyResource] =

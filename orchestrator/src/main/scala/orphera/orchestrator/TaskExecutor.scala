@@ -921,7 +921,8 @@ object TaskExecutor:
                 // A kind this agent does not know (an older agent, or the Scala
                 // agent for the certificate kinds) is read by script instead.
                 val unknown = bad.collect {
-                  case (i, why) if why.startsWith("unknown kind of observation") =>
+                  case (i, why)
+                      if why.startsWith("unknown kind of observation") =>
                     i
                 }.toSet
                 IO.pure(

@@ -32,14 +32,21 @@ object norun_certs_lab extends OrpheraApply:
 
   override def nodes: List[String] = List("tst13")
 
-  private val dir = sys.env.getOrElse("NORUN_DIR", "/var/lib/orphera/norun-certs")
+  private val dir =
+    sys.env.getOrElse("NORUN_DIR", "/var/lib/orphera/norun-certs")
   private val extra = sys.env.get("NORUN_NAME").toList
   private val trust = sys.env.get("NORUN_TRUST").contains("true")
 
   def describe(target: Node): List[ApplyResource] =
     val top = directory(dir, mode = "0755")
     val caDir = directory(s"$dir/ca", mode = "0700").after(top)
-    val ca = x509Ca("the lab CA", s"$dir/ca", "Norun Lab CA", days = 3000, keyBits = 2048)
+    val ca = x509Ca(
+      "the lab CA",
+      s"$dir/ca",
+      "Norun Lab CA",
+      days = 3000,
+      keyBits = 2048
+    )
       .after(caDir)
     val caCrt = s"$dir/ca/ca.crt"
     val caKey = s"$dir/ca/ca.key"
@@ -62,7 +69,12 @@ object norun_certs_lab extends OrpheraApply:
       key = s"$dir/web.key",
       caCopy = s"$dir/web-ca.crt"
     ).after(web)
-    val req = x509Request("the leaf request", s"$dir/leaf.key", s"$dir/leaf.csr", "leaf.norun.lab")
+    val req = x509Request(
+      "the leaf request",
+      s"$dir/leaf.key",
+      s"$dir/leaf.csr",
+      "leaf.norun.lab"
+    )
       .after(top)
     val leaf = x509Sign(
       "the leaf certificate",
@@ -81,6 +93,10 @@ object norun_certs_lab extends OrpheraApply:
       trust = false
     ).after(top)
     val trusted =
-      if trust then List(trustedCa("the lab CA is trusted", caCrt, name = "norun-lab-ca").after(ca))
+      if trust then
+        List(
+          trustedCa("the lab CA is trusted", caCrt, name = "norun-lab-ca")
+            .after(ca)
+        )
       else Nil
     List(top, caDir, ca, web, chain, req, leaf, keystone) ++ trusted

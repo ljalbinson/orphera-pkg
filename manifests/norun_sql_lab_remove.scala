@@ -9,5 +9,7 @@ object norun_sql_lab_remove extends OrpheraApply:
   override def nodes: List[String] = List("tst3")
 
   def describe(target: Node): List[ApplyResource] =
-    List(absentSqlDatabase("norun database", List("norun_db"), "norun_owner"),
-         absentSqlDatabase("norun monitor", List("norun_db"), "norun_mon"))
+    List(
+      absentSqlDatabase("norun database", List("norun_db"), "norun_owner"),
+      absentSqlDatabase("norun monitor", List("norun_db"), "norun_mon")
+    )
