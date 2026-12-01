@@ -156,6 +156,9 @@ func certFileMode(mode string, def os.FileMode) os.FileMode {
 // refuseProtected stops a write into the agent's own directory.
 func refuseProtected(paths ...string) error {
 	for _, p := range paths {
+		if p == "" {
+			continue // an optional path that is not given
+		}
 		if why := protectedRefusal(p); why != "" {
 			return errors.New(why)
 		}

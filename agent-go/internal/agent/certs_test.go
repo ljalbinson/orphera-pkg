@@ -101,6 +101,15 @@ func TestCertFlow(t *testing.T) {
 	if ok, why := checkSigned(sg); !ok {
 		t.Fatal(why)
 	}
+	// No caCopy: the empty path must not be taken for the agent's own directory.
+	bare := sg
+	bare.Cert, bare.CaCopy = filepath.Join(d, "bare.crt"), ""
+	if err := ensureSigned(bare); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := checkSigned(bare); !ok {
+		t.Fatal(why)
+	}
 	sub := signSpec{Csr: rq.Csr, Cert: filepath.Join(d, "sub.crt"), CaCert: caCert, CaKey: caKey, Days: 825, RenewDays: 30, SubCa: true}
 	if err := ensureSigned(sub); err != nil {
 		t.Fatal(err)
