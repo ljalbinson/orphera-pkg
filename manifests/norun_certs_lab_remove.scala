@@ -12,5 +12,6 @@ object norun_certs_lab_remove extends OrpheraApply:
 
   def describe(target: Node): List[ApplyResource] =
     val dir = absentDirectory("/var/lib/orphera/norun-certs", recursive = true)
-    val anchor = absentTrustedCa("the lab CA is not trusted", name = "norun-lab-ca")
+    val anchor =
+      absentTrustedCa("the lab CA is not trusted", name = "norun-lab-ca")
     List(dir, anchor)

@@ -8659,7 +8659,10 @@ exit 3
             )
           )
     )
-    check("absentTrustedCa: still there, so not current", sh(gone.unless)._1 != 0)
+    check(
+      "absentTrustedCa: still there, so not current",
+      sh(gone.unless)._1 != 0
+    )
     val removed = sh(gone.run)
     check(
       "absentTrustedCa: the file is gone and the store was rebuilt fresh",
