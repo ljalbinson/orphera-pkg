@@ -142,7 +142,7 @@ func needMode(what, mode string) error {
 	return nil
 }
 
-func parseMode(mode string, def os.FileMode) os.FileMode {
+func certFileMode(mode string, def os.FileMode) os.FileMode {
 	if mode == "" {
 		return def
 	}
@@ -703,7 +703,7 @@ func ensureRequest(r requestSpec) error {
 		}
 		key = k
 	}
-	if err := os.Chmod(r.Key, parseMode(r.KeyMode, 0o600)); err != nil {
+	if err := os.Chmod(r.Key, certFileMode(r.KeyMode, 0o600)); err != nil {
 		return err
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
@@ -713,7 +713,7 @@ func ensureRequest(r requestSpec) error {
 		return err
 	}
 	data := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
-	return writeFileAtomic(r.Csr, data, parseMode(r.CsrMode, 0o644))
+	return writeFileAtomic(r.Csr, data, certFileMode(r.CsrMode, 0o644))
 }
 
 // ---- x509Sign: a request signed with a CA on the node ----
@@ -884,7 +884,7 @@ func ensureChain(c chainSpec) error {
 			return err
 		}
 	}
-	return writeFileAtomic(c.Chain, append(append([]byte{}, certBytes...), caBytes...), parseMode(c.ChainMode, 0o644))
+	return writeFileAtomic(c.Chain, append(append([]byte{}, certBytes...), caBytes...), certFileMode(c.ChainMode, 0o644))
 }
 
 // ---- trustedCa and serverCa: the system's trust store ----
