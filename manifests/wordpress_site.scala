@@ -71,7 +71,7 @@ object wordpress_site extends OrpheraClusterPlaybook:
   private val vip = "10.10.5.100"
 
   // tst3 only. `IF NOT EXISTS`/re-GRANTing is a no-op on a re-run, same
-  // idempotency convention as createClustercheckUserScript in
+  // idempotency convention as clustercheckUserPlan in
   // mariadb_haproxy_keepalived.scala. Deliberately `@'%'`, not
   // `@'10.10.5.19'`: WordPress's own traffic arrives at whichever node
   // HAProxy is routing to as a plain TCP connection from that node's own
@@ -79,8 +79,22 @@ object wordpress_site extends OrpheraClusterPlaybook:
   // the original client address to the backend leg — the exact same
   // reason mariadb_haproxy_keepalived.scala's own clustercheck user needed
   // `@'%'` rather than a specific host).
-  private val createDatabaseScript =
-    s"""mariadb -N -e "CREATE DATABASE IF NOT EXISTS $dbName; CREATE USER IF NOT EXISTS '$dbUser'@'%' IDENTIFIED BY '${dbPassword.reveal}'; GRANT ALL PRIVILEGES ON $dbName.* TO '$dbUser'@'%'; FLUSH PRIVILEGES;""""
+  // Made by the agent's typed database call (policy operation
+  // `apply-database`), and unchanged once a real login as the user through
+  // the VIP reaches the database with this password.
+  private val createDatabasePlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "wordpress-database",
+      List(
+        Resources.sqlDatabase(
+          "wordpress",
+          List(dbName),
+          dbUser,
+          dbPassword,
+          vip
+        )
+      )
+    )
 
   // tst7 only. Ubuntu 24.04's default PHP is 8.3; the packages below are
   // the minimum WordPress core actually needs (mysqli driver, image
@@ -253,7 +267,7 @@ object wordpress_site extends OrpheraClusterPlaybook:
     clusterPlaybook("wordpress-site")(
       stage("create-wordpress-database", "tst3")
         .task(s"create $dbName database and $dbUser on the Galera cluster")(
-          Task.RunCommand(List("sh", "-c", createDatabaseScript))
+          Task.Apply(createDatabasePlan)
         )
         .build,
 

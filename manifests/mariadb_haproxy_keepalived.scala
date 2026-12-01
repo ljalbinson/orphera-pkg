@@ -101,8 +101,19 @@ object mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   // needed under the same username for the two genuinely different
   // connection paths (local socket for health checks, proxied TCP for
   // everything else), not a redundant belt-and-suspenders pair.
-  private val createClustercheckUserScript =
-    s"""mariadb -N -e "CREATE USER IF NOT EXISTS '$clustercheckUser'@'localhost' IDENTIFIED BY '${clustercheckPassword.reveal}'; GRANT USAGE ON *.* TO '$clustercheckUser'@'localhost'; CREATE USER IF NOT EXISTS '$clustercheckUser'@'%' IDENTIFIED BY '${clustercheckPassword.reveal}'; GRANT USAGE ON *.* TO '$clustercheckUser'@'%'; FLUSH PRIVILEGES;""""
+  private val clustercheckUserPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "clustercheck-user",
+      List(
+        Resources.sqlUser(
+          "clustercheck",
+          clustercheckUser,
+          clustercheckPassword,
+          List("localhost", "%"),
+          List("USAGE")
+        )
+      )
+    )
 
   // Plain HTTP-over-a-raw-socket responder (no framework/HTTP server
   // needed for one canned response) — reads and discards the request
@@ -442,10 +453,10 @@ object mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
         .build,
 
       // tst3 only — replicates to tst4/tst5 automatically via Galera, see
-      // createClustercheckUserScript's own comment.
+      // the comment above clustercheckUserPlan.
       stage("create-clustercheck-user", "tst3")
         .task("create the clustercheck MariaDB user (replicates cluster-wide)")(
-          Task.RunCommand(List("sh", "-c", createClustercheckUserScript))
+          Task.Apply(clustercheckUserPlan)
         )
         .build,
 

@@ -56,6 +56,11 @@ roles:
     allow: [facts, version, observe, apply-files, apply-fetch]
     nodes: [tst13]
     paths: [/var/lib/orphera/norun-fetch/, /etc/apt/keyrings/, /etc/apt/sources.list.d/]
+  # Applying a MariaDB database and users without run, tried on tst3 with
+  # manifests/norun_sql_lab.scala (agent 0.1.234):
+  norunsql:
+    allow: [facts, version, observe, apply-database]
+    nodes: [tst3]
   rebooter:
     allow: [facts, version, uptime, check-file, reboot, shutdown]
     nodes: [group:ceph]

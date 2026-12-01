@@ -555,9 +555,15 @@ object ApplyResource:
       charset: String,
       collation: String,
       present: Boolean,
+      hosts: List[String] = Nil,
+      privileges: List[String] = Nil,
       needs: List[String] = Nil,
       triggers: List[String] = Nil
   ) extends ApplyResource:
+    /** A user on its own (no databases): `hosts` and the server-wide
+      * `privileges`, as for a monitoring or health-check account.
+      */
+    def userOnly: Boolean = databases.isEmpty
     def id: String = s"sql_database[$label]"
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
@@ -5586,6 +5592,59 @@ esac
       present = true
     )
 
+  private val sqlPrivileges = Set(
+    "USAGE",
+    "SELECT",
+    "PROCESS",
+    "REPLICATION CLIENT",
+    "REPLICATION SLAVE",
+    "SHOW DATABASES",
+    "SHOW VIEW"
+  )
+
+  /** A MariaDB user on its own, as a description: it exists for each of `hosts`
+    * (`%`, a name or an address) with `password` and the server-wide
+    * `privileges` (USAGE, SELECT, PROCESS, REPLICATION CLIENT, REPLICATION
+    * SLAVE, SHOW DATABASES, SHOW VIEW), for a monitoring or health-check
+    * account. It is `unchanged` while a login check as root finds each host
+    * with that password and those grants. The agent runs `mariadb` itself
+    * (`ApplyDatabase`, policy operation `apply-database`); an agent that does
+    * not know the action gets the same statements as a script.
+    */
+  def sqlUser(
+      label: String,
+      user: String,
+      password: Secret,
+      hosts: List[String],
+      privileges: List[String]
+  ): ApplyResource =
+    sqlName("a user name", user)
+    require(hosts.nonEmpty, "sqlUser needs at least one host")
+    hosts.foreach(h =>
+      require(
+        h == "%" || (h.nonEmpty && h.head.isLetterOrDigit && h.forall(c =>
+          c.isLetterOrDigit || c == '.' || c == '_' || c == '%' || c == '-'
+        )),
+        s"sqlUser: not a host: '$h'"
+      )
+    )
+    require(privileges.nonEmpty, "sqlUser needs at least one privilege")
+    privileges.foreach(p =>
+      require(sqlPrivileges.contains(p), s"sqlUser: not a privilege: '$p'")
+    )
+    SqlDatabase(
+      label,
+      Nil,
+      user,
+      password,
+      "",
+      "",
+      "",
+      present = true,
+      hosts = hosts,
+      privileges = privileges
+    )
+
   /** The same databases and user gone, as a description: dropped when either
     * exists. When MariaDB cannot be queried the resource is reported as one
     * that could not be read (with an agent, the agent's own message), so a
@@ -6104,7 +6163,8 @@ object ApplyPlan:
       case g: ApplyResource.OpenstackSecurityGroup =>
         if g.label.trim.isEmpty then problems += "a security group has no label"
       case d: ApplyResource.SqlDatabase =>
-        if d.databases.isEmpty then problems += s"${d.id}: no databases"
+        if d.databases.isEmpty && (d.hosts.isEmpty || !d.present) then
+          problems += s"${d.id}: no databases"
         if d.label.trim.isEmpty then problems += "a sql database has no label"
       case c: ApplyResource.Command =>
         if c.label.trim.isEmpty then problems += "a command has no label"
@@ -6371,6 +6431,12 @@ enum SqlChange:
       password: String
   )
   case Drop(databases: List[String], user: String)
+  case EnsureUser(
+      user: String,
+      hosts: List[String],
+      password: String,
+      privileges: List[String]
+  )
 
 /** A change the agent's `ApplyRabbit` makes itself (see Protocol.proto). */
 enum RabbitChange:
@@ -7896,6 +7962,22 @@ object Apply:
         "FLUSH PRIVILEGES;"
     s"""mariadb -N -e "$statements""""
 
+  /** The statements the agent's EnsureUser runs, as a script. */
+  private[orchestrator] def sqlUserScript(
+      d: ApplyResource.SqlDatabase
+  ): String =
+    val pw = sqlPassword(d.password)
+    val privs = d.privileges.mkString(", ")
+    val statements =
+      d.hosts
+        .map(h =>
+          s"CREATE USER IF NOT EXISTS '${d.user}'@'$h' IDENTIFIED BY '$pw'; " +
+            s"ALTER USER '${d.user}'@'$h' IDENTIFIED BY '$pw'; " +
+            s"GRANT $privs ON *.* TO '${d.user}'@'$h'; "
+        )
+        .mkString + "FLUSH PRIVILEGES;"
+    s"""mariadb -N -e "$statements"""
+
   private[orchestrator] def sqlDropScript(
       d: ApplyResource.SqlDatabase
   ): String =
@@ -7907,6 +7989,30 @@ object Apply:
       seen: Observed
   ): Either[String, Difference] =
     seen match
+      case Observed.Facts(kv) if d.userOnly && d.present =>
+        kv.get("ok") match
+          case Some("yes") => Right(NoDifference)
+          case Some("no") =>
+            Right(
+              Difference(
+                List(kv.getOrElse("why", "created or updated")),
+                List(
+                  Action.Database(
+                    List(
+                      SqlChange.EnsureUser(
+                        d.user,
+                        d.hosts,
+                        d.password.reveal,
+                        d.privileges
+                      )
+                    ),
+                    sqlUserScript(d)
+                  )
+                ),
+                Nil
+              )
+            )
+          case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
       case Observed.Facts(kv) if d.present =>
         kv.get("login") match
           case Some("yes") => Right(NoDifference)
@@ -8902,7 +9008,17 @@ object Apply:
           m.path
         )} 2>/dev/null; then echo mounted=yes; else echo mounted=no; fi""".stripMargin
     def sqlObs(i: Int, d: ApplyResource.SqlDatabase): String =
-      if d.present then
+      if d.userOnly && d.present then
+        val checks = d.hosts
+          .map(h =>
+            s"""[ "$$(mariadb -N -e "SELECT COUNT(*) FROM mysql.user WHERE User='${d.user}' AND Host='$h' AND Password=PASSWORD('${sqlPassword(
+                d.password
+              )}')" 2>/dev/null)" = 1 ]"""
+          )
+          .mkString(" && ")
+        s"""echo '$Marker$i'
+           |if $checks; then echo ok=yes; else echo ok=no; echo why=user or password differs; fi""".stripMargin
+      else if d.present then
         val login = d.databases
           .map(n =>
             s"MYSQL_PWD=${quote(d.password.reveal)} mariadb -N -h ${d.via} -u ${d.user} $n -e 'SELECT 1' >/dev/null 2>&1"
@@ -9338,7 +9454,18 @@ object Apply:
       )
     case d: ApplyResource.SqlDatabase =>
       Some(
-        if d.present then
+        if d.userOnly && d.present then
+          Probe(
+            "sql_user",
+            d.user,
+            "",
+            Map(
+              "password" -> d.password.reveal,
+              "hosts" -> d.hosts.mkString("\n"),
+              "privileges" -> d.privileges.mkString("\n")
+            )
+          )
+        else if d.present then
           Probe(
             "sql_login",
             d.via,

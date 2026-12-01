@@ -265,7 +265,8 @@ message Event {
 // x509_signed, x509_chain, trusted_ca, server_ca) take the fields of the
 // matching ApplyCerts action as args (names newline-joined) and answer ok
 // yes/no and why; x509_ca's target is the directory, the others' their first
-// path. download (target the file; args magic, sha256) and apt_repository
+// path. sql_user (target the user; args hosts and privileges one per line, and
+// password) answers ok yes/no and why. download (target the file; args magic, sha256) and apt_repository
 // (target the sources file; args keyring, repository, offers) likewise answer
 // ok yes/no and why.
 message Observation {
@@ -527,10 +528,24 @@ message DropDatabases {
   string user = 2;
 }
 
+// A user with global privileges and no database of its own (a health check, a
+// metrics exporter), at each of the hosts: created, its password set, and the
+// privileges granted on all databases (never revoked). The privileges are from
+// USAGE, SELECT, PROCESS, REPLICATION CLIENT, REPLICATION SLAVE, SHOW DATABASES
+// and SHOW VIEW; a host is `%` or a name or address. An agent that does not
+// know this action refuses it with "an action this agent does not know".
+message EnsureSqlUser {
+  string user = 1;
+  repeated string hosts = 2;
+  string password = 3;
+  repeated string privileges = 4;
+}
+
 message DatabaseAction {
   oneof action {
     EnsureDatabases ensure = 1;
     DropDatabases drop = 2;
+    EnsureSqlUser ensure_user = 3;
   }
 }
 

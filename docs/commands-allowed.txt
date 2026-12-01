@@ -89,14 +89,14 @@ manila_single_node.scala	6	guarded product helper, action or large script; check
 mariadb_galera_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo
 mariadb_galera_rolling_restart.scala	1	guarded product helper, action or large script
 mariadb_galera_teardown.scala	3	guarded command inside a Task.Apply or an apply description (no typed kind for it)
-mariadb_haproxy_keepalived.scala	4	typed kind designed but not built (SQL database/user); typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
+mariadb_haproxy_keepalived.scala	3	typed kind designed but not built (SQL database/user); typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
 neutron_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 nova_compute.scala	6	check or wait against an API or an image
 nova_compute_discover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 nova_compute_teardown.scala	2	migration, image-derived config, join or bootstrap, test, report or demo; guarded product helper, action or large script
 nova_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 observability_condition_test.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-observability_extended.scala	4	typed kind designed but not built (SQL database/user)
+observability_extended.scala	3	typed kind designed but not built (SQL database/user)
 observability_stack.scala	2	check or wait against an API or an image
 octavia_single_node.scala	8	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 octavia_teardown.scala	1	typed kind designed but not built (container+unit (absent)); guarded product helper, action or large script
@@ -116,5 +116,4 @@ trove_guest_image_teardown.scala	2	guarded product helper, action or large scrip
 trove_single_node.scala	4	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 virtualbmc.scala	2	typed kind designed but not built (apt repository / download)
 virtualbmc_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-wordpress_site.scala	3	typed kind designed but not built (SQL database/user); typed kind designed but not built (apt repository / download)
-wordpress_teardown.scala	1	typed kind designed but not built (SQL database/user)
+wordpress_site.scala	2	typed kind designed but not built (SQL database/user); typed kind designed but not built (apt repository / download)

@@ -1190,7 +1190,9 @@ object NodeClient:
       case SqlChange.Ensure(d, cs, co, u, p) =>
         DatabaseAction.Action.Ensure(pb.EnsureDatabases(d, cs, co, u, p))
       case SqlChange.Drop(d, u) =>
-        DatabaseAction.Action.Drop(pb.DropDatabases(d, u)))
+        DatabaseAction.Action.Drop(pb.DropDatabases(d, u))
+      case SqlChange.EnsureUser(u, h, p, g) =>
+        DatabaseAction.Action.EnsureUser(pb.EnsureSqlUser(u, h, p, g)))
 
   /** The agent's `ApplyDatabase`: makes the changes in order and raises, naming
     * the one that failed, if one does. Raises UNIMPLEMENTED on an agent that

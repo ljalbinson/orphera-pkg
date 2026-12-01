@@ -32,8 +32,11 @@ object wordpress_teardown extends OrpheraClusterPlaybook:
   // (or already failed) on this cluster. Galera replicates this
   // synchronously to tst4/tst5 as well, same reasoning as the CREATE on
   // the way up.
-  private val dropDatabaseScript =
-    s"""mariadb -N -e "DROP DATABASE IF EXISTS $dbName; DROP USER IF EXISTS '$dbUser'@'%'; FLUSH PRIVILEGES;""""
+  private val dropDatabasePlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "wordpress-database-gone",
+      List(Resources.absentSqlDatabase("wordpress", List(dbName), dbUser))
+    )
 
   // Not package-owned, so purging nginx doesn't reliably clean these up:
   // /var/www/wordpress was never shipped by any package, and
@@ -69,7 +72,7 @@ object wordpress_teardown extends OrpheraClusterPlaybook:
     clusterPlaybook("wordpress-teardown")(
       stage("drop-wordpress-database", "tst3")
         .task(s"drop $dbName database and $dbUser on the Galera cluster")(
-          Task.RunCommand(List("sh", "-c", dropDatabaseScript))
+          Task.Apply(dropDatabasePlan)
         )
         .build,
 

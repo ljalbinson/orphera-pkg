@@ -38,6 +38,8 @@ func describeDatabaseAction(a *pb.DatabaseAction) string {
 		return "ensure databases " + strings.Join(x.Ensure.Databases, ",")
 	case *pb.DatabaseAction_Drop:
 		return "drop databases " + strings.Join(x.Drop.Databases, ",")
+	case *pb.DatabaseAction_EnsureUser:
+		return "ensure user " + x.EnsureUser.User
 	}
 	return "unknown action"
 }
@@ -95,6 +97,13 @@ func applyOneDatabase(a *pb.DatabaseAction) error {
 			return err
 		}
 		sql = dropSQL(d)
+	case *pb.DatabaseAction_EnsureUser:
+		u := sqlUserSpec{User: x.EnsureUser.User, Hosts: x.EnsureUser.Hosts,
+			Password: x.EnsureUser.Password, Privileges: x.EnsureUser.Privileges}
+		if err := u.validate(); err != nil {
+			return err
+		}
+		sql, secret = ensureUserSQL(u), u.Password
 	default:
 		return fmt.Errorf("an action this agent does not know")
 	}

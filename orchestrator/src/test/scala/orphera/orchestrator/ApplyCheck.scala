@@ -7546,6 +7546,69 @@ exit 3
       scala.util.Try(absentSqlDatabase("x", Nil, "u")).isFailure
     )
 
+    // A user on its own (exporter, health check)
+    val sqlu = sqlUser(
+      "exp",
+      "exporter",
+      pw,
+      List("localhost", "%"),
+      List("PROCESS", "SELECT")
+    )
+    check(
+      "sqlUser: read by the agent from the user's hosts and grants",
+      Apply
+        .probe(sqlu)
+        .contains(
+          Apply.Probe(
+            "sql_user",
+            "exporter",
+            "",
+            Map(
+              "password" -> pw.reveal,
+              "hosts" -> "localhost\n%",
+              "privileges" -> "PROCESS\nSELECT"
+            )
+          )
+        )
+    )
+    check(
+      "sqlUser: a difference means the agent ensures the user",
+      sqlFor(Map("exporter" -> Map("ok" -> "no", "why" -> "grants differ")), sqlu)._1 ==
+        Vector(
+          SqlChange.EnsureUser(
+            "exporter",
+            List("localhost", "%"),
+            pw.reveal,
+            List("PROCESS", "SELECT")
+          )
+        )
+    )
+    check(
+      "sqlUser: nothing differs means unchanged",
+      sqlFor(Map("exporter" -> Map("ok" -> "yes")), sqlu)._1.isEmpty
+    )
+    check(
+      "sqlUser: an agent without the call gets the statements as a script",
+      Apply
+        .sqlUserScript(sqlu match
+          case d: ApplyResource.SqlDatabase => d
+          case _                            => sys.error("not sql")
+        )
+        .contains("GRANT PROCESS, SELECT ON *.* TO 'exporter'@'%'")
+    )
+    check(
+      "sqlUser: read by script says ok=yes or ok=no",
+      observed(sqlu).contains("ok=")
+    )
+    check(
+      "sqlUser: a bad privilege, host or no host is refused",
+      List(
+        scala.util.Try(sqlUser("x", "u", pw, List("h"), List("ALL"))),
+        scala.util.Try(sqlUser("x", "u", pw, List("h'"), List("USAGE"))),
+        scala.util.Try(sqlUser("x", "u", pw, Nil, List("USAGE")))
+      ).forall(_.isFailure)
+    )
+
   private def absentContainerUnitsChecks(): Unit =
     val rs = absentContainerUnits(List("orphera-a" -> "a", "orphera-b" -> "b"))
     check(

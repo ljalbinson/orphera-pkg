@@ -93,8 +93,19 @@ object observability_extended extends OrpheraClusterPlaybook:
 
   // tst3 only — see header comment for why '@localhost' (not '@%') is
   // sufficient here, unlike clustercheckUser.
-  private val createExporterUserScript =
-    s"""mariadb -N -e "CREATE USER IF NOT EXISTS '$exporterUser'@'localhost' IDENTIFIED BY '${exporterPassword.reveal}'; GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO '$exporterUser'@'localhost'; FLUSH PRIVILEGES;""""
+  private val exporterUserPlan: ApplyPlan =
+    ApplyPlan.orFail(
+      "mysqld-exporter-user",
+      List(
+        Resources.sqlUser(
+          "exporter",
+          exporterUser,
+          exporterPassword,
+          List("localhost"),
+          List("PROCESS", "REPLICATION CLIENT", "SELECT")
+        )
+      )
+    )
 
   // tst3/tst4/tst5 only.
   //
@@ -123,7 +134,7 @@ object observability_extended extends OrpheraClusterPlaybook:
   // tst3/tst4/tst5 only ever install `prometheus-mysqld-exporter`, a
   // separate package that creates no such directory. The local unix
   // socket itself needs no extra grant beyond what
-  // createExporterUserScript already created — MariaDB's default Debian
+  // exporterUserPlan already created — MariaDB's default Debian
   // packaging leaves the socket file itself world-connectable, with
   // MariaDB's own user/grant system (not filesystem permissions) doing
   // the real access control, same as every other local-socket connection
@@ -293,7 +304,7 @@ object observability_extended extends OrpheraClusterPlaybook:
       // clustercheckUser in mariadb_haproxy_keepalived.scala.
       stage("create-mysqld-exporter-user", "tst3")
         .task("create the exporter MariaDB user (replicates cluster-wide)")(
-          Task.RunCommand(List("sh", "-c", createExporterUserScript))
+          Task.Apply(exporterUserPlan)
         )
         .build,
 

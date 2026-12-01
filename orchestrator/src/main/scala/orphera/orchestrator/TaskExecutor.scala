@@ -1073,7 +1073,14 @@ object TaskExecutor:
         timeout: Int
     ): IO[Unit] =
       env.applyDatabase(n, changes).handleErrorWith {
-        case e if NodeError.isUnimplemented(e) =>
+        case e
+            if NodeError.isUnimplemented(e) ||
+              (Option(e.getMessage).exists(
+                _.contains("an action this agent does not know")
+              ) && changes.exists {
+                case _: SqlChange.EnsureUser => true
+                case _                       => false
+              }) =>
           shell(label, fallback, timeout)
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
