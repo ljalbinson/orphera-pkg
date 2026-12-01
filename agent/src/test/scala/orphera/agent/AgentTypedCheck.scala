@@ -838,7 +838,12 @@ object AgentTypedCheck:
       val base = s"http://127.0.0.1:${server.getAddress.getPort}"
       def read(target: String, args: Map[String, String] = Map.empty) =
         Observe.item(
-          Observation(id = 1, kind = "http_answer", target = target, args = args)
+          Observation(
+            id = 1,
+            kind = "http_answer",
+            target = target,
+            args = args
+          )
         )
       def answered(target: String, args: Map[String, String] = Map.empty) =
         read(target, args).values.get("answered")
@@ -852,7 +857,8 @@ object AgentTypedCheck:
         "net: 404 is no answer unless listed",
         read(s"$base/missing").values.get("code").contains("404") &&
           answered(s"$base/missing").contains("no") &&
-          answered(s"$base/missing", Map("status" -> "200, 404")).contains("yes")
+          answered(s"$base/missing", Map("status" -> "200, 404"))
+            .contains("yes")
       )
       check(
         "net: a redirect is not followed",
@@ -897,7 +903,11 @@ object AgentTypedCheck:
           read(s"$base/ok", Map("resolve" -> "a:80:host"))
         ).forall(_.error.nonEmpty)
       )
-      val listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+      val listener = new java.net.ServerSocket(
+        0,
+        1,
+        java.net.InetAddress.getByName("127.0.0.1")
+      )
       val addr = s"127.0.0.1:${listener.getLocalPort}"
       def port(target: String) =
         Observe.item(Observation(id = 2, kind = "tcp_port", target = target))

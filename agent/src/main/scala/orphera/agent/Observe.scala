@@ -74,8 +74,8 @@ object Observe:
     case "openstack_security_group" =>
       TypedNeutron.observeSecurityGroup(it.target, it.args)
     case "openstack_image" => TypedGlance.observeImage(it.target, it.args)
-    case "http_answer" => TypedNet.observeHttp(it.target, it.args)
-    case "tcp_port"    => TypedNet.observeTcp(it.target)
+    case "http_answer"     => TypedNet.observeHttp(it.target, it.args)
+    case "tcp_port"        => TypedNet.observeTcp(it.target)
     case "rabbit_exists"   =>
       TypedRabbit.observeExists(it.target, it.args.getOrElse("user", ""))
     case other => fail(s"unknown kind of observation: '$other'")

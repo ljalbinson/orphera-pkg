@@ -7566,7 +7566,10 @@ object Apply:
             Difference(
               List("waited"),
               List(Action.Wait(w)),
-              kv.get("why").filter(_.nonEmpty).toList.map(x => s"no answer yet: $x")
+              kv.get("why")
+                .filter(_.nonEmpty)
+                .toList
+                .map(x => s"no answer yet: $x")
             )
           )
       case other => Left(s"unexpected state: $other")
@@ -9172,8 +9175,7 @@ object Apply:
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
-              _: ApplyResource.OpenstackImage |
-              _: ApplyResource.WaitFor |
+              _: ApplyResource.OpenstackImage | _: ApplyResource.WaitFor |
               _: ApplyResource.OpenstackNetwork |
               _: ApplyResource.OpenstackSecurityGroup |
               _: ApplyResource.ContainerAbsent |

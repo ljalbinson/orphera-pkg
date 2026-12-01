@@ -15,8 +15,8 @@ import Fixed.*
   * answers the way a description says (`http_answer`), and whether a TCP port
   * accepts a connection (`tcp_port`). Each call is one try; the orchestrator
   * repeats it until the answer is yes or its time is up. Only yes or no, the
-  * status code and a short reason come back, never the body. The same as the
-  * Go agent (`observenet.go`); keep the two the same.
+  * status code and a short reason come back, never the body. The same as the Go
+  * agent (`observenet.go`); keep the two the same.
   */
 object TypedNet:
 
@@ -87,7 +87,9 @@ object TypedNet:
   private def parseUrl(text: String): Url =
     val uri =
       try URI.create(text)
-      catch case _: IllegalArgumentException => fail(s"not an http or https URL: '$text'")
+      catch
+        case _: IllegalArgumentException =>
+          fail(s"not an http or https URL: '$text'")
     val scheme = Option(uri.getScheme).getOrElse("")
     val host = Option(uri.getHost).getOrElse("")
     if (scheme != "http" && scheme != "https") || host.isEmpty then
@@ -124,13 +126,17 @@ object TypedNet:
             .filter(p => p >= 1 && p <= 65535)
             .getOrElse(fail(s"resolve: not a port: '$port'"))
           if host.isEmpty || !isAddress(address) then
-            fail(s"resolve is host:port:address with an IP address, not '$text'")
+            fail(
+              s"resolve is host:port:address with an IP address, not '$text'"
+            )
           Some((host, n, address))
         case _ => fail(s"resolve is host:port:address, not '$text'")
 
   private def isAddress(s: String): Boolean =
     s.matches("""\d{1,3}(\.\d{1,3}){3}""") ||
-      (s.contains(":") && s.forall(c => c.isDigit || ":abcdefABCDEF.".contains(c)))
+      (s.contains(":") && s.forall(c =>
+        c.isDigit || ":abcdefABCDEF.".contains(c)
+      ))
 
   private def answer(
       u: Url,

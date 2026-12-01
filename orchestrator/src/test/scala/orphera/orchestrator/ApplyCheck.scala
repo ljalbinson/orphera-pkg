@@ -9163,7 +9163,9 @@ exit 3
       )
       check(
         "waitFor: the script that reads an answering endpoint says yes, one that does not says no",
-        runShell(Apply.observeScript(List(0 -> waitForHttp("ok", s"$base/ok"))))._2
+        runShell(
+          Apply.observeScript(List(0 -> waitForHttp("ok", s"$base/ok")))
+        )._2
           .contains("answered=yes") &&
           runShell(
             Apply.observeScript(List(0 -> waitForHttp("down", s"$base/down")))
@@ -9241,7 +9243,9 @@ exit 3
           .exists(_.target == "[::1]:8080")
     )
     def waitedFor(facts: Map[String, String], r: ApplyResource, dry: Boolean) =
-      val t = new WaitTarget(Map(Apply.probe(r).map(_.target).getOrElse("") -> facts))
+      val t = new WaitTarget(
+        Map(Apply.probe(r).map(_.target).getOrElse("") -> facts)
+      )
       val ran = applyTo(t, List(r), check = dry)
       (t.waited, ran)
     val answering = waitedFor(Map("answered" -> "yes"), typedHttp, false)
@@ -9278,7 +9282,9 @@ exit 3
       scala.util
         .Try(
           applyTo(
-            new TypedTarget(Map("https://x.test:5000/v3" -> Map("answered" -> "no"))),
+            new TypedTarget(
+              Map("https://x.test:5000/v3" -> Map("answered" -> "no"))
+            ),
             List(typedHttp)
           )
         )
