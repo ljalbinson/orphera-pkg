@@ -355,7 +355,7 @@ certificate may make it; the orchestrator's own `client.crt` has the policy's `d
 role but one with `all`. A role with `run` is root on the node. `orphera apply` reads with `observe` and `facts` and
 changes with `apply-files` (files, directories, links, lines, sysctl, modules), `apply-access` (users, groups, keys,
 mounts), `apply-software` (packages, services) and `apply-database` (the databases and user of a MariaDB node, from agent
-0.1.224), which the Go agent performs itself from a fixed list of actions, so a role can apply descriptions without `run`; only a `command` resource, or a guard on one, needs `run`.
+0.1.224, and a user on its own with server-wide privileges, from 0.1.234), which the Go agent performs itself from a fixed list of actions, so a role can apply descriptions without `run`; only a `command` resource, or a guard on one, needs `run`.
 `orphera issue-policy` will not place a policy that names one of these operations on an agent that predates it (it would
 refuse every call). `revoked:` lists serial
 numbers (in quotes, hexadecimal; `openssl x509 -noout -serial -in certs/operators/alice.crt`) to refuse before the

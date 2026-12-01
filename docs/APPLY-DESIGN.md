@@ -140,7 +140,7 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 
 `pythonVenv` (a virtualenv with packages), `gitCheckout` (a shallow clone of one branch), `requirePaths` (fail naming missing files or directories) and `pythonPackagesInImage` (packages installed with an image's own Python into a directory) are the install steps of the tools a node needs. Each is guarded by the file it makes, so a second run changes nothing.
 
-`certificateChain` (certificate plus CA as a chain, checked against the CA and the key) and `trustedCa` (a CA in the system trust store) are the install end of the certificate steps. The CA's private key stays on the Keystone node; the kinds that sign with it come later and run there.
+`certificateChain` (certificate plus CA as a chain, checked against the CA and the key) and `trustedCa` (a CA in the system trust store) are the install end of the certificate steps. The CA's private key stays on the Keystone node; the kinds that sign with it come later and run there. `absentTrustedCa(label, name)` is the reverse: it removes the CA's file from the trust store and rebuilds the store (the agent's `ApplyCerts`, from 0.1.235), so `keystone_teardown` needs no `run`.
 
 `x509Ca` makes a test CA once; `x509Certificate` makes a server key and a certificate signed by it and reissues the pair when the certificate stops fitting (no longer verifies, not for the key, a name missing, near its end). Both are for a lab: the CA's key sits on the node that signs.
 
@@ -151,6 +151,8 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 `mutualTlsCertificates` makes the two CAs and the client certificate Octavia's amphorae need (the CA keys protected by a passphrase); `copyForImageUser` copies files into a directory owned by the user a container image runs as, for services whose container refuses files it does not own.
 
 `sqlDatabase(label, databases, user, password, via)` and `absentSqlDatabase(label, databases, user)` describe MariaDB databases and their owner (and their removal) for a node where the `mariadb` client logs in as root. The guard of `sqlDatabase` is a real login as the user through `via`, so a dropped database or a changed password is put right by running it again; `absentSqlDatabase` runs when a database or the user exists, and also when MariaDB cannot be queried, so that a database that is down is not taken for "nothing to remove".
+
+`sqlUser(label, user, password, hosts, privileges)` describes a MariaDB user on its own, for each host (`%`, a name or an address), with the given server-wide privileges (USAGE, SELECT, PROCESS, REPLICATION CLIENT, REPLICATION SLAVE, SHOW DATABASES, SHOW VIEW): the exporter and health-check accounts. It is read by the agent (`sql_user`: the user, the password and the grants) and made through `ApplyDatabase` (agent 0.1.234), so `apply-database` is enough; an agent without the action gets the same statements as a script.
 
 `rabbitAccount(label, vhost, user, password)` and `absentRabbitAccount(label, vhost, user)` do the same for RabbitMQ: a vhost and its user with full permissions (and their removal), on the broker that runs as the `rabbitmq` container on the node. The guard is the vhost, a real authentication with the password and the permissions, so a rotated password is put right by running it again.
 
