@@ -124,8 +124,8 @@ resource is not a failure; the summary counts it (`3 skipped`).
 `waitForHttp` and `waitForPort` describe a wait instead of a script: the URL (or host and port), the status
 codes that count as an answer (`status = List(200, 300)`), the CA that signs it (`ca`), text the body must hold
 (`contains`), how long to wait (`timeout`, in seconds, polled every `interval`) and where to look when it does
-not come up (`hint`). They are a `command` underneath, so they report like one: `unchanged (unless: true)` when
-the endpoint already answers, `ran` after a wait, and a failure that names the URL and carries the hint when the
+not come up (`hint`). They are a typed resource (`wait[label]`): the agent answers one try (the ObserveNode reads `http_answer` and `tcp_port`, so a role with only `observe` can wait) and the orchestrator asks again every `interval` seconds until it answers or `timeout` is up; an agent older than 0.1.231 cannot read them, so redeploy it first (an agent with no ObserveNode at all runs the old shell loop). They report `unchanged` when
+the endpoint already answers, `changed: waited` after a wait, and a failure that names the URL and carries the hint when the
 time is up. Nothing is changed on the node. The generated shell is run against a local server by `ApplyCheck`.
 
 `pullImages(label, images, hint, timeout)` does the same for container images: the references to have on the node, a hint for where to look when one is wrong, and the time to allow. The guard is `podman image exists` for each reference; the run pulls only the missing ones, with the retry in `kolla.Pull`.

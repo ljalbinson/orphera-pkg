@@ -9016,9 +9016,11 @@ exit 3
     val port = server.getAddress.getPort
     val base = s"http://127.0.0.1:$port"
     def guard(r: ApplyResource): String = r match
+      case w: ApplyResource.WaitFor => w.fallback.unless
       case c: ApplyResource.Command => c.unless
       case other                    => s"not a command: $other"
     def body(r: ApplyResource): String = r match
+      case w: ApplyResource.WaitFor => w.fallback.run
       case c: ApplyResource.Command => c.run
       case other                    => s"not a command: $other"
     try
@@ -9160,6 +9162,14 @@ exit 3
         unsteady.toString
       )
       check(
+        "waitFor: the script that reads an answering endpoint says yes, one that does not says no",
+        runShell(Apply.observeScript(List(0 -> waitForHttp("ok", s"$base/ok"))))._2
+          .contains("answered=yes") &&
+          runShell(
+            Apply.observeScript(List(0 -> waitForHttp("down", s"$base/down")))
+          )._2.contains("answered=no")
+      )
+      check(
         "waitForPort: an open port answers",
         runShell(guard(waitForPort("port", "127.0.0.1", port)))._1 == 0
       )
@@ -9181,6 +9191,104 @@ exit 3
         closed.toString
       )
     finally server.stop(0)
+    // The typed form: one resource, read through the agent and waited for through it.
+    class WaitTarget(values: Map[String, Map[String, String]])
+        extends TypedTarget(values):
+      var waited: Vector[ApplyResource.WaitFor] = Vector.empty
+      override def waitFor(
+          label: String,
+          spec: ApplyResource.WaitFor
+      ): IO[Unit] = IO { waited :+= spec }
+    val typedHttp = waitForHttp(
+      "the api",
+      "https://x.test:5000/v3",
+      status = List(200, 300),
+      ca = "/etc/ca.crt",
+      contains = "version",
+      resolve = "x.test:5000:127.0.0.1",
+      alsoUrls = List("https://y.test/"),
+      timeout = 60,
+      interval = 3,
+      hint = "the log",
+      consecutive = 2
+    )
+    check(
+      "waitFor: one typed resource, named by its label",
+      typedHttp.id == "wait[the api]",
+      typedHttp.id
+    )
+    check(
+      "waitFor: the endpoint is read by the agent with the description in the arguments",
+      Apply
+        .probe(typedHttp)
+        .exists(p =>
+          p.kind == "http_answer" && p.target == "https://x.test:5000/v3" &&
+            p.args.get("status").contains("200,300") &&
+            p.args.get("ca").contains("/etc/ca.crt") &&
+            p.args.get("contains").contains("version") &&
+            p.args.get("resolve").contains("x.test:5000:127.0.0.1") &&
+            p.args.get("also").contains("https://y.test/")
+        ),
+      Apply.probe(typedHttp).toString
+    )
+    check(
+      "waitFor: a port is read as host:port, an IPv6 address in brackets",
+      Apply
+        .probe(waitForPort("p", "127.0.0.1", 8080))
+        .exists(p => p.kind == "tcp_port" && p.target == "127.0.0.1:8080") &&
+        Apply
+          .probe(waitForPort("p6", "::1", 8080))
+          .exists(_.target == "[::1]:8080")
+    )
+    def waitedFor(facts: Map[String, String], r: ApplyResource, dry: Boolean) =
+      val t = new WaitTarget(Map(Apply.probe(r).map(_.target).getOrElse("") -> facts))
+      val ran = applyTo(t, List(r), check = dry)
+      (t.waited, ran)
+    val answering = waitedFor(Map("answered" -> "yes"), typedHttp, false)
+    check(
+      "waitFor: an endpoint that already answers is unchanged and not waited for",
+      answering._1.isEmpty &&
+        outcome(answering._2.report, typedHttp.id)
+          .exists(_.isInstanceOf[ApplyOutcome.Unchanged])
+    )
+    val silent =
+      waitedFor(Map("answered" -> "no", "why" -> "refused"), typedHttp, false)
+    check(
+      "waitFor: one that does not is waited for, through the agent",
+      silent._1 == Vector(typedHttp) &&
+        outcome(silent._2.report, typedHttp.id)
+          .exists(_.isInstanceOf[ApplyOutcome.Changed])
+    )
+    val checked =
+      waitedFor(Map("answered" -> "no", "why" -> "refused"), typedHttp, true)
+    check(
+      "waitFor: a check waits for nothing and says it would change",
+      checked._1.isEmpty &&
+        outcome(checked._2.report, typedHttp.id)
+          .exists(_.isInstanceOf[ApplyOutcome.WouldChange])
+    )
+    val openPort = waitForPort("p", "127.0.0.1", 8080)
+    check(
+      "waitFor: an open port is an answer, a closed one is waited for",
+      waitedFor(Map("open" -> "yes"), openPort, false)._1.isEmpty &&
+        waitedFor(Map("open" -> "no"), openPort, false)._1 == Vector(openPort)
+    )
+    check(
+      "waitFor: an agent without the call is given the shell loop",
+      scala.util
+        .Try(
+          applyTo(
+            new TypedTarget(Map("https://x.test:5000/v3" -> Map("answered" -> "no"))),
+            List(typedHttp)
+          )
+        )
+        .toOption
+        .exists(_.lines.mkString("\n").contains("a script ran:"))
+    )
+    check(
+      "waitFor: a body text that is not ASCII is refused",
+      scala.util.Try(waitForHttp("x", "http://h/", contains = "pä")).isFailure
+    )
     def guard2(r: ApplyResource): String = r match
       case c: ApplyResource.Command => c.unless
       case other                    => s"not a command: $other"

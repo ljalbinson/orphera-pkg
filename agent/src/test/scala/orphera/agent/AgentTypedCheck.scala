@@ -813,6 +813,111 @@ object AgentTypedCheck:
       Policy.operationOf("ApplyOpenstack").contains("apply-openstack")
     )
 
+  /** The reads of a wait: an HTTP endpoint that answers, a TCP port that
+    * accepts. The TLS side is covered by the Go agent's tests.
+    */
+  private def netChecks(): Unit =
+    val server = com.sun.net.httpserver.HttpServer
+      .create(new java.net.InetSocketAddress("127.0.0.1", 0), 0)
+    def reply(path: String, code: Int, text: String, location: String = "") =
+      server.createContext(
+        path,
+        exchange =>
+          val bytes = text.getBytes(StandardCharsets.UTF_8)
+          if location.nonEmpty then
+            exchange.getResponseHeaders.add("Location", location)
+          exchange.sendResponseHeaders(code, bytes.length.toLong)
+          exchange.getResponseBody.write(bytes)
+          exchange.close()
+      )
+    reply("/ok", 200, "service is READY now")
+    reply("/missing", 404, "no")
+    reply("/moved", 302, "", "/ok")
+    server.start()
+    try
+      val base = s"http://127.0.0.1:${server.getAddress.getPort}"
+      def read(target: String, args: Map[String, String] = Map.empty) =
+        Observe.item(
+          Observation(id = 1, kind = "http_answer", target = target, args = args)
+        )
+      def answered(target: String, args: Map[String, String] = Map.empty) =
+        read(target, args).values.get("answered")
+      check(
+        "net: an endpoint that answers 200 is answered",
+        read(s"$base/ok").values ==
+          Map("answered" -> "yes", "code" -> "200", "why" -> ""),
+        read(s"$base/ok").toString
+      )
+      check(
+        "net: 404 is no answer unless listed",
+        read(s"$base/missing").values.get("code").contains("404") &&
+          answered(s"$base/missing").contains("no") &&
+          answered(s"$base/missing", Map("status" -> "200, 404")).contains("yes")
+      )
+      check(
+        "net: a redirect is not followed",
+        read(s"$base/moved").values.get("code").contains("302") &&
+          answered(s"$base/moved").contains("no") &&
+          answered(s"$base/moved", Map("status" -> "302")).contains("yes")
+      )
+      check(
+        "net: the body must hold the text",
+        answered(s"$base/ok", Map("contains" -> "READY")).contains("yes") &&
+          answered(s"$base/ok", Map("contains" -> "BROKEN")).contains("no")
+      )
+      check(
+        "net: any of several URLs answering counts",
+        answered(s"$base/missing", Map("also" -> s"$base/ok")).contains("yes")
+      )
+      check(
+        "net: resolve sends a name to the address given",
+        answered(
+          s"http://svc.test:${server.getAddress.getPort}/ok",
+          Map("resolve" -> s"svc.test:${server.getAddress.getPort}:127.0.0.1")
+        ).contains("yes")
+      )
+      check(
+        "net: a CA file that is not there is no answer, not an error",
+        read(s"$base/ok", Map("ca" -> "/no/such/ca.crt")).values
+          .get("answered")
+          .contains("no")
+      )
+      check(
+        "net: nothing listening is no answer",
+        answered("http://127.0.0.1:1/").contains("no")
+      )
+      check(
+        "net: a bad description is an error",
+        List(
+          read("ftp://x/"),
+          read(s"$base/ok", Map("status" -> "ok")),
+          read(s"$base/ok", Map("status" -> "99")),
+          read(s"$base/ok", Map("contains" -> "p\u00e4")),
+          read(s"$base/ok", Map("resolve" -> "a:b")),
+          read(s"$base/ok", Map("resolve" -> "a:80:host"))
+        ).forall(_.error.nonEmpty)
+      )
+      val listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+      val addr = s"127.0.0.1:${listener.getLocalPort}"
+      def port(target: String) =
+        Observe.item(Observation(id = 2, kind = "tcp_port", target = target))
+      check(
+        "net: a listening port is open",
+        port(addr).values.get("open").contains("yes"),
+        port(addr).toString
+      )
+      listener.close()
+      check(
+        "net: a closed port is not open",
+        port(addr).values.get("open").contains("no")
+      )
+      check(
+        "net: a bad host or port is an error",
+        List("127.0.0.1", ":80", "a b:80", "h:0", "h:99999", "h:x", "h;rm:80")
+          .forall(t => port(t).error.nonEmpty)
+      )
+    finally server.stop(0)
+
   private def glanceChecks(): Unit =
     def access(url: String, admin: String = "adminpw"): Option[KeystoneAccess] =
       Some(KeystoneAccess(url = url, adminPassword = admin))
@@ -2438,6 +2543,7 @@ object AgentTypedCheck:
     openstackChecks()
     neutronChecks()
     glanceChecks()
+    netChecks()
 
     // Path limits
     Files.createDirectories(dir.resolve("allowed"))

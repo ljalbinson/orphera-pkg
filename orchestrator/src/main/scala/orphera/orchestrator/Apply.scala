@@ -422,6 +422,32 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A wait for an HTTP(S) endpoint or a TCP port. The agent answers one try
+    * (`http_answer` or `tcp_port`, an ObserveNode read, so a role that may only
+    * look can wait) and the orchestrator repeats it every `interval` seconds
+    * for up to `timeout`; with `consecutive` above one the answer must come
+    * that many times in a row. It changes nothing: an endpoint that already
+    * answers is `unchanged`. `fallback` is the shell loop an agent without
+    * ObserveNode runs.
+    */
+  final case class WaitFor(
+      label: String,
+      what: String,
+      kind: String,
+      target: String,
+      args: Map[String, String],
+      timeout: Int,
+      interval: Int,
+      hint: String,
+      consecutive: Int,
+      fallback: Command,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"wait[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A Neutron network of `project`, present or gone, with at most one IPv4
     * subnet. The agent calls Neutron itself (ApplyOpenstack,
     * `apply-openstack`); an agent without it gets the Python script, run from
@@ -5720,13 +5746,35 @@ esac
           .quote(
             u
           )}); CODE=$$(printf '%s' "$$OUT" | tail -n 1); ${body}case "$$CODE" in $codes) true;; *) false;; esac"""
+    require(
+      contains.forall(c => c >= ' ' && c <= '~'),
+      s"waitForHttp needs printable ASCII for the text of the body, not '$contains'"
+    )
     val urls = url :: alsoUrls
     val check =
       if alsoUrls.isEmpty then probe(url)
       else urls.map(u => s"{ ${probe(u)}; }").mkString(" || ")
     val what =
       if alsoUrls.isEmpty then url else urls.mkString(" or ")
-    waiting(label, check, what, timeout, interval, hint, consecutive)
+    val args = List(
+      "also" -> alsoUrls.mkString("\n"),
+      "status" -> status.mkString(","),
+      "ca" -> ca,
+      "resolve" -> resolve,
+      "contains" -> contains
+    ).filter(_._2.nonEmpty).toMap
+    waiting(
+      label,
+      check,
+      what,
+      timeout,
+      interval,
+      hint,
+      consecutive,
+      "http_answer",
+      url,
+      args
+    )
 
   /** Waits until RabbitMQ in a container reports that it is running, as a
     * description: `podman exec <container> rabbitmq-diagnostics -q
@@ -5751,7 +5799,14 @@ esac
     )
     val check =
       s"podman exec $container rabbitmq-diagnostics -q check_running >/dev/null 2>&1"
-    waiting(label, check, s"RabbitMQ in $container", timeout, interval, hint)
+    waitingCommand(
+      label,
+      check,
+      s"RabbitMQ in $container",
+      timeout,
+      interval,
+      hint
+    )
 
   /** Waits until a TCP port accepts a connection, as a description (see
     * `waitForHttp`).
@@ -5777,7 +5832,19 @@ esac
     )
     val probe = s"exec 3<>/dev/tcp/$host/$port"
     val check = s"timeout 3 bash -c ${Apply.quote(probe)} >/dev/null 2>&1"
-    waiting(label, check, s"$host:$port", timeout, interval, hint)
+    val where = if host.contains(":") then s"[$host]:$port" else s"$host:$port"
+    waiting(
+      label,
+      check,
+      s"$host:$port",
+      timeout,
+      interval,
+      hint,
+      1,
+      "tcp_port",
+      where,
+      Map.empty
+    )
 
   private def waiting(
       label: String,
@@ -5786,8 +5853,34 @@ esac
       timeout: Int,
       interval: Int,
       hint: String,
-      consecutive: Int = 1
+      consecutive: Int,
+      kind: String,
+      target: String,
+      args: Map[String, String]
   ): ApplyResource =
+    ApplyResource.WaitFor(
+      label,
+      what,
+      kind,
+      target,
+      args,
+      timeout,
+      interval,
+      hint,
+      consecutive,
+      waitingCommand(label, check, what, timeout, interval, hint, consecutive)
+    )
+
+  /** The shell loop of a wait: what an agent without ObserveNode runs. */
+  private def waitingCommand(
+      label: String,
+      check: String,
+      what: String,
+      timeout: Int,
+      interval: Int,
+      hint: String,
+      consecutive: Int = 1
+  ): ApplyResource.Command =
     val tries = (timeout + interval - 1) / interval
     val failure =
       s"$label: no answer from $what after $timeout s" +
@@ -5810,10 +5903,13 @@ esac
          |echo ${Apply.quote(failure)} >&2
          |exit 1""".stripMargin
     // Each try may take its 10 s of curl or 3 s of connect on top of the pause.
-    command(
+    ApplyResource.Command(
       label,
       run,
+      onlyIf = "",
       unless = check,
+      creates = "",
+      onChangeOnly = false,
       timeout = tries * (interval + 10) + 30
     )
 
@@ -6350,6 +6446,15 @@ trait ApplyTarget:
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
 
+  /** Waits for what `spec` describes: the agent is asked every `interval`
+    * seconds (`ObserveNode`) until it answers; with no `ObserveNode` the shell
+    * loop of `spec.fallback` runs.
+    */
+  def waitFor(
+      label: String,
+      spec: ApplyResource.WaitFor
+  ): IO[Unit] = shell(label, spec.fallback.run, spec.fallback.timeout)
+
   /** The same for Nova flavors and key pairs (`ApplyOpenstack`). */
   def openstack(
       label: String,
@@ -6496,6 +6601,11 @@ object Apply:
 
     /** The same through `ApplyOpenstack`. */
     case Openstack(changes: List[OpenstackChange], fallback: String)
+
+    /** A wait: the agent is asked until it answers (`ObserveNode`), or the
+      * shell loop of the resource runs on an agent without it.
+      */
+    case Wait(spec: ApplyResource.WaitFor)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -6850,6 +6960,7 @@ object Apply:
           case f: OpenstackFlavor        => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair       => IO.pure(compareKeypair(k, seen))
           case i: OpenstackImage         => IO.pure(compareImage(i, seen))
+          case w: WaitFor                => IO.pure(compareWait(w, seen))
           case n: OpenstackNetwork       => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
             IO.pure(compareSecurityGroup(g, seen))
@@ -7438,6 +7549,24 @@ object Apply:
               None
             )
           case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
+  private def compareWait(
+      w: ApplyResource.WaitFor,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) =>
+        if kv.get("answered").orElse(kv.get("open")).contains("yes") then
+          Right(NoDifference)
+        else
+          Right(
+            Difference(
+              List("waited"),
+              List(Action.Wait(w)),
+              kv.get("why").filter(_.nonEmpty).toList.map(x => s"no answer yet: $x")
+            )
+          )
       case other => Left(s"unexpected state: $other")
 
   private def compareNetwork(
@@ -8312,6 +8441,8 @@ object Apply:
                                     k.timeout
                                   case i: ApplyResource.OpenstackImage =>
                                     i.timeout
+                                  case w: ApplyResource.WaitFor =>
+                                    w.fallback.timeout
                                   case n: ApplyResource.OpenstackNetwork =>
                                     n.timeout
                                   case g: ApplyResource.OpenstackSecurityGroup =>
@@ -8365,6 +8496,8 @@ object Apply:
                                       fallback,
                                       timeout
                                     )
+                                  case Action.Wait(w) =>
+                                    target.waitFor(r.id, w)
                                   case Action.Database(changes, fallback) =>
                                     target.database(
                                       r.id,
@@ -8628,6 +8761,10 @@ object Apply:
       s"""echo '$Marker$i'
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo $yes; else echo $no; fi""".stripMargin
+    def waitObs(i: Int, w: ApplyResource.WaitFor): String =
+      s"""echo '$Marker$i'
+         |if { ${w.fallback.unless}; } >/dev/null 2>&1
+         |then echo answered=yes; else echo answered=no; fi""".stripMargin
     def networkObs(i: Int, n: ApplyResource.OpenstackNetwork): String =
       val script = Resources.openstackNetworkScript(n)
       // As for a flavor: an agent without the typed read cannot tell a
@@ -8671,6 +8808,7 @@ object Apply:
       case (i, f: ApplyResource.OpenstackFlavor)        => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair)       => keypairObs(i, k)
       case (i, img: ApplyResource.OpenstackImage)       => imageObs(i, img)
+      case (i, w: ApplyResource.WaitFor)                => waitObs(i, w)
       case (i, n: ApplyResource.OpenstackNetwork)       => networkObs(i, n)
       case (i, g: ApplyResource.OpenstackSecurityGroup) =>
         securityGroupObs(i, g)
@@ -8826,6 +8964,8 @@ object Apply:
             .flatten
         )
       )
+    case w: ApplyResource.WaitFor =>
+      Some(Probe(w.kind, w.target, "", w.args))
     case i: ApplyResource.OpenstackImage =>
       Some(
         Probe(
@@ -9031,6 +9171,7 @@ object Apply:
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
               _: ApplyResource.OpenstackImage |
+              _: ApplyResource.WaitFor |
               _: ApplyResource.OpenstackNetwork |
               _: ApplyResource.OpenstackSecurityGroup |
               _: ApplyResource.ContainerAbsent |

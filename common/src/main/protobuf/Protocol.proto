@@ -253,7 +253,15 @@ message Event {
 // disk format and the properties) args has ca, admin_password, name, tags (comma
 // separated), visibility, disk_format and properties (one key=value per line);
 // the values are exists and matches. A cloud that cannot be reached is no to
-// both, with why.
+// both, with why. For http_answer (one try of a wait: does an HTTP(S) endpoint
+// answer as wanted) target is the URL and args has also (more URLs, one per
+// line; any one answering counts), status (comma separated codes, default 200),
+// ca (the CA file on the node), resolve (host:port:address, as curl --resolve)
+// and contains (text the body must hold, printable ASCII); a redirect is not
+// followed; the values are answered yes/no, code and why (a server that does
+// not answer is no, with why; the body never comes back). For tcp_port (does a
+// TCP port accept a connection) target is host:port; the values are open yes/no
+// and why.
 message Observation {
   int32 id = 1;
   string kind = 2;

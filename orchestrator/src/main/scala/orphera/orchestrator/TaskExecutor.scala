@@ -969,6 +969,39 @@ object TaskExecutor:
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
 
+    // A wait is the agent's answer (one try per ObserveNode read) asked again
+    // every `interval` seconds, so a role that may only observe can wait; an
+    // agent without ObserveNode runs the shell loop instead.
+    override def waitFor(label: String, spec: ApplyResource.WaitFor): IO[Unit] =
+      val probe = Apply.probe(spec).map(p => List((0, p))).getOrElse(Nil)
+      val tries = (spec.timeout + spec.interval - 1) / spec.interval
+      def answered(kv: Map[String, String]): Boolean =
+        kv.get("answered").orElse(kv.get("open")).contains("yes")
+      def gaveUp(why: String): RuntimeException =
+        new RuntimeException(
+          s"$label: no answer from ${spec.what} after ${spec.timeout} s" +
+            (if spec.hint.isEmpty then "" else s" - ${spec.hint}") +
+            (if why.isEmpty then "" else s" (last answer: $why)")
+        )
+      def loop(tryNo: Int, inARow: Int): IO[Unit] =
+        env.observe(n, probe).flatMap { (read, bad) =>
+          bad.get(0) match
+            case Some(said) =>
+              IO.raiseError(new RuntimeException(s"$label: $said"))
+            case None =>
+              val kv = read.getOrElse(0, Map.empty[String, String])
+              val row = if answered(kv) then inARow + 1 else 0
+              if row >= spec.consecutive then IO.unit
+              else if tryNo >= tries then
+                IO.raiseError(gaveUp(kv.getOrElse("why", "")))
+              else IO.sleep(spec.interval.seconds) >> loop(tryNo + 1, row)
+        }
+      loop(1, 0).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          shell(label, spec.fallback.run, spec.fallback.timeout)
+        case e => IO.raiseError(e)
+      }
+
     override def openstack(
         label: String,
         changes: List[OpenstackChange],
