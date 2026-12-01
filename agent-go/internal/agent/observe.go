@@ -61,6 +61,10 @@ func observePaths(it *pb.Observation) []string {
 		if it.Extra != "" {
 			return []string{it.Extra}
 		}
+	case "x509_ca", "x509_server_cert", "x509_request", "x509_signed", "x509_chain", "trusted_ca", "server_ca":
+		if a := certObservation(it.Kind, it.Target, it.Args); a != nil {
+			return certActionPaths(a)
+		}
 	}
 	return nil
 }
@@ -132,6 +136,8 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeHTTPAnswer(it.Target, it.Args)
 	case "tcp_port":
 		return observeTCPPort(it.Target)
+	case "x509_ca", "x509_server_cert", "x509_request", "x509_signed", "x509_chain", "trusted_ca", "server_ca":
+		return observeCert(it.Kind, it.Target, it.Args)
 	}
 	return nil, fmt.Errorf("unknown kind of observation: %q", it.Kind)
 }

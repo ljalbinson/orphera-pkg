@@ -26,7 +26,7 @@ import (
 //	default_role admin            # the role of a certificate with no role in it
 //	role viewer facts,version     # operations, comma-separated
 //	role deployer copy,fetch
-//	paths deployer /etc/ceph/,/srv/   # the calls that name a file (copy, check-file, fetch, observe, apply-files, apply-access, apply-openstack) only under these
+//	paths deployer /etc/ceph/,/srv/   # the calls that name a file (copy, check-file, fetch, observe, apply-files, apply-access, apply-openstack, apply-certs) only under these
 //	role admin all
 //
 // A node with no policy file allows every call, as before. With one, a call is
@@ -57,6 +57,7 @@ var Operations = map[string][]string{
 	"apply-containers": {"ApplyContainers"},
 	"apply-keystone":   {"ApplyKeystone"},
 	"apply-openstack":  {"ApplyOpenstack"},
+	"apply-certs":      {"ApplyCerts"},
 	"fetch":            {"RemoteFetchFile"},
 	"copy":             {"CopyFile", "CheckFile"},
 	"packages":         {"Install", "Remove", "RunAutoRemove", "RunDistUpgrade", "InstallDebPackage"},

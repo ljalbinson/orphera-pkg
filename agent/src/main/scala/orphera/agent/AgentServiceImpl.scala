@@ -190,6 +190,20 @@ class AgentServiceImpl(
     PathLimits.check(ctx, TypedGlance.paths(actions)) >>
       IO.blocking(TypedOpenstack.apply(actions))
 
+  /** Keys and certificates are made by the Go agent only; this one answers
+    * UNIMPLEMENTED, as an older agent does, and the orchestrator runs its
+    * script instead.
+    */
+  def applyCerts(
+      request: ApplyCertsRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.raiseError(
+      io.grpc.Status.UNIMPLEMENTED
+        .withDescription("ApplyCerts is not implemented by this agent")
+        .asRuntimeException()
+    )
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

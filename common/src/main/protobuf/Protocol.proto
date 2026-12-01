@@ -261,7 +261,11 @@ message Event {
 // followed; the values are answered yes/no, code and why (a server that does
 // not answer is no, with why; the body never comes back). For tcp_port (does a
 // TCP port accept a connection) target is host:port; the values are open yes/no
-// and why.
+// and why. The certificate kinds (x509_ca, x509_server_cert, x509_request,
+// x509_signed, x509_chain, trusted_ca, server_ca) take the fields of the
+// matching ApplyCerts action as args (names newline-joined) and answer ok
+// yes/no and why; x509_ca's target is the directory, the others' their first
+// path.
 message Observation {
   int32 id = 1;
   string kind = 2;
@@ -812,6 +816,99 @@ message ApplyOpenstackRequest {
   repeated OpenstackAction actions = 1;
 }
 
+// ApplyCerts: keys, certificate authorities and certificates, made by the agent
+// itself with its own crypto (no openssl and no script on the node, and a
+// private key never leaves it), or the system's trust store changed. Each
+// action does nothing when its files are already as described. Paths are
+// absolute; the agent refuses its own directory and the paths a role may not
+// reach. Names are DNS names and IPv4 addresses.
+message EnsureCa {
+  string dir = 1;          // ca.key (0600) and ca.crt (0644) are made in it
+  string common_name = 2;
+  int32 days = 3;
+  int32 key_bits = 4;      // 2048, 3072 or 4096
+}
+
+message EnsureServerCertificate {
+  string key = 1;
+  string cert = 2;
+  string ca_cert = 3;
+  string ca_key = 4;
+  string common_name = 5;
+  repeated string dns_names = 6;
+  repeated string ip_addresses = 7;
+  int32 days = 8;
+  int32 renew_days = 9;
+  int32 key_bits = 10;
+}
+
+message EnsureCertificateRequest {
+  string key = 1;          // made once, kept
+  string csr = 2;
+  string common_name = 3;
+  int32 key_bits = 4;
+  string key_mode = 5;     // octal, "" is 0600
+  string csr_mode = 6;     // octal, "" is 0644
+}
+
+message SignCertificateRequest {
+  string csr = 1;
+  string cert = 2;
+  string ca_cert = 3;
+  string ca_key = 4;
+  string ca_copy = 5;      // the CA certificate is also put here, if not ""
+  repeated string dns_names = 6;
+  repeated string ip_addresses = 7;
+  int32 days = 8;
+  int32 renew_days = 9;
+  bool sub_ca = 10;        // a CA certificate (path length 0), with no names
+}
+
+message EnsureCertificateChain {
+  string cert = 1;
+  string ca = 2;
+  string chain = 3;        // cert followed by ca
+  string key = 4;          // if not "", cert must be for this key
+  string ca_copy = 5;
+  string chain_mode = 6;   // octal, "" is 0644
+}
+
+message TrustCa {
+  string ca = 1;
+  string name = 2;         // the file name in the trust store, without .crt
+  string anchors_deb = 3;  // "" is /usr/local/share/ca-certificates
+  string anchors_rpm = 4;  // "" is /etc/pki/ca-trust/source/anchors
+}
+
+// FetchServerCa: the last certificate a TLS server presents (leaf + CA) is
+// taken as its CA on first use, checked against the leaf and as self-signed,
+// written to ca_file and, if trust, put in the trust store.
+message FetchServerCa {
+  string host = 1;
+  int32 port = 2;
+  string ca_file = 3;
+  bool trust = 4;
+  string hint = 5;
+  string anchors_deb = 6;
+  string anchors_rpm = 7;
+}
+
+message CertAction {
+  oneof action {
+    EnsureCa ensure_ca = 1;
+    EnsureServerCertificate ensure_server_certificate = 2;
+    EnsureCertificateRequest ensure_request = 3;
+    SignCertificateRequest sign_request = 4;
+    EnsureCertificateChain ensure_chain = 5;
+    TrustCa trust_ca = 6;
+    FetchServerCa fetch_server_ca = 7;
+  }
+}
+
+message ApplyCertsRequest {
+  repeated CertAction actions = 1;
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -839,5 +936,6 @@ service Agent {
   rpc ApplyContainers(ApplyContainersRequest) returns (ApplyReply);
   rpc ApplyKeystone(ApplyKeystoneRequest) returns (ApplyReply);
   rpc ApplyOpenstack(ApplyOpenstackRequest) returns (ApplyReply);
+  rpc ApplyCerts(ApplyCertsRequest) returns (ApplyReply);
 }
 

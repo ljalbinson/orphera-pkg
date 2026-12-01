@@ -193,7 +193,8 @@ object AccessPolicy:
     "observe",
     "apply-files",
     "apply-access",
-    "apply-openstack"
+    "apply-openstack",
+    "apply-certs"
   )
 
   private def validPath(p: String): Boolean =
@@ -522,7 +523,8 @@ object AccessPolicy:
     "apply-rabbit" -> "0.1.225",
     "apply-containers" -> "0.1.226",
     "apply-keystone" -> "0.1.227",
-    "apply-openstack" -> "0.1.228"
+    "apply-openstack" -> "0.1.228",
+    "apply-certs" -> "0.1.232"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of

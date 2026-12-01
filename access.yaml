@@ -14,7 +14,7 @@
 # issue-policy refuses a node whose agent does not know one the policy names.
 #
 # Operations: facts version uptime thread-info check-file observe apply-files
-#             apply-access apply-software apply-database apply-rabbit apply-containers apply-keystone apply-openstack fetch copy packages run reboot
+#             apply-access apply-software apply-database apply-rabbit apply-containers apply-keystone apply-openstack apply-certs fetch copy packages run reboot
 #             shutdown network, or all.
 
 # The role of a certificate with no role in it: the orchestrator's own
