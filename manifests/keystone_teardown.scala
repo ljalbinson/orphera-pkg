@@ -7,7 +7,8 @@ import orphera.orchestrator.*
 // keystone database and user on the Galera cluster (tst3), then stops and
 // removes the container, its systemd unit, the config, keys, logs, the test CA
 // and its system-trust entry from the Keystone node (tst6). podman itself is
-// left installed.
+// left installed. No `command`: the trust entry goes by the agent's own call
+// (`absentTrustedCa`, ApplyCerts), so a role needs `apply-certs` and not `run`.
 //
 //   orphera apply keystone_teardown.scala --check
 //   orphera apply keystone_teardown.scala
@@ -28,14 +29,6 @@ object keystone_teardown extends OrpheraApply:
 
   override def nodes: List[String] = List(dbNode, node)
 
-  // The system's trust store is rebuilt only when the test CA was there to remove.
-  private val updateTrustScript =
-    """if command -v update-ca-certificates >/dev/null 2>&1; then
-      |  update-ca-certificates --fresh
-      |elif command -v update-ca-trust >/dev/null 2>&1; then
-      |  update-ca-trust
-      |fi""".stripMargin
-
   def describe(target: Node): List[ApplyResource] =
     if target.name == dbNode then
       List(
@@ -47,12 +40,10 @@ object keystone_teardown extends OrpheraApply:
       )
     else
       val stopped = absentContainerUnits(List(unit -> "keystone"))
-      val updateTrust = command(
-        "rebuild the system CA trust after the test CA is gone",
-        updateTrustScript,
-        onChangeOnly = true,
-        timeout = 120
-      )
+      // The test CA leaves the system's trust store (both the Debian and the Red Hat directory), which is then rebuilt, by the
+      // agent itself (ApplyCerts).
+      val trustGone =
+        absentTrustedCa("remove the test CA from the system CA trust")
       // Keystone's configuration, keys and logs, the admin token helper and the test CA in the trust store (the
       // path is the Debian one or the Red Hat one).
       val cleaned = List(
@@ -60,12 +51,8 @@ object keystone_teardown extends OrpheraApply:
         absentDirectory("/etc/kolla/keystone-ca", recursive = true),
         absentDirectory("/var/lib/orphera/keystone", recursive = true),
         absentDirectory("/var/log/kolla/keystone", recursive = true),
-        absentFile("/usr/local/sbin/keystone-admin-token"),
-        absentFile("/usr/local/share/ca-certificates/orphera-test-ca.crt")
-          .notifies(updateTrust),
-        absentFile("/etc/pki/ca-trust/source/anchors/orphera-test-ca.crt")
-          .notifies(updateTrust)
+        absentFile("/usr/local/sbin/keystone-admin-token")
       ).map(_.after(stopped*))
       val image_ =
         absentContainerImage("remove the keystone image", image).after(stopped*)
-      stopped ++ cleaned ++ List(updateTrust.after(cleaned*), image_)
+      stopped ++ cleaned ++ List(trustGone.after(cleaned*), image_)

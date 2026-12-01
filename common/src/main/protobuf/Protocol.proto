@@ -895,6 +895,7 @@ message TrustCa {
   string name = 2;         // the file name in the trust store, without .crt
   string anchors_deb = 3;  // "" is /usr/local/share/ca-certificates
   string anchors_rpm = 4;  // "" is /etc/pki/ca-trust/source/anchors
+  bool absent = 5;         // the file is not in the trust store (ca is not used); the store is rebuilt after one is removed
 }
 
 // FetchServerCa: the last certificate a TLS server presents (leaf + CA) is

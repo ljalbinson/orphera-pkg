@@ -39,6 +39,7 @@ var (
 	trustAnchorsRpm  = "/etc/pki/ca-trust/source/anchors"
 	debTrustTool     = func() bool { _, err := exec.LookPath("update-ca-certificates"); return err == nil }
 	refreshTrust     = runTrustRefresh
+	refreshTrustGone = runTrustRefreshFresh
 	serverCaTimeout  = 10 * time.Second
 	certNotBeforeLag = 5 * time.Minute
 )
@@ -83,6 +84,8 @@ type chainSpec struct {
 
 type trustSpec struct {
 	Ca, Name, AnchorsDeb, AnchorsRpm string
+	// Absent: the file Name is not in the trust store (Ca is not used).
+	Absent bool
 }
 
 type serverCaSpec struct {
@@ -277,7 +280,13 @@ func (c chainSpec) validate() error {
 }
 
 func (t trustSpec) validate() error {
-	if err := needCleanPath("ca", t.Ca); err != nil {
+	if t.Absent {
+		if t.Ca != "" {
+			if err := needCleanPath("ca", t.Ca); err != nil {
+				return err
+			}
+		}
+	} else if err := needCleanPath("ca", t.Ca); err != nil {
 		return err
 	}
 	if !nameCA.MatchString(t.Name) {
@@ -905,14 +914,24 @@ func trustTarget(deb bool, anchorsDeb, anchorsRpm, name string) string {
 	return filepath.Join(anchorsRpm, name+".crt")
 }
 
-func runTrustRefresh(deb bool) error {
+func runTrustRefresh(deb bool) error { return runTrustTool(deb, false) }
+
+// runTrustRefreshFresh rebuilds the store after a certificate was removed:
+// update-ca-certificates keeps the links of a removed anchor unless --fresh.
+func runTrustRefreshFresh(deb bool) error { return runTrustTool(deb, true) }
+
+func runTrustTool(deb, fresh bool) error {
 	prog := "update-ca-trust"
+	var args []string
 	if deb {
 		prog = "update-ca-certificates"
+		if fresh {
+			args = []string{"--fresh"}
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, prog).CombinedOutput()
+	out, err := exec.CommandContext(ctx, prog, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%s: %v: %s", prog, err, strings.TrimSpace(string(out)))
 	}
@@ -920,6 +939,13 @@ func runTrustRefresh(deb bool) error {
 }
 
 func checkTrusted(t trustSpec) (bool, string) {
+	if t.Absent {
+		target := trustTarget(debTrustTool(), t.AnchorsDeb, t.AnchorsRpm, t.Name)
+		if _, err := os.Stat(target); err == nil {
+			return false, target + " is still in the trust store"
+		}
+		return true, ""
+	}
 	_, caBytes, err := readCert(t.Ca)
 	if err != nil {
 		return false, "no CA certificate " + t.Ca
@@ -938,6 +964,14 @@ func ensureTrusted(t trustSpec) error {
 	}
 	if ok, _ := checkTrusted(t); ok {
 		return nil
+	}
+	if t.Absent {
+		deb := debTrustTool()
+		target := trustTarget(deb, t.AnchorsDeb, t.AnchorsRpm, t.Name)
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return refreshTrustGone(deb)
 	}
 	_, caBytes, err := readCert(t.Ca)
 	if err != nil {

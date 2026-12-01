@@ -1761,6 +1761,33 @@ object Resources:
       timeout = 120
     )
 
+  /** A CA certificate taken out of the system's trust store, as a description:
+    * `<name>.crt` is removed from the CA directory of the distribution (both
+    * the Debian-family and the Red Hat-family one) and the store is rebuilt
+    * from scratch. It is `unchanged` while the file is not there.
+    */
+  def absentTrustedCa(
+      label: String,
+      name: String = "orphera-test-ca"
+  ): ApplyResource =
+    require(
+      name.matches("[A-Za-z0-9._-]+"),
+      s"absentTrustedCa: not a plain file name: '$name'"
+    )
+    val deb = s"/usr/local/share/ca-certificates/$name.crt"
+    val rpm = s"/etc/pki/ca-trust/source/anchors/$name.crt"
+    val unless = s"[ ! -e $deb ] && [ ! -e $rpm ]"
+    val run =
+      s"""set -e
+         |rm -f $deb $rpm
+         |if command -v update-ca-certificates >/dev/null 2>&1; then update-ca-certificates --fresh; elif command -v update-ca-trust >/dev/null 2>&1; then update-ca-trust; fi""".stripMargin
+    certCommand(CertSpec.TrustGone(name))(
+      label,
+      run,
+      unless = unless,
+      timeout = 120
+    )
+
   /** A note of what some files held, as a description, so a service that reads
     * them only at start can be restarted when they change: the `sha256sum` of
     * every one of `paths` is kept in `stamp` (a file in an existing directory;
@@ -6571,6 +6598,7 @@ enum CertSpec:
       chainMode: String
   )
   case Trust(ca: String, name: String)
+  case TrustGone(name: String)
   case ServerCa(
       host: String,
       port: Int,
@@ -7876,6 +7904,7 @@ object Apply:
     case _: CertSpec.Sign              => "signed"
     case _: CertSpec.Chain             => "written"
     case _: CertSpec.Trust             => "trusted"
+    case _: CertSpec.TrustGone         => "removed"
     case _: CertSpec.ServerCa          => "installed"
 
   private def compareWait(
@@ -9320,6 +9349,8 @@ object Apply:
         )
       case CertSpec.Trust(ca, name) =>
         Probe("trusted_ca", ca, "", Map("name" -> name))
+      case CertSpec.TrustGone(name) =>
+        Probe("trusted_ca", "", "", Map("name" -> name, "absent" -> "yes"))
       case CertSpec.ServerCa(host, port, caFile, trust, _, deb, rpm) =>
         Probe(
           "server_ca",

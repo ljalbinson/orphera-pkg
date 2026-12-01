@@ -68,6 +68,9 @@ func describeCertAction(a *pb.CertAction) string {
 	case *pb.CertAction_EnsureChain:
 		return "ensure chain " + x.EnsureChain.Chain
 	case *pb.CertAction_TrustCa:
+		if x.TrustCa.Absent {
+			return "remove " + x.TrustCa.Name + " from the trust store"
+		}
 		return "trust CA " + x.TrustCa.Ca
 	case *pb.CertAction_FetchServerCa:
 		return fmt.Sprintf("fetch the CA of %s:%d", x.FetchServerCa.Host, x.FetchServerCa.Port)
@@ -100,7 +103,7 @@ func chainFromPb(m *pb.EnsureCertificateChain) chainSpec {
 }
 
 func trustFromPb(m *pb.TrustCa) trustSpec {
-	return trustSpec{Ca: m.Ca, Name: m.Name, AnchorsDeb: m.AnchorsDeb, AnchorsRpm: m.AnchorsRpm}
+	return trustSpec{Ca: m.Ca, Name: m.Name, AnchorsDeb: m.AnchorsDeb, AnchorsRpm: m.AnchorsRpm, Absent: m.Absent}
 }
 
 func serverCaFromPb(m *pb.FetchServerCa) serverCaSpec {
@@ -190,7 +193,8 @@ func certObservation(kind, target string, args map[string]string) *pb.CertAction
 			Chain: target, Cert: args["cert"], Ca: args["ca"], Key: args["key"], CaCopy: args["ca_copy"]}}}
 	case "trusted_ca":
 		return &pb.CertAction{Action: &pb.CertAction_TrustCa{TrustCa: &pb.TrustCa{
-			Ca: target, Name: args["name"], AnchorsDeb: args["anchors_deb"], AnchorsRpm: args["anchors_rpm"]}}}
+			Ca: target, Name: args["name"], AnchorsDeb: args["anchors_deb"], AnchorsRpm: args["anchors_rpm"],
+			Absent: args["absent"] == "yes"}}}
 	case "server_ca":
 		host, port, ok := strings.Cut(target, ":")
 		p, _ := strconv.Atoi(port)

@@ -71,7 +71,6 @@ keycloak_single_node.scala	4	typed kind designed but not built (x509 cert/CA); g
 keycloak_teardown.scala	1	guarded product helper, action or large script
 keycloak_tls.scala	1	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image
 keystone_single_node.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
-keystone_teardown.scala	1	typed kind designed but not built (container image)
 kolla_build.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build_teardown.scala	1	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo
 kvm_native_vm_provision.scala	4	guarded product helper, action or large script

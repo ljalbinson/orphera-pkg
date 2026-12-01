@@ -8640,6 +8640,39 @@ exit 3
       scala.util.Try(trustedCa("x", "/a", name = "a/b")).isFailure
     )
 
+    // The CA taken out again
+    val gone = cmd(absentTrustedCa("untrust", name = "test-ca"))
+    Files.writeString(upd, s"#!/bin/sh\necho \"updated $$*\" >> \"${log}\"\n")
+    Files.deleteIfExists(log)
+    check(
+      "absentTrustedCa: the description is valid and typed",
+      ApplyPlan("t", List(gone)).isRight &&
+        gone.certs.contains(CertSpec.TrustGone("test-ca")) &&
+        Apply
+          .probe(gone)
+          .contains(
+            Apply.Probe(
+              "trusted_ca",
+              "",
+              "",
+              Map("name" -> "test-ca", "absent" -> "yes")
+            )
+          )
+    )
+    check("absentTrustedCa: still there, so not current", sh(gone.unless)._1 != 0)
+    val removed = sh(gone.run)
+    check(
+      "absentTrustedCa: the file is gone and the store was rebuilt fresh",
+      removed._1 == 0 && !Files.exists(anchors.resolve("test-ca.crt")) &&
+        Files.readString(log) == "updated --fresh\n",
+      removed.toString
+    )
+    check("absentTrustedCa: current once gone", sh(gone.unless)._1 == 0)
+    check(
+      "absentTrustedCa: a name with a slash is refused",
+      scala.util.Try(absentTrustedCa("x", name = "a/b")).isFailure
+    )
+
   private def contentStampAndRndcChecks(): Unit =
     val dir = Files.createTempDirectory("stamp")
     val a = dir.resolve("a.crt")

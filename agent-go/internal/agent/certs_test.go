@@ -159,6 +159,28 @@ func TestCertFlow(t *testing.T) {
 		t.Fatal("trust not idempotent", calls, err)
 	}
 
+	// A trusted CA taken out again: the file goes, the store is rebuilt fresh, and it is idempotent
+	gone := 0
+	oldGone := refreshTrustGone
+	defer func() { refreshTrustGone = oldGone }()
+	refreshTrustGone = func(bool) error { gone++; return nil }
+	ab := trustSpec{Name: "t-ca", AnchorsDeb: tr.AnchorsDeb, AnchorsRpm: tr.AnchorsRpm, Absent: true}
+	if ok, _ := checkTrusted(ab); ok {
+		t.Fatal("a trusted CA read as absent")
+	}
+	if err := ensureTrusted(ab); err != nil || gone != 1 {
+		t.Fatal("trust not removed", gone, err)
+	}
+	if ok, why := checkTrusted(ab); !ok {
+		t.Fatal(why)
+	}
+	if err := ensureTrusted(ab); err != nil || gone != 1 {
+		t.Fatal("removal not idempotent", gone, err)
+	}
+	if err := ensureTrusted(tr); err != nil {
+		t.Fatal(err)
+	}
+
 	// serverCa against a TLS server presenting leaf + CA
 	leaf, _ := tls.LoadX509KeyPair(sc.Cert, sc.Key)
 	_, caBytes, _ := readCert(caCert)

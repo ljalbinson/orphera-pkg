@@ -1115,6 +1115,8 @@ object NodeClient:
         )
       case CertSpec.Trust(ca, name) =>
         CertAction.Action.TrustCa(pb.TrustCa(ca, name))
+      case CertSpec.TrustGone(name) =>
+        CertAction.Action.TrustCa(pb.TrustCa(ca = "", name = name, absent = true))
       case CertSpec.ServerCa(host, port, caFile, trust, hint, deb, rpm) =>
         CertAction.Action.FetchServerCa(
           pb.FetchServerCa(host, port, caFile, trust, hint, deb, rpm)

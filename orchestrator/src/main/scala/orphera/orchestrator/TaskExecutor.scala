@@ -1038,7 +1038,16 @@ object TaskExecutor:
         timeout: Int
     ): IO[Unit] =
       env.applyCerts(n, specs).handleErrorWith {
-        case e if NodeError.isUnimplemented(e) =>
+        case e
+            if NodeError.isUnimplemented(e) ||
+              // An agent from before 0.1.235 does not know `absent` and
+              // refuses the empty CA path.
+              (specs.exists {
+                case _: CertSpec.TrustGone => true
+                case _                     => false
+              } && Option(e.getMessage).exists(
+                _.contains("ca must be a clean absolute path")
+              )) =>
           shell(label, fallback, timeout)
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
