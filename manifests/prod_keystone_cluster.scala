@@ -198,13 +198,14 @@ object prod_keystone_cluster extends OrpheraApply:
        |JSON
        |echo "kolla config written to $out"""".stripMargin
 
-  // db_sync and bootstrap, in a one-off container with only keystone.conf (no keys are needed).
+  // db_sync and bootstrap, in a one-off container with keystone.conf and the (read-only) key
+  // directories: bootstrap refuses to run without a fernet key repository.
   // db_sync is idempotent; bootstrap re-asserts the admin user and endpoints.
   private val initScript =
     s"""set -e
        |mkdir -p $dataDir $logDir
        |ks() {
-       |  podman run --rm --network host --user root --entrypoint keystone-manage -v $confDir/keystone.conf:/etc/keystone/keystone.conf:ro,z -v $logDir:/var/log/kolla/keystone:z $image "$$@"
+       |  podman run --rm --network host --user root --entrypoint keystone-manage -v $confDir/keystone.conf:/etc/keystone/keystone.conf:ro,z -v $fernetDir:/etc/keystone/fernet-keys:ro,z -v $credentialDir:/etc/keystone/credential-keys:ro,z -v $logDir:/var/log/kolla/keystone:z $image "$$@"
        |}
        |ks db_sync
        |ks bootstrap --bootstrap-password '${adminPassword.reveal}' --bootstrap-admin-url $endpoint --bootstrap-internal-url $endpoint --bootstrap-public-url $endpoint --bootstrap-region-id RegionOne
