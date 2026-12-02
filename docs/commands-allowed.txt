@@ -120,3 +120,4 @@ prod_keystone_cluster.scala	3	migration, image-derived config, join or bootstrap
 prod_mariadb_galera_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a copy of mariadb_galera_cluster.scala)
 prod_mariadb_galera_teardown.scala	3	guarded command inside a Task.Apply or an apply description (no typed kind for it) (a copy of mariadb_galera_teardown.scala)
 prod_mariadb_haproxy_keepalived.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of mariadb_haproxy_keepalived.scala)
+prod_placement_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of placement_single_node.scala)
