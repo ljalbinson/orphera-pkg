@@ -6,6 +6,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // PROD COPY of mariadb_haproxy_keepalived.scala for the separate prod cloud: haproxy and keepalived on
 // prod0, prod1 and prod2 hold the VIP 10.10.1.10 (VRRP id 61, so it cannot meet the tst cluster's 51).
 // Secrets, made first:  orphera secrets generate prod/galera/clustercheck ; orphera secrets generate prod/galera/vrrp
+// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public).
 // The comments below are the original's; the code is what counts.
 
 // Fifth infrastructure exercise: fronts the mariadb_galera_cluster.scala
@@ -302,6 +303,20 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    server prod0 {{nodes.prod0.cluster_ip}}:3306 check
          |    server prod1 {{nodes.prod1.cluster_ip}}:3306 check
          |    server prod2 {{nodes.prod2.cluster_ip}}:3306 check
+         |# Keystone (prod_keystone_cluster.scala): the VIP's port 5000 is passed on to the Apache of
+         |# each node (its own address, port 5000), TLS untouched, so the certificate that answers is
+         |# Keystone's own, valid for the VIP. Any node's Keystone can serve any request: the keys
+         |# and the database are shared.
+         |listen keystone_public
+         |    bind $vip:5000
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 60s
+         |    timeout server 60s
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    server prod0 {{nodes.prod0.cluster_ip}}:5000 check
+         |    server prod1 {{nodes.prod1.cluster_ip}}:5000 check
+         |    server prod2 {{nodes.prod2.cluster_ip}}:5000 check
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404
