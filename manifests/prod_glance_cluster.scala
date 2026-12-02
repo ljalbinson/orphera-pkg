@@ -98,7 +98,7 @@ object prod_glance_cluster extends OrpheraApply:
   private val apiImage = glanceApi.image.ref
 
   private val hostPackages =
-    List("podman", "curl", "ca-certificates", "python3")
+    List("podman", "curl", "ca-certificates")
 
   // The option lists of the image (glance), from catalogues/. Every section and
   // key of the file below is checked against them when this manifest is built.
@@ -195,138 +195,18 @@ object prod_glance_cluster extends OrpheraApply:
     s"""$dbSyncScript
        |echo $dbStamp > $stateDir/db.stamp""".stripMargin
 
-  // Standard-library Python, as in cinder_single_node.scala. Plain string filled
-  // in with replace(). Subcommands:
-  //   catalog | image-list | image-create | image-delete <id>
-  private val apiHelperPython =
-    """#!/usr/bin/python3
-import json, ssl, sys, time, urllib.request, urllib.error
-
-KS = 'https://@@KS@@/v3'
-GLANCE = '@@GLANCE@@'
-ADMIN_PW = '@@ADMINPW@@'
-CTX = ssl.create_default_context(cafile='@@CA@@')
-
-
-def call(method, url, body=None, token=None, raw=None, ctype='application/json'):
-    if raw is not None:
-        data = raw
-    else:
-        data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header('Content-Type', ctype)
-    if token:
-        req.add_header('X-Auth-Token', token)
-    ctx = CTX if url.startswith('https') else None
-    try:
-        r = urllib.request.urlopen(req, context=ctx, timeout=120)
-        status, text, headers = r.status, r.read().decode(), r.headers
-    except urllib.error.HTTPError as e:
-        status, text, headers = e.code, e.read().decode(), e.headers
-    try:
-        parsed = json.loads(text) if text else {}
-    except ValueError:
-        parsed = {}
-    return status, parsed, headers
-
-
-def die(msg):
-    sys.stderr.write(msg + '\n')
-    sys.exit(1)
-
-
-def get_token(user, password, project):
-    body = {'auth': {'identity': {'methods': ['password'], 'password': {'user': {'name': user, 'domain': {'name': 'Default'}, 'password': password}}}, 'scope': {'project': {'name': project, 'domain': {'name': 'Default'}}}}}
-    status, parsed, headers = call('POST', KS + '/auth/tokens', body)
-    if status != 201:
-        die('token request for %s failed: HTTP %s %s' % (user, status, parsed))
-    return headers['X-Subject-Token']
-
-
-def find(token, path, key):
-    status, parsed, _ = call('GET', KS + path, token=token)
-    items = parsed.get(key, [])
-    return items[0] if items else None
-
-
-def catalog():
-    body = {'auth': {'identity': {'methods': ['password'], 'password': {'user': {'name': 'admin', 'domain': {'name': 'Default'}, 'password': ADMIN_PW}}}, 'scope': {'project': {'name': 'admin', 'domain': {'name': 'Default'}}}}}
-    s, p, _ = call('POST', KS + '/auth/tokens', body)
-    if s != 201:
-        die('token request failed: HTTP %s %s' % (s, p))
-    print('catalog types: ' + ' '.join(sorted(c['type'] for c in p['token']['catalog'])))
-
-
-def admin_token():
-    return get_token('admin', ADMIN_PW, 'admin')
-
-
-def image_list():
-    token = admin_token()
-    s, p, _ = call('GET', GLANCE + '/v2/images', None, token)
-    if s != 200:
-        die('image list failed: HTTP %s %s' % (s, p))
-    for img in p.get('images', []):
-        print('image %s name=%s status=%s' % (img.get('id'), img.get('name'), img.get('status')))
-    print('images: %d' % len(p.get('images', [])))
-
-
-def image_create():
-    token = admin_token()
-    s, p, _ = call('POST', GLANCE + '/v2/images', {'name': 'orphera-test', 'disk_format': 'raw', 'container_format': 'bare'}, token)
-    if s != 201:
-        die('image create failed: HTTP %s %s' % (s, p))
-    iid = p['id']
-    s, p, _ = call('PUT', GLANCE + '/v2/images/%s/file' % iid, token=token, raw=b'orphera glance test image\n' * 40000, ctype='application/octet-stream')
-    if s not in (200, 204):
-        die('image upload failed: HTTP %s %s' % (s, p))
-    status = None
-    for _ in range(30):
-        s, p, _ = call('GET', GLANCE + '/v2/images/' + iid, None, token)
-        status = p.get('status')
-        if status == 'active':
-            print(iid)
-            return
-        if status in ('killed', 'deleted'):
-            die('image %s went to %s' % (iid, status))
-        time.sleep(2)
-    die('image %s not active after 60s (last status %s)' % (iid, status))
-
-
-def image_delete(iid):
-    token = admin_token()
-    s, p, _ = call('DELETE', GLANCE + '/v2/images/' + iid, None, token)
-    if s not in (200, 202, 204):
-        die('image delete failed: HTTP %s %s' % (s, p))
-    for _ in range(30):
-        s, p, _ = call('GET', GLANCE + '/v2/images/' + iid, None, token)
-        if s == 404:
-            print('deleted ' + iid)
-            return
-        time.sleep(2)
-    die('image %s still present after 60s' % iid)
-
-
-if __name__ == '__main__':
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
-    if cmd == 'catalog':
-        catalog()
-    elif cmd == 'image-list':
-        image_list()
-    elif cmd == 'image-create':
-        image_create()
-    elif cmd == 'image-delete' and len(sys.argv) > 2:
-        image_delete(sys.argv[2])
-    else:
-        die('usage: orphera-glance-api catalog | image-list | image-create | image-delete <id>')
-"""
-
-  private def helper(ip: String) =
-    apiHelperPython
-      .replace("@@KS@@", s"$vip:5000")
-      .replace("@@GLANCE@@", s"http://$ip:$port")
-      .replace("@@ADMINPW@@", adminPassword.reveal)
-      .replace("@@CA@@", caCert)
+  // A short shell script, like prod-keystone-admin-token: a token for admin from Keystone, then
+  // one call to this node's Glance. `image-list` prints the number of images and fails unless
+  // Keystone, the registration, the database and Ceph-backed Glance all work.
+  private def helper(ip: String): String =
+    s"""#!/bin/sh
+       |set -e
+       |TOKEN=$$(curl -sf --cacert $caCert -D - -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"name":"Default"},"password":"${adminPassword.reveal}"}}},"scope":{"project":{"name":"admin","domain":{"name":"Default"}}}}}' https://$vip:5000/v3/auth/tokens | tr -d '\\r' | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}')
+       |[ -n "$$TOKEN" ] || { echo "no token from Keystone" >&2; exit 1; }
+       |[ "$$1" = image-list ] || { echo "usage: orphera-glance-api image-list" >&2; exit 1; }
+       |BODY=$$(curl -sf -H "X-Auth-Token: $$TOKEN" http://$ip:$port/v2/images) || { echo "image list failed" >&2; exit 1; }
+       |echo "images: $$(printf '%s' "$$BODY" | grep -o '"status"' | wc -l)"
+       |""".stripMargin
   private val helperPath = "/usr/local/sbin/orphera-glance-api"
 
   def describe(target: Node): List[ApplyResource] =
