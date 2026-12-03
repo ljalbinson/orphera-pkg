@@ -363,6 +363,8 @@ object prod_neutron_cluster extends OrpheraApply:
   //   agents          counts the agents that are alive; fails unless all (the Open vSwitch, DHCP
   //                   and L3 agent of each node) are
   //   net-list        the names of the networks
+  //   router-test     a tenant network and a highly available router with its gateway on the
+  //                   provider network; checks it sits on every L3 agent with one active; removes it
   private def helper(ip: String): String =
     s"""#!/bin/sh
        |set -e
@@ -373,6 +375,9 @@ object prod_neutron_cluster extends OrpheraApply:
        |TOKEN=$$(printf '%s\\n' "$$RESP" | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}')
        |[ -n "$$TOKEN" ] || { echo "no token from Keystone" >&2; exit 1; }
        |get() { curl -sf -H "X-Auth-Token: $$TOKEN" "$$API/$$1"; }
+       |send() { curl -sf -X "$$1" -H "X-Auth-Token: $$TOKEN" -H 'Content-Type: application/json' $${3:+-d "$$3"} "$$API/$$2"; }
+       |fid() { grep -oE '"id": *"[0-9a-f-]{36}"' | head -1 | cut -d'"' -f4; }
+       |val() { printf '%s' "$$1" | grep -o '"'"$$2"'": *"[^"]*"' | head -1 | cut -d'"' -f4; }
        |case "$$1" in
        |  agents)
        |    BODY=$$(get agents) || { echo "agent list failed" >&2; exit 1; }
@@ -385,7 +390,35 @@ object prod_neutron_cluster extends OrpheraApply:
        |    BODY=$$(get networks) || { echo "network list failed" >&2; exit 1; }
        |    printf '%s' "$$BODY" | grep -oE '"name": *"[^"]*"' | cut -d'"' -f4
        |    ;;
-       |  *) echo "usage: orphera-neutron-api agents | net-list" >&2; exit 1 ;;
+       |  router-test)
+       |    EXT=$$(get "networks?name=provider" | fid)
+       |    [ -n "$$EXT" ] || { echo "no network named provider: apply prod_neutron_networks.scala first" >&2; exit 1; }
+       |    NET=; SUB=; RTR=
+       |    cleanup() {
+       |      [ -n "$$RTR" ] && [ -n "$$SUB" ] && send PUT "routers/$$RTR/remove_router_interface" '{"subnet_id":"'"$$SUB"'"}' >/dev/null || true
+       |      [ -n "$$RTR" ] && send PUT "routers/$$RTR" '{"router":{"external_gateway_info":{}}}' >/dev/null || true
+       |      [ -n "$$RTR" ] && send DELETE "routers/$$RTR" >/dev/null || true
+       |      [ -n "$$SUB" ] && send DELETE "subnets/$$SUB" >/dev/null || true
+       |      [ -n "$$NET" ] && send DELETE "networks/$$NET" >/dev/null || true
+       |    }
+       |    trap cleanup EXIT
+       |    NET=$$(send POST networks '{"network":{"name":"orphera-test-net"}}' | fid)
+       |    SUB=$$(send POST subnets '{"subnet":{"network_id":"'"$$NET"'","ip_version":4,"cidr":"192.168.99.0/24","name":"orphera-test-sub"}}' | fid)
+       |    RTR=$$(send POST routers '{"router":{"name":"orphera-test-router","external_gateway_info":{"network_id":"'"$$EXT"'"}}}' | fid)
+       |    [ -n "$$NET" ] && [ -n "$$SUB" ] && [ -n "$$RTR" ] || { echo "could not create the test network, subnet and router" >&2; exit 1; }
+       |    send PUT "routers/$$RTR/add_router_interface" '{"subnet_id":"'"$$SUB"'"}' >/dev/null || { echo "could not add the subnet to the router" >&2; exit 1; }
+       |    for i in $$(seq 1 30); do
+       |      L=$$(get "routers/$$RTR/l3-agents")
+       |      N=$$(printf '%s' "$$L" | grep -oE '"binary": *"neutron-l3-agent"' | wc -l)
+       |      A=$$(printf '%s' "$$L" | grep -oE '"ha_state": *"active"' | wc -l)
+       |      S=$$(printf '%s' "$$L" | grep -oE '"ha_state": *"standby"' | wc -l)
+       |      [ "$$N" -eq ${members.size} ] && [ "$$A" -eq 1 ] && [ "$$S" -eq ${members.size - 1} ] && break
+       |      sleep 2
+       |    done
+       |    echo "HA router on $$N l3 agents: $$A active, $$S standby (router status: $$(val "$$(get routers/$$RTR)" status))"
+       |    [ "$$N" -eq ${members.size} ] && [ "$$A" -eq 1 ] && [ "$$S" -eq ${members.size - 1} ]
+       |    ;;
+       |  *) echo "usage: orphera-neutron-api agents | net-list | router-test" >&2; exit 1 ;;
        |esac
        |""".stripMargin
   private val helperPath = "/usr/local/sbin/orphera-neutron-api"
