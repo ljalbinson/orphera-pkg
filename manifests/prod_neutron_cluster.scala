@@ -375,7 +375,10 @@ object prod_neutron_cluster extends OrpheraApply:
        |TOKEN=$$(printf '%s\\n' "$$RESP" | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}')
        |[ -n "$$TOKEN" ] || { echo "no token from Keystone" >&2; exit 1; }
        |get() { curl -sf -H "X-Auth-Token: $$TOKEN" "$$API/$$1"; }
-       |send() { curl -sf -X "$$1" -H "X-Auth-Token: $$TOKEN" -H 'Content-Type: application/json' $${3:+-d "$$3"} "$$API/$$2"; }
+       |send() {
+       |  if [ $$# -ge 3 ]; then curl -sf -X "$$1" -H "X-Auth-Token: $$TOKEN" -H 'Content-Type: application/json' -d "$$3" "$$API/$$2"
+       |  else curl -sf -X "$$1" -H "X-Auth-Token: $$TOKEN" "$$API/$$2"; fi
+       |}
        |fid() { grep -oE '"id": *"[0-9a-f-]{36}"' | head -1 | cut -d'"' -f4; }
        |val() { printf '%s' "$$1" | grep -o '"'"$$2"'": *"[^"]*"' | head -1 | cut -d'"' -f4; }
        |case "$$1" in
