@@ -25,7 +25,8 @@
 #   7. Neutron: server, then the Open vSwitch, dhcp and l3 agents
 #   8. Nova: conductor, scheduler, api, novncproxy
 #   9. compute: the Open vSwitch agent, then nova-compute (prod3, prod4)
-#  10. checks: nova services, the Neutron agents and the hypervisors, retried for a few minutes
+#  10. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
+#      own report, each retried for up to 5 minutes
 #
 # Units that are already running are left as they are; a unit that failed while the node booted (its
 # database was not up yet) is reset and started again. A unit that does not exist on a node is skipped.
@@ -185,7 +186,7 @@ start_units "$COMPUTE" "compute services" orphera-neutron-openvswitch-agent.serv
 
 stage "checks"
 if [ -z "$YES" ]; then
-  printf '    orphera-nova-api services, orphera-neutron-api agents (EXPECT=11), orphera-compute-api report\n'
+  printf '    orphera-nova-api services, orphera-neutron-api agents (EXPECT=9, or 11 once the compute nodes are built), orphera-compute-api report\n'
   log "dry run: nothing was started (--yes starts the services; --start-vms starts the VMs first)"
   exit 0
 fi
@@ -193,11 +194,19 @@ check() { # check <label> <nodes> <command>: retried for up to 5 minutes
   local i out
   for i in $(seq 1 30); do
     out=$(orphera run sh -c "$3" --nodes "$2" --timeout 60 2>&1) && { printf '%s\n' "$out"; log "$1: ok"; return 0; }
+    log "$1: not yet (try $i of 30)"
     sleep 10
   done
   printf '%s\n' "$out"; die "$1: not healthy after 5 minutes"
 }
+# The compute nodes are only expected once prod_nova_compute.scala has been applied (it makes the unit).
+if orphera run sh -c 'systemctl cat orphera-nova-compute.service >/dev/null 2>&1' --nodes prod3 --timeout 30 >/dev/null 2>&1; then
+  EXPECT=11 COMPUTE_BUILT=1
+else
+  EXPECT=9 COMPUTE_BUILT=""
+  log "no compute service on prod3: the compute nodes are not built, so 9 Neutron agents are expected and the compute check is skipped"
+fi
 check "Nova services" prod0 '/usr/local/sbin/orphera-nova-api services'
-check "Neutron agents" prod0 'EXPECT=11 /usr/local/sbin/orphera-neutron-api agents'
-check "compute nodes report in" "$COMPUTE" '/usr/local/sbin/orphera-compute-api report'
+check "Neutron agents" prod0 "EXPECT=$EXPECT /usr/local/sbin/orphera-neutron-api agents"
+[ -z "$COMPUTE_BUILT" ] || check "compute nodes report in" "$COMPUTE" '/usr/local/sbin/orphera-compute-api report'
 log "the prod cloud is up"
