@@ -124,3 +124,4 @@ prod_placement_cluster.scala	3	migration, image-derived config, join or bootstra
 prod_glance_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a copy of glance_single_node.scala)
 prod_cinder_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of cinder_single_node.scala)
 prod_neutron_cluster.scala	5	migration, image-derived config, join or bootstrap, test, report or demo (a copy of neutron_single_node.scala)
+prod_nova_cluster.scala	4	migration, image-derived config, join or bootstrap, test, report or demo (a copy of nova_single_node.scala)
