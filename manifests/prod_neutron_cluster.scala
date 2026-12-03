@@ -1,0 +1,573 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import orphera.orchestrator.*
+import orphera.orchestrator.kolla.*
+import orphera.orchestrator.conf.*
+
+// OpenStack Neutron on the three nodes of the prod cloud (prod0, prod1, prod2): neutron-server, the
+// Open vSwitch agent, the DHCP agent and the L3 agent on each, Kolla images under podman, as a
+// declarative description (OrpheraApply). It is neutron_single_node.scala made into three
+// identical nodes; read that file and prod_cinder_cluster.scala for the long explanations.
+//
+//   orphera secrets generate prod/neutron/db
+//   orphera secrets generate prod/neutron/service
+//   orphera apply manifests/prod_neutron_database.scala     # the database and user (prod0)
+//   orphera apply manifests/prod_mariadb_haproxy_keepalived.scala    # the VIP's port 9696
+//   orphera apply manifests/prod_neutron_cluster.scala --check
+//   orphera apply manifests/prod_neutron_cluster.scala
+//
+// Prerequisites, not checked here: the prod Galera cluster and VIP, RabbitMQ, memcached, the prod
+// Keystone, and a second NIC (enp7s0) on each node, on the external network (10.10.2.0/24).
+//
+// What differs from the single node:
+//   - neutron-server listens on the node's own address, port 9696, so that haproxy can hold the
+//     VIP's port 9696 on the same node. The catalog entry is http://prod.ljalbinson.com:9696.
+//   - Routers are HA (l3_ha): each router lives on all three nodes (keepalived inside the L3 agent
+//     container, VRRP over a hidden tenant network), one of them active; a node lost means the
+//     router's addresses move to another. The DHCP agent of each network runs on all three nodes.
+//   - The provider NIC enp7s0 is a port of the Open vSwitch bridge br-provider on each node. It
+//     has no address; a netplan file brings the link up at boot. The flat provider network itself
+//     is made by prod_neutron_networks.scala, not here.
+//   - Tenant networks are VXLAN; the tunnel endpoint of each node is its management address.
+//   - db migration and the registration in Keystone run on prod0 only (one writer; the nodes are
+//     applied at the same moment). The other nodes wait until the `neutron` service user can get
+//     a token, which is after prod0 has migrated the database, before their units start.
+//   - Messages go through the three RabbitMQ nodes (quorum queues), as for Cinder.
+//   - Nova is not on prod yet, so Neutron does not notify it (notify_nova_on_port_* false and
+//     no [nova] section). Turn those on, and add the section, when prod Nova exists.
+object prod_neutron_cluster extends OrpheraApply:
+  import Resources.*
+
+  private val members = List(
+    "prod0" -> "10.10.1.20",
+    "prod1" -> "10.10.1.21",
+    "prod2" -> "10.10.1.22"
+  )
+  override def nodes: List[String] = members.map(_._1)
+  private val initNode = "prod0"
+  private val apiPort = 9696
+
+  // Provider network: physical network name `provider`, mapped to the OVS bridge `br-provider`,
+  // whose only physical port is the NIC `providerNic` (the second NIC, on the external network).
+  private val physnet = "provider"
+  private val providerBridge = "br-provider"
+  private val providerNic = "enp7s0"
+
+  private val vip = "10.10.1.10"
+  private val vipName = "prod.ljalbinson.com"
+  private val ksUrl = s"https://$vip:5000"
+
+  // Keep in step with keystone_single_node.scala / kolla_cache.scala.
+  private val registry = "quay.io/openstack.kolla"
+  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+
+  private val adminPassword = Secrets.secret("prod/keystone/admin")
+  private val dbName = "neutron"
+  private val dbUser = "neutron"
+  private val dbPassword = Secrets.secret("prod/neutron/db")
+  private val neutronPassword = Secrets.secret("prod/neutron/service")
+  // The user of prod_rabbitmq_cluster.scala.
+  private val rabbitPassword = Secrets.secret("prod/rabbit/openstack")
+
+  private val confRoot = "/etc/kolla"
+  private val logDir = "/var/log/kolla/neutron"
+  private val stateDir = "/var/lib/orphera/neutron"
+  private val caCert = s"$confRoot/neutron-server/ca.crt"
+
+  // The prod CA (utils/prod-keystone-secrets.sh): one line with a literal \n per newline. A name
+  // never stored would be made up as a random password, so the text is checked.
+  private val caPem: Secret =
+    val text = Secrets.get("prod/keystone/ca-crt").replace("\\n", "\n")
+    require(
+      text.startsWith("-----BEGIN CERTIFICATE-----"),
+      "secret prod/keystone/ca-crt is not the CA: run utils/prod-keystone-secrets.sh first"
+    )
+    Secret(text)
+
+  // The four Neutron containers as data (orchestrator/.../kolla/Container.scala). The three agents
+  // run privileged in the host's process table with the Open vSwitch socket directory, the
+  // network-namespace directory (shared both ways) and the kernel modules; the server needs none
+  // of that. See neutron_single_node.scala.
+  private def neutronContainer(service: String, agent: Boolean): Container =
+    val common = List(
+      Mount(s"$confRoot/$service", "/var/lib/kolla/config_files"),
+      Mount(logDir, "/var/log/kolla/neutron", Access.ReadWrite),
+      Mount(stateDir, "/var/lib/neutron", Access.ReadWrite)
+    )
+    val agentMounts = List(
+      Mount("/run/openvswitch", "/run/openvswitch", Access.Unlabelled),
+      Mount("/run/netns", "/run/netns", Access.Shared),
+      Mount("/lib/modules", "/lib/modules", Access.ReadOnlyUnlabelled)
+    )
+    Container(
+      name = ContainerName(service),
+      image = Image(service, Release.R2025_1, Base.UbuntuNoble, registry),
+      mounts = if agent then common ++ agentMounts else common,
+      env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
+      privileged = agent,
+      hostPid = agent,
+      description = Some(s"Neutron ($service) for the prod cloud managed by Orphera"),
+      after = List("openvswitch-switch.service", "orphera-rabbitmq.service"),
+      preStart =
+        if agent then
+          List(
+            "/bin/sh -c 'mkdir -p /run/netns && (mountpoint -q /run/netns || mount --bind /run/netns /run/netns) && mount --make-rshared /run/netns'"
+          )
+        else Nil,
+      settleSeconds = 12
+    )
+  private val serviceNames = List(
+    "neutron-server",
+    "neutron-openvswitch-agent",
+    "neutron-dhcp-agent",
+    "neutron-l3-agent"
+  )
+  private val neutronServices: List[Container] =
+    serviceNames.map(n => neutronContainer(n, agent = n != "neutron-server"))
+  private val serverImage = neutronServices.head.image.ref
+  private val ovsAgentImage = neutronServices(1).image.ref
+  private val l3Image = neutronServices(3).image.ref
+  private val images = neutronServices.map(_.image.ref)
+
+  private val hostPackages =
+    List("podman", "curl", "ca-certificates", "openvswitch-switch")
+
+  private val registryMirror =
+    s"""[[registry]]
+       |prefix = "quay.io"
+       |location = "quay.io"
+       |
+       |[[registry.mirror]]
+       |location = "$cacheHostPort"
+       |insecure = true
+       |""".stripMargin
+
+  // The server's command, the rootwrap config and (for HA routers) keepalived must be in the images.
+  private val imagesCarry =
+    s"""podman run --rm --entrypoint sh $serverImage -c 'command -v neutron-server >/dev/null' && podman run --rm --entrypoint sh $ovsAgentImage -c 'test -f /etc/neutron/rootwrap.conf' && podman run --rm --entrypoint sh $l3Image -c 'command -v keepalived >/dev/null'"""
+  private val imagesCarryFail =
+    s"""echo "neutron-server, /etc/neutron/rootwrap.conf or keepalived not found in the images ($serverImage, $ovsAgentImage, $l3Image) - see the header of prod_neutron_cluster.scala" >&2; exit 1"""
+
+  // The option lists of the image (neutron), from catalogues/. Every section and key of the files
+  // below is checked against them when this manifest is built.
+  private val neutronCatalogue: Catalogue =
+    Catalogues.load("neutron", Set.empty[String])
+
+  private val memcachedServers =
+    members.map((_, ip) => s"$ip:11211").mkString(",")
+  private val transportUrl =
+    "rabbit://" + members
+      .map((_, ip) => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .mkString(",") + "/"
+
+  private def neutronConf(ip: String): ConfFile =
+    ConfFile.text(s"$confRoot/neutron-server/neutron.conf", neutronCatalogue)(
+      ("DEFAULT", "log_dir", "/var/log/kolla/neutron"),
+      ("DEFAULT", "state_path", "/var/lib/neutron"),
+      ("DEFAULT", "use_stderr", "true"),
+      ("DEFAULT", "bind_host", ip),
+      ("DEFAULT", "bind_port", apiPort.toString),
+      ("DEFAULT", "core_plugin", "ml2"),
+      ("DEFAULT", "service_plugins", "router"),
+      ("DEFAULT", "auth_strategy", "keystone"),
+      ("DEFAULT", "transport_url", transportUrl),
+      ("DEFAULT", "notify_nova_on_port_status_changes", "false"),
+      ("DEFAULT", "notify_nova_on_port_data_changes", "false"),
+      ("DEFAULT", "api_workers", "2"),
+      ("DEFAULT", "rpc_workers", "2"),
+      ("DEFAULT", "l3_ha", "true"),
+      ("DEFAULT", "max_l3_agents_per_router", members.size.toString),
+      ("DEFAULT", "dhcp_agents_per_network", members.size.toString),
+      (
+        "database",
+        "connection",
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+      ),
+      ("keystone_authtoken", "www_authenticate_uri", ksUrl),
+      ("keystone_authtoken", "auth_url", ksUrl),
+      ("keystone_authtoken", "auth_type", "password"),
+      ("keystone_authtoken", "project_domain_name", "Default"),
+      ("keystone_authtoken", "user_domain_name", "Default"),
+      ("keystone_authtoken", "project_name", "service"),
+      ("keystone_authtoken", "username", "neutron"),
+      ("keystone_authtoken", "password", neutronPassword.reveal),
+      ("keystone_authtoken", "cafile", "/etc/neutron/ssl/ca.crt"),
+      ("keystone_authtoken", "memcached_servers", memcachedServers),
+      ("oslo_concurrency", "lock_path", "/var/lib/neutron/tmp"),
+      ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
+      (
+        "agent",
+        "root_helper",
+        "sudo neutron-rootwrap /etc/neutron/rootwrap.conf"
+      ),
+      (
+        "agent",
+        "root_helper_daemon",
+        "sudo neutron-rootwrap-daemon /etc/neutron/rootwrap.conf"
+      )
+    )
+
+  private val ml2ConfIni: ConfFile =
+    ConfFile.text(s"$confRoot/neutron-server/ml2_conf.ini", neutronCatalogue)(
+      ("ml2", "type_drivers", "flat,vxlan"),
+      ("ml2", "tenant_network_types", "vxlan"),
+      ("ml2", "mechanism_drivers", "openvswitch,l2population"),
+      ("ml2", "extension_drivers", "port_security"),
+      ("ml2_type_flat", "flat_networks", physnet),
+      ("ml2_type_vxlan", "vni_ranges", "1:1000"),
+      ("securitygroup", "enable_security_group", "true")
+    )
+
+  private def openvswitchAgentIni(ip: String): ConfFile =
+    ConfFile.text(
+      s"$confRoot/neutron-server/openvswitch_agent.ini",
+      neutronCatalogue
+    )(
+      ("ovs", "bridge_mappings", s"$physnet:$providerBridge"),
+      ("ovs", "local_ip", ip),
+      ("securitygroup", "firewall_driver", "openvswitch"),
+      ("securitygroup", "enable_security_group", "true"),
+      ("agent", "tunnel_types", "vxlan"),
+      ("agent", "l2_population", "true")
+    )
+
+  // The DHCP agent's dnsmasq runs in a network namespace, where the host's resolver stub
+  // (127.0.0.53) does not exist, so without upstream servers the guests' DNS answers nothing for
+  // outside names. These are the lab's resolvers; NEUTRON_DNS_SERVERS (comma-separated) overrides.
+  private val dnsServers = sys.env
+    .get("NEUTRON_DNS_SERVERS")
+    .map(_.trim)
+    .filter(_.nonEmpty)
+    .getOrElse("192.168.1.70,192.168.1.71")
+
+  private val dhcpAgentIni: ConfFile =
+    ConfFile.text(s"$confRoot/neutron-server/dhcp_agent.ini", neutronCatalogue)(
+      ("DEFAULT", "interface_driver", "openvswitch"),
+      ("DEFAULT", "dhcp_driver", "neutron.agent.linux.dhcp.Dnsmasq"),
+      ("DEFAULT", "enable_isolated_metadata", "false"),
+      ("DEFAULT", "dnsmasq_dns_servers", dnsServers)
+    )
+
+  // Centralised routers in namespaces, made highly available by l3_ha in neutron.conf. The external
+  // network is the flat provider network, wired to br-provider by the Open vSwitch agent's bridge
+  // mapping. No metadata proxy (no metadata agent; instances use a config drive).
+  private val l3AgentIni: ConfFile =
+    ConfFile.text(s"$confRoot/neutron-server/l3_agent.ini", neutronCatalogue)(
+      ("DEFAULT", "interface_driver", "openvswitch"),
+      ("DEFAULT", "agent_mode", "legacy"),
+      ("DEFAULT", "enable_metadata_proxy", "false")
+    )
+
+  private val ml2Text: String = ml2ConfIni.render
+  private val dhcpText: String = dhcpAgentIni.render
+  private val l3Text: String = l3AgentIni.render
+
+  private val commonFiles =
+    """{"source": "/var/lib/kolla/config_files/neutron.conf", "dest": "/etc/neutron/neutron.conf", "owner": "neutron", "perm": "0600"}, {"source": "/var/lib/kolla/config_files/ca.crt", "dest": "/etc/neutron/ssl/ca.crt", "owner": "neutron", "perm": "0644"}"""
+  private val permissions =
+    """"permissions": [{"path": "/var/log/kolla/neutron", "owner": "neutron:kolla", "recurse": true}, {"path": "/var/lib/neutron", "owner": "neutron:neutron", "recurse": true}]"""
+
+  // One entry per service: its command line, and the .ini it carries (source name, destination
+  // under /etc/neutron, text for a node).
+  private final case class Svc(
+      name: String,
+      command: String,
+      ini: String,
+      iniDest: String,
+      iniText: String => String
+  )
+  private val svcs = List(
+    Svc(
+      "neutron-server",
+      "neutron-server --config-file /etc/neutron/neutron.conf --config-file /etc/neutron/plugins/ml2/ml2_conf.ini",
+      "ml2_conf.ini",
+      "/etc/neutron/plugins/ml2/ml2_conf.ini",
+      _ => ml2Text
+    ),
+    Svc(
+      "neutron-openvswitch-agent",
+      "neutron-openvswitch-agent --config-file /etc/neutron/neutron.conf --config-file /etc/neutron/plugins/ml2/openvswitch_agent.ini",
+      "openvswitch_agent.ini",
+      "/etc/neutron/plugins/ml2/openvswitch_agent.ini",
+      ip => openvswitchAgentIni(ip).render
+    ),
+    Svc(
+      "neutron-dhcp-agent",
+      "neutron-dhcp-agent --config-file /etc/neutron/neutron.conf --config-file /etc/neutron/dhcp_agent.ini",
+      "dhcp_agent.ini",
+      "/etc/neutron/dhcp_agent.ini",
+      _ => dhcpText
+    ),
+    Svc(
+      "neutron-l3-agent",
+      "neutron-l3-agent --config-file /etc/neutron/neutron.conf --config-file /etc/neutron/l3_agent.ini",
+      "l3_agent.ini",
+      "/etc/neutron/l3_agent.ini",
+      _ => l3Text
+    )
+  )
+  private def configJson(s: Svc): String =
+    s"""{"command": "${s.command}", "config_files": [$commonFiles, {"source": "/var/lib/kolla/config_files/${s.ini}", "dest": "${s.iniDest}", "owner": "neutron", "perm": "0600"}], $permissions}
+       |""".stripMargin
+
+  // neutron-db-manage runs in a one-off container with the two config files bind-mounted.
+  private val dbSyncScript =
+    s"""set -e
+       |podman run --rm --network host --user root --entrypoint neutron-db-manage -v $confRoot/neutron-server/neutron.conf:/etc/neutron/neutron.conf:ro,z -v $confRoot/neutron-server/ml2_conf.ini:/etc/neutron/plugins/ml2/ml2_conf.ini:ro,z -v $logDir:/var/log/kolla/neutron:z $serverImage --config-file /etc/neutron/neutron.conf --config-file /etc/neutron/plugins/ml2/ml2_conf.ini upgrade heads
+       |echo "neutron database synced"""".stripMargin
+  private val dbStamp = Resource.sha256(
+    dbSyncScript + neutronConf(members.toMap.apply(initNode)).render + ml2Text
+  )
+
+  // True when the database, queried as the neutron user through the VIP, has the `networks` table.
+  private val dbHasTables =
+    s"""podman run --rm -i --network host --entrypoint sh $serverImage -c 'exec $$(head -1 "$$(command -v neutron-db-manage)" | sed "s/^#!//") -' >/dev/null 2>&1 <<'PYEOF'
+       |import sys, pymysql
+       |try:
+       |    c = pymysql.connect(host='$vip', user='$dbUser', password='${dbPassword.reveal}', database='$dbName')
+       |    c.cursor().execute('SELECT COUNT(*) FROM networks')
+       |except Exception:
+       |    sys.exit(1)
+       |PYEOF""".stripMargin
+  private val dbCurrent =
+    s"""[ "$$(cat $stateDir/db.stamp 2>/dev/null)" = "$dbStamp" ] &&
+       |$dbHasTables""".stripMargin
+  private val dbSyncWithStamp =
+    s"""$dbSyncScript
+       |echo $dbStamp > $stateDir/db.stamp""".stripMargin
+
+  // The other nodes' gate: the neutron service user can get a token. The user is made by the
+  // registration, which prod0 does after the database migration.
+  private val tokenOk =
+    s"""curl -sf --cacert $caCert -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"neutron","domain":{"name":"Default"},"password":"${neutronPassword.reveal}"}}},"scope":{"project":{"name":"service","domain":{"name":"Default"}}}}}' $ksUrl/v3/auth/tokens"""
+  private val waitForWriter =
+    s"""for i in $$(seq 1 120); do $tokenOk && exit 0; sleep 5; done
+       |echo "the neutron service user never appeared in Keystone: prod0 has not finished the database migration and registration" >&2
+       |exit 1""".stripMargin
+
+  // The provider NIC: no address, link up at boot (netplan) and now.
+  private val providerNetplanFile = "/etc/netplan/60-orphera-provider.yaml"
+  private val providerNetplan =
+    s"""network:
+       |  version: 2
+       |  ethernets:
+       |    $providerNic:
+       |      dhcp4: false
+       |      dhcp6: false
+       |      accept-ra: false
+       |      link-local: []
+       |""".stripMargin
+
+  // A short shell script, like orphera-cinder-api: a token for admin from Keystone, then calls to
+  // this node's Neutron API.
+  //   agents          counts the agents that are alive; fails unless all (the Open vSwitch, DHCP
+  //                   and L3 agent of each node) are
+  //   net-list        the names of the networks
+  private def helper(ip: String): String =
+    s"""#!/bin/sh
+       |set -e
+       |KS=https://$vip:5000/v3
+       |API=http://$ip:$apiPort/v2.0
+       |CA=$caCert
+       |RESP=$$(curl -s --cacert $$CA -D - -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"name":"Default"},"password":"${adminPassword.reveal}"}}},"scope":{"project":{"name":"admin","domain":{"name":"Default"}}}}}' $$KS/auth/tokens | tr -d '\\r')
+       |TOKEN=$$(printf '%s\\n' "$$RESP" | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}')
+       |[ -n "$$TOKEN" ] || { echo "no token from Keystone" >&2; exit 1; }
+       |get() { curl -sf -H "X-Auth-Token: $$TOKEN" "$$API/$$1"; }
+       |case "$$1" in
+       |  agents)
+       |    BODY=$$(get agents) || { echo "agent list failed" >&2; exit 1; }
+       |    ALIVE=$$(printf '%s' "$$BODY" | grep -oE '"alive": *true' | wc -l)
+       |    DEAD=$$(printf '%s' "$$BODY" | grep -oE '"alive": *false' | wc -l)
+       |    echo "agents alive: $$ALIVE, not alive: $$DEAD"
+       |    [ "$$ALIVE" -ge $${EXPECT:-${members.size * 3}} ] && [ "$$DEAD" -eq 0 ]
+       |    ;;
+       |  net-list)
+       |    BODY=$$(get networks) || { echo "network list failed" >&2; exit 1; }
+       |    printf '%s' "$$BODY" | grep -oE '"name": *"[^"]*"' | cut -d'"' -f4
+       |    ;;
+       |  *) echo "usage: orphera-neutron-api agents | net-list" >&2; exit 1 ;;
+       |esac
+       |""".stripMargin
+  private val helperPath = "/usr/local/sbin/orphera-neutron-api"
+  private val agentsUp = s"$helperPath agents >/dev/null 2>&1"
+  private val waitAgentsUp =
+    s"""for i in $$(seq 1 36); do $helperPath agents && exit 0; sleep 5; done
+       |$helperPath agents
+       |exit 1""".stripMargin
+
+  def describe(target: Node): List[ApplyResource] =
+    val ip = members.toMap.apply(target.name)
+    val neutronConfText = neutronConf(ip).render
+    val tools = hostPackages.map(p => pkg(p, updateCache = true))
+    val podman = tools(0)
+    val ovsService =
+      service("openvswitch-switch.service").after(tools.last)
+
+    val nicConfig = file(
+      providerNetplanFile,
+      providerNetplan,
+      mode = "0600",
+      owner = "root",
+      group = "root"
+    )
+    val nicUp = command(
+      s"bring the link of $providerNic up",
+      s"ip link set $providerNic up",
+      unless = s"ip -br link show $providerNic | grep -qw UP",
+      timeout = 30
+    ).after(nicConfig)
+    val bridge = ovsBridge(
+      s"create $providerBridge with $providerNic as its port",
+      providerBridge,
+      List(providerNic)
+    ).after(ovsService, nicUp)
+
+    val mirrorDir = directory("/etc/containers/registries.conf.d").after(podman)
+    val mirror = file(
+      "/etc/containers/registries.conf.d/orphera-kolla-cache.conf",
+      registryMirror,
+      mode = "0644"
+    ).after(mirrorDir)
+    val pulled = pullImages(
+      "pull the Neutron images",
+      images,
+      hint = "the Image(...) in neutronContainer in prod_neutron_cluster.scala",
+      timeout = 2400
+    ).after(podman, mirror)
+    val carried = command(
+      "check the images carry neutron-server, the rootwrap config and keepalived",
+      imagesCarryFail,
+      unless = imagesCarry,
+      timeout = 180
+    ).after(pulled)
+
+    val logDirectory = directory(logDir)
+    val stateDirectory = directory(stateDir)
+
+    val units = svcs.zip(neutronServices).map { (svc, c) =>
+      val dir = s"$confRoot/${svc.name}"
+      val unitService = service(c.unitName)
+      val dirRes = directory(dir, mode = "0755")
+      val conf = secretFile(
+        s"$dir/neutron.conf",
+        Secret(neutronConfText), // it holds the database, message bus and service passwords
+        mode = "0640",
+        owner = "root",
+        group = "root"
+      ).after(dirRes).notifies(unitService)
+      val ini = file(
+        s"$dir/${svc.ini}",
+        svc.iniText(ip),
+        mode = "0644",
+        owner = "root",
+        group = "root"
+      ).after(dirRes).notifies(unitService)
+      val kollaCa = file(
+        s"$dir/ca.crt",
+        caPem.reveal,
+        mode = "0644",
+        owner = "root",
+        group = "root"
+      ).after(dirRes).notifies(unitService)
+      val json = file(
+        s"$dir/config.json",
+        configJson(svc),
+        mode = "0644",
+        owner = "root",
+        group = "root"
+      ).after(dirRes).notifies(unitService)
+      val unitFile = file(
+        c.unitPath,
+        c.render,
+        mode = "0644",
+        owner = "root",
+        group = "root"
+      ).notifies(unitService)
+      (
+        unitService,
+        List(dirRes, conf, ini, kollaCa, json, unitFile),
+        List(conf, ini, kollaCa, json, unitFile)
+      )
+    }
+    val serverConf = units.head._2(1)
+    val serverIni = units.head._2(2)
+    val serverKollaCa = units.head._2(3)
+
+    // One writer: the database migration and the registration in Keystone, before the units
+    // start. The other nodes wait until the registration has happened.
+    val writer: List[ApplyResource] =
+      if target.name == initNode then
+        val dbSync = command(
+          "neutron-db-manage upgrade heads",
+          dbSyncWithStamp,
+          unless = dbCurrent,
+          timeout = 900
+        ).after(carried, serverConf, serverIni, logDirectory, stateDirectory)
+        val registered = keystoneEntries(
+          "register Neutron in Keystone",
+          "neutron",
+          neutronPassword,
+          List(
+            KeystoneService("neutron", "network", s"http://$vipName:$apiPort")
+          ),
+          ksUrl,
+          adminPassword,
+          caCert
+        ).after(serverKollaCa, dbSync)
+        List(dbSync, registered)
+      else
+        List(
+          command(
+            "wait for prod0's database migration and Keystone registration",
+            waitForWriter,
+            unless = tokenOk,
+            timeout = 660
+          ).after(serverKollaCa)
+        )
+
+    val running = units.map { (unitService, _, deps) =>
+      unitService.after((writer ++ (bridge :: carried :: deps))*)
+    }
+
+    val helperFile = secretFile(
+      helperPath,
+      Secret(helper(ip)), // it holds the admin password
+      mode = "0700",
+      owner = "root",
+      group = "root"
+    )
+    // The root answers its version document without a token (200, or 300).
+    val answering = waitForHttp(
+      "neutron-server answers on its port",
+      s"http://$ip:$apiPort/",
+      status = List(200, 300),
+      timeout = 120,
+      hint = s"see 'journalctl -xeu orphera-neutron-server' and $logDir"
+    ).after(running*)
+    val reporting: List[ApplyResource] =
+      if target.name == initNode then
+        List(
+          command(
+            "the Open vSwitch, DHCP and L3 agents of all nodes report in through the API",
+            waitAgentsUp,
+            unless = agentsUp,
+            timeout = 240
+          ).after((answering :: helperFile :: running)*)
+        )
+      else Nil
+
+    tools ++ List(
+      ovsService,
+      nicConfig,
+      nicUp,
+      bridge,
+      mirrorDir,
+      mirror,
+      pulled,
+      carried,
+      logDirectory,
+      stateDirectory
+    ) ++ units.flatMap(_._2) ++ writer ++ running ++ List(
+      helperFile,
+      answering
+    ) ++ reporting
