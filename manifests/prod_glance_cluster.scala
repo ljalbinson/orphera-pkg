@@ -12,7 +12,8 @@ import orphera.orchestrator.conf.*
 //
 //   orphera secrets generate prod/glance/db
 //   orphera secrets generate prod/glance/service
-//   orphera secrets generate prod/glance/ceph-key
+//   # a cephx key must be a valid key, not a random string (as utils/rotate-lab-secrets.sh makes them):
+//   python3 -c 'import base64, os, struct, time; print(base64.b64encode(struct.pack("<HIIH", 1, int(time.time()), 0, 16) + os.urandom(16)).decode())' | orphera secrets set prod/glance/ceph-key
 //   orphera apply manifests/prod_glance_database.scala     # the database and user (prod0)
 //   orphera apply manifests/prod_glance_ceph.scala         # pool prod-images, client.prod-glance (tst0)
 //   orphera apply manifests/prod_glance_cluster.scala --check

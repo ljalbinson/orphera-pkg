@@ -7,7 +7,8 @@ import orphera.orchestrator.*
 // copy of glance_ceph.scala: a pool and a user of their own, so the lab's Glance and the prod
 // Glance cannot touch each other's images.
 //
-//   orphera secrets generate prod/glance/ceph-key
+//   # a cephx key must be a valid key, not a random string (as utils/rotate-lab-secrets.sh makes them):
+//   python3 -c 'import base64, os, struct, time; print(base64.b64encode(struct.pack("<HIIH", 1, int(time.time()), 0, 16) + os.urandom(16)).decode())' | orphera secrets set prod/glance/ceph-key
 //   orphera apply manifests/prod_glance_ceph.scala --check
 //   orphera apply manifests/prod_glance_ceph.scala
 //
