@@ -115,15 +115,19 @@ else
   declare -A GS
   for n in prod0 prod1 prod2; do
     out=$(orphera run sh -c "$STATE_SCRIPT" --nodes "$n" --timeout 120 2>&1) || { printf '%s\n' "$out"; die "could not read the state of Galera on $n"; }
-    GS[$n]=$(printf '%s\n' "$out" | grep -m1 'GALERA-STATE' | sed 's/.*GALERA-STATE //')
+    # `orphera run` echoes the script too, which contains the text "GALERA-STATE $h": only a line with a
+    # real host name and one of the three states is the answer.
+    GS[$n]=$(printf '%s\n' "$out" | grep -m1 -E 'GALERA-STATE [a-z0-9]+ (none|up|down)( |$)' | sed 's/.*GALERA-STATE //')
     [ -n "${GS[$n]}" ] || { printf '%s\n' "$out"; die "no Galera state from $n"; }
+    case "${GS[$n]}" in *" none"*) die "$n has no Galera (mariadb.service not found)" ;; esac
     log "${GS[$n]}"
   done
   up=0 down=()
   for n in prod0 prod1 prod2; do
     case "${GS[$n]}" in *" up "*) up=$((up + 1)) ;; *" down "*) down+=("$n") ;; esac
   done
-  if [ "$up" -eq 0 ] && [ "${#down[@]}" -gt 0 ]; then
+  [ $((up + ${#down[@]})) -eq 3 ] || die "the three nodes did not all report a state"
+  if [ "$up" -eq 0 ]; then
     boot=$BOOT
     if [ -z "$boot" ]; then
       safe=()
