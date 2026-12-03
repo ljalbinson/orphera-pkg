@@ -93,40 +93,59 @@ elif [ -n "$YES" ]; then
   orphera run true --nodes "$ALL" --timeout 30 >/dev/null 2>&1 || die "the agents on $ALL do not answer: start the VMs (--start-vms)"
 fi
 
-# 2. Galera. One line per node: GALERA-STATE <host> up size=N | down safe=0|1 seqno=N
+# 2. Galera. The state script only looks; it never stops anything. One line per node:
+#   GALERA-STATE <host> none | up size=N | stuck | down safe=0|1 seqno=N | unknown <why>
+# `up` is a running mariadb that reports a cluster size; `stuck` is one that runs and reports size 0 (it
+# started alone at boot); `unknown` is a running mariadb that could not be asked (nothing is changed then).
 STATE_SCRIPT='h=$(hostname -s)
 if ! systemctl cat mariadb.service >/dev/null 2>&1; then echo "GALERA-STATE $h none"; exit 0; fi
 if [ "$(systemctl is-active mariadb)" = "active" ]; then
-  size=$(mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>/dev/null | awk "{print \$2}")
-  if [ "${size:-0}" != "0" ]; then echo "GALERA-STATE $h up size=$size"; exit 0; fi
-  # running but in no cluster (it started alone at boot): stop it, bounded
-  systemctl stop --no-block mariadb; for i in $(seq 1 10); do [ "$(systemctl is-active mariadb)" = "active" ] || break; sleep 1; done
-  [ "$(systemctl is-active mariadb)" = "active" ] && systemctl kill --kill-whom=main -s KILL mariadb
-  sleep 2; systemctl reset-failed mariadb 2>/dev/null
+  out=$(mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1); rc=$?
+  if [ $rc -ne 0 ]; then echo "GALERA-STATE $h unknown mariadb exit $rc: $(echo "$out" | head -1)"; exit 0; fi
+  size=$(echo "$out" | awk "{print \$2}")
+  if [ -n "$size" ] && [ "$size" != "0" ]; then echo "GALERA-STATE $h up size=$size"; else echo "GALERA-STATE $h stuck"; fi
+  exit 0
 fi
 safe=$(awk -F": *" "/^safe_to_bootstrap/{print \$2}" /var/lib/mysql/grastate.dat 2>/dev/null)
 seq=$(awk -F": *" "/^seqno/{print \$2}" /var/lib/mysql/grastate.dat 2>/dev/null)
 echo "GALERA-STATE $h down safe=${safe:-?} seqno=${seq:-?}"'
 
+# A mariadb that started alone and sits in no cluster ignores SIGTERM while it looks for its peers: ask,
+# give it 10 s, then kill the main process. It serves nothing, so this is no worse than the crash that put
+# it there. Only used on a `stuck` node.
+STOP_STUCK='systemctl stop --no-block mariadb
+for i in $(seq 1 10); do [ "$(systemctl is-active mariadb)" = "active" ] || break; sleep 1; done
+[ "$(systemctl is-active mariadb)" = "active" ] && systemctl kill --kill-whom=main -s KILL mariadb
+sleep 2; systemctl reset-failed mariadb 2>/dev/null; [ "$(systemctl is-active mariadb)" != "active" ]'
+
+declare -A GS
+read_state() { # read_state <node>: sets GS[<node>]
+  local out
+  out=$(orphera run sh -c "$STATE_SCRIPT" --nodes "$1" --timeout 120 2>&1) || { printf '%s\n' "$out"; die "could not read the state of Galera on $1"; }
+  # `orphera run` echoes the script too, which contains the text "GALERA-STATE $h": only a line with a real
+  # host name and one of the states is the answer.
+  GS[$1]=$(printf '%s\n' "$out" | grep -m1 -E 'GALERA-STATE [a-z0-9]+ (none|up|stuck|down|unknown)( |$)' | sed 's/.*GALERA-STATE //')
+  [ -n "${GS[$1]}" ] || { printf '%s\n' "$out"; die "no Galera state from $1"; }
+  log "${GS[$1]}"
+}
+
 stage "Galera ($CONTROL)"
 if [ -z "$YES" ]; then
   printf '    mariadb.service (bootstrap from %s, the others join)\n' "${BOOT:-the node with safe_to_bootstrap: 1}"
 else
-  declare -A GS
   for n in prod0 prod1 prod2; do
-    out=$(orphera run sh -c "$STATE_SCRIPT" --nodes "$n" --timeout 120 2>&1) || { printf '%s\n' "$out"; die "could not read the state of Galera on $n"; }
-    # `orphera run` echoes the script too, which contains the text "GALERA-STATE $h": only a line with a
-    # real host name and one of the three states is the answer.
-    GS[$n]=$(printf '%s\n' "$out" | grep -m1 -E 'GALERA-STATE [a-z0-9]+ (none|up|down)( |$)' | sed 's/.*GALERA-STATE //')
-    [ -n "${GS[$n]}" ] || { printf '%s\n' "$out"; die "no Galera state from $n"; }
-    case "${GS[$n]}" in *" none"*) die "$n has no Galera (mariadb.service not found)" ;; esac
-    log "${GS[$n]}"
+    read_state "$n"
+    case "${GS[$n]}" in
+      *" none"*) die "$n has no Galera (mariadb.service not found)" ;;
+      *" unknown"*) die "Galera is running on $n but cannot be asked; nothing was changed. Look at it with: orphera run mariadb -N -e \"SHOW STATUS LIKE 'wsrep%'\" --nodes $n" ;;
+      *" stuck"*) log "mariadb on $n runs in no cluster: stopping it"; run_on "$n" "$STOP_STUCK" 120; read_state "$n" ;;
+    esac
   done
   up=0 down=()
   for n in prod0 prod1 prod2; do
     case "${GS[$n]}" in *" up "*) up=$((up + 1)) ;; *" down "*) down+=("$n") ;; esac
   done
-  [ $((up + ${#down[@]})) -eq 3 ] || die "the three nodes did not all report a state"
+  [ $((up + ${#down[@]})) -eq 3 ] || die "the three nodes did not all report a usable state"
   if [ "$up" -eq 0 ]; then
     boot=$BOOT
     if [ -z "$boot" ]; then
@@ -140,17 +159,19 @@ else
     rest=()
     for n in prod0 prod1 prod2; do [ "$n" = "$boot" ] || rest+=("$n"); done
     for n in "${rest[@]}"; do run_on "$n" 'systemctl reset-failed mariadb 2>/dev/null; systemctl start mariadb' 600; done
-  else
+  elif [ "${#down[@]}" -gt 0 ]; then
     log "Galera is already running on $up node(s): starting it on the others"
     for n in "${down[@]}"; do run_on "$n" 'systemctl reset-failed mariadb 2>/dev/null; systemctl start mariadb' 600; done
+  else
+    log "Galera is already running on all three nodes"
   fi
-  ok=""
+  ok="" out=""
   for i in $(seq 1 36); do
-    out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>/dev/null | awk "{print \$2}"' --nodes prod0 --timeout 30 2>&1)
-    if printf '%s\n' "$out" | grep -qx 3; then ok=1; break; fi
+    out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1' --nodes prod0 --timeout 30 2>&1)
+    if printf '%s\n' "$out" | grep -Eq 'wsrep_cluster_size[[:space:]]+3$'; then ok=1; break; fi
     sleep 5
   done
-  [ -n "$ok" ] || die "Galera did not reach cluster size 3 within 3 minutes"
+  [ -n "$ok" ] || { printf '%s\n' "$out"; die "Galera did not reach cluster size 3 within 3 minutes"; }
   log "Galera: cluster size 3"
 fi
 
