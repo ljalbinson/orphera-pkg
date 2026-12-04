@@ -16,6 +16,18 @@ import orphera.orchestrator.kolla.*
 // discovers hosts by itself every 60 s (discover_hosts_in_cells_interval), this step only avoids the wait.
 // Keep `computeHosts` in step with prod_nova_compute.scala.
 object prod_nova_compute_discover extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def computeNodes: List[(String, String)] = site.nodes("PROD_COMPUTE_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    def computeNames: List[String] = computeNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+
   import Resources.*
 
   private val controlNode = ProdSite.initNode

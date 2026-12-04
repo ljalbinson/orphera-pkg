@@ -15,6 +15,13 @@ import orphera.orchestrator.*
 // Run it before prod_glance_cluster.scala. See glance_ceph.scala for how the check works and
 // for the cipher rule that applies to the key from the secret store.
 object prod_glance_ceph extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def cephAdminNode: String = site.str("PROD_CEPH_ADMIN_NODE")
+    def cephImagesPool: String = site.str("PROD_CEPH_IMAGES_POOL")
+    def cephGlanceUser: String = site.str("PROD_CEPH_GLANCE_USER")
+
   import Resources.*
 
   override def nodes: List[String] = List(ProdSite.cephAdminNode)

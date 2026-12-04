@@ -67,6 +67,29 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // comment for the full story, including the first (masking-bug) fix that
 // had to land before this second, real one could even be seen clearly.
 object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def mysqlPort: Int = port("PROD_PORT_MYSQL")
+    def mysqlReadPort: Int = port("PROD_PORT_MYSQL_READ")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    def placementPort: Int = port("PROD_PORT_PLACEMENT")
+    def glancePort: Int = port("PROD_PORT_GLANCE")
+    def cinderPort: Int = port("PROD_PORT_CINDER")
+    def neutronPort: Int = port("PROD_PORT_NEUTRON")
+    def novaPort: Int = port("PROD_PORT_NOVA")
+    def novncPort: Int = port("PROD_PORT_NOVNC")
+    def designatePort: Int = port("PROD_PORT_DESIGNATE")
+    def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    def vipPrefix: Int = site.int("PROD_VIP_PREFIX", 1, 32)
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+
 
   private val vip = ProdSite.vip
 

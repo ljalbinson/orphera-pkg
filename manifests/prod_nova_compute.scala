@@ -36,6 +36,27 @@ import orphera.orchestrator.conf.*
 //   /usr/local/sbin/orphera-compute-api report      this node's nova-compute is up and its OVS agent alive
 //   /usr/local/sbin/orphera-compute-api hypervisors  every hypervisor Nova knows
 object prod_nova_compute extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def computeProviderNic: String = site.str("PROD_COMPUTE_PROVIDER_NIC")
+    def providerBridge: String = site.str("PROD_PROVIDER_BRIDGE")
+    def physnet: String = site.str("PROD_PHYSNET")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def kollaCache: String = site.str("PROD_KOLLA_CACHE")
+    def rabbitUser: String = site.str("PROD_RABBIT_USER")
+    def cephCinderUser: String = site.str("PROD_CEPH_CINDER_USER")
+    def rbdSecretUuid: String = site.str("PROD_RBD_SECRET_UUID")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    def rabbitPort: Int = port("PROD_PORT_RABBIT")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def computeNodes: List[(String, String)] = site.nodes("PROD_COMPUTE_NODES")
+    def controlIps: List[String] = controlNodes.map(_._2)
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+    def keystoneUrl: String = s"https://$vip:$keystonePort"
+
   import Resources.*
 
   private val members = ProdSite.computeNodes

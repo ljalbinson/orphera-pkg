@@ -2478,7 +2478,7 @@ A GitLab runner that runs `orphera` from pipelines is not a second control host:
 |---|---|
 | `make` / `make all` | clean → test → assembly → deb |
 | `make clean` | `sbt clean`, removes `pkg/` and any built `.deb` / `.rpm` |
-| `make test` | `sbt test`, then the check programs `ContainerCheck`, `ConfCheck`, `SecretsCheck`, `ThreadInfoCheck`, `RunLocalCheck`, `ProdSiteCheck`, `InventoryCheck`, `TaskExecutorCheck`, `LocationsCheck`, `InstallationCheck`, `CaInitCheck`, `DbDocumentsCheck`, `Os10Check` and `IloCheck` (set `CHECK_VERBOSE=1` to print every passing check) |
+| `make test` | `sbt test`, then the check programs `ContainerCheck`, `ConfCheck`, `SecretsCheck`, `ThreadInfoCheck`, `RunLocalCheck`, `SiteFileCheck`, `InventoryCheck`, `TaskExecutorCheck`, `LocationsCheck`, `InstallationCheck`, `CaInitCheck`, `DbDocumentsCheck`, `Os10Check` and `IloCheck` (set `CHECK_VERBOSE=1` to print every passing check) |
 | `make check-commands`, `make check-commands-test` | the ratchet on shell commands: fails when a file in `manifests/` has more `command(...)` resources or `Task.RunCommand(...)` steps than `docs/commands-allowed.txt` allows (no lab needed) |
 | `make check-manifests`, `make check-manifests-test` | compiles every manifest in `manifests/` the way `orphera apply` does when it runs one (builds the two assembled jars first; runs nothing, needs no lab), so a mistake in a manifest nobody has run lately shows up before it is needed; `-test` tests the script with a stand-in compiler |
 | `make check-ilo`, `make check-os10` | `utils/ilo.py` and `utils/os10.py` against a mock iLO and a mock OS10 switch on localhost (no hardware needed) |
@@ -2532,7 +2532,7 @@ many checks passed and exits non-zero on a failure:
 - `SecretsCheck`: the secret store, `Secret`, masking, the agent token and when an agent will start, how a failed
   call is labelled (the checks that use real `age` are skipped when it is not installed)
 - `ThreadInfoCheck`: `thread-info`'s counting, report and command line
-- `ProdSiteCheck`: the format of `config/prod-site.env` (values, lists of nodes, errors), and that the repository's own file has every value the prod manifests read
+- `SiteFileCheck`: the site file format (values, quotes, lists of nodes, errors) and its typed getters
 - `RunLocalCheck`: `run-local`'s command line, the node put into the command, and real runs of `sh` (one at a time, several at a time, a failure, `--continue`, a timeout, a command that cannot start)
 - `AuditLogCheck`: how `audit-log` shortens its Nodes and Detail columns
 - `InventoryCheck`: reading `never-reboot`, which nodes it protects, that `shutdown` refuses and skips them,

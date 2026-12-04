@@ -41,6 +41,35 @@ import orphera.orchestrator.conf.*
 //     [designate] section (the `neutron` service user, through the VIP's port 9001). Apply
 //     Designate first; this file restarts Neutron when it changes.
 object prod_neutron_cluster extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def vipName: String = site.str("PROD_VIP_NAME")
+    def controlProviderNic: String = site.str("PROD_CONTROL_PROVIDER_NIC")
+    def providerBridge: String = site.str("PROD_PROVIDER_BRIDGE")
+    def physnet: String = site.str("PROD_PHYSNET")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def kollaCache: String = site.str("PROD_KOLLA_CACHE")
+    def rabbitUser: String = site.str("PROD_RABBIT_USER")
+    def dnsServers: List[String] = site.words("PROD_DNS_SERVERS")
+    def mysqlPort: Int = port("PROD_PORT_MYSQL")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    def neutronPort: Int = port("PROD_PORT_NEUTRON")
+    def designatePort: Int = port("PROD_PORT_DESIGNATE")
+    def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
+    def rabbitPort: Int = port("PROD_PORT_RABBIT")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    /** The cloud's DNS zone, with the final dot. */
+    def zone: String = s"$vipName."
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+    def keystoneUrl: String = s"https://$vip:$keystonePort"
+
   import Resources.*
 
   private val members = ProdSite.controlNodes

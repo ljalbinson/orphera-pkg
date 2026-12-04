@@ -22,6 +22,27 @@ import orphera.orchestrator.*
 // network, removed again):
 //   orphera run sudo orphera-neutron-api router-test --nodes prod0
 object prod_neutron_networks extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def physnet: String = site.str("PROD_PHYSNET")
+    def providerNetwork: String = site.str("PROD_PROVIDER_NETWORK")
+    def providerCidr: String = site.str("PROD_PROVIDER_CIDR")
+    def providerGateway: String = site.str("PROD_PROVIDER_GATEWAY")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+    /** The first and last address of the range the external subnet hands out. */
+    def providerPool: (String, String) =
+      (site.str("PROD_PROVIDER_POOL_START"), site.str("PROD_PROVIDER_POOL_END"))
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+    def keystoneUrl: String = s"https://$vip:$keystonePort"
+
   import Resources.*
 
   override def nodes: List[String] = List(ProdSite.initNode)

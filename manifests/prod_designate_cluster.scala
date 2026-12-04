@@ -51,6 +51,37 @@ import orphera.orchestrator.kolla.*
 //   - The producers coordinate through etcd on the VIP (tooz), so periodic tasks are shared.
 //   - The rndc key is one secret (prod/designate/rndc-key) on all nodes, not made on the node.
 object prod_designate_cluster extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def vipName: String = site.str("PROD_VIP_NAME")
+    def domain: String = site.str("PROD_DOMAIN")
+    def zoneEmail: String = site.str("PROD_ZONE_EMAIL")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def kollaCache: String = site.str("PROD_KOLLA_CACHE")
+    def rabbitUser: String = site.str("PROD_RABBIT_USER")
+    def zoneSecondaries: List[String] = site.words("PROD_ZONE_SECONDARIES")
+    def mysqlPort: Int = port("PROD_PORT_MYSQL")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    def designatePort: Int = port("PROD_PORT_DESIGNATE")
+    def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
+    def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
+    def rabbitPort: Int = port("PROD_PORT_RABBIT")
+    def dnsPort: Int = port("PROD_PORT_DNS")
+    def mdnsPort: Int = port("PROD_PORT_MDNS")
+    def rndcPort: Int = port("PROD_PORT_RNDC")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    /** The cloud's DNS zone, with the final dot. */
+    def zone: String = s"$vipName."
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+    def keystoneUrl: String = s"https://$vip:$keystonePort"
+
   import Resources.*
 
   private val members = ProdSite.controlNodes

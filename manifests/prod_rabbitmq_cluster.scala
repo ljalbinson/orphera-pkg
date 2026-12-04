@@ -27,6 +27,14 @@ import orphera.orchestrator.kolla.*
 //   orphera run podman exec rabbitmq rabbitmqctl cluster_status --nodes prod0
 // lists the three nodes as running.
 object prod_rabbitmq_cluster extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def domain: String = site.str("PROD_DOMAIN")
+    def rabbitUser: String = site.str("PROD_RABBIT_USER")
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+
   import Resources.*
 
   private val members = ProdSite.controlNames

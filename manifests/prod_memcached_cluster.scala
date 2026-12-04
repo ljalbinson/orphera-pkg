@@ -19,6 +19,16 @@ import orphera.orchestrator.kolla.*
 //   /etc/kolla/memcached/config.json   the command Kolla's start script runs
 //   /etc/systemd/system/orphera-memcached.service
 object prod_memcached_cluster extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def kollaCache: String = site.str("PROD_KOLLA_CACHE")
+    def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+
   import Resources.*
 
   private val addresses = ProdSite.controlNodes.toMap

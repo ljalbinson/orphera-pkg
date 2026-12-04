@@ -37,6 +37,33 @@ import orphera.orchestrator.conf.*
 //   - The Ceph pool is `prod-volumes` and the cephx user `client.prod-cinder`, so the lab's own
 //     Cinder and this one cannot touch each other's volumes.
 object prod_cinder_cluster extends OrpheraApply:
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  private object ProdSite:
+    private val site = SiteFile.load("prod-site.env", "PROD_SITE")
+    def vip: String = site.str("PROD_VIP")
+    def vipName: String = site.str("PROD_VIP_NAME")
+    def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
+    def kollaCache: String = site.str("PROD_KOLLA_CACHE")
+    def rabbitUser: String = site.str("PROD_RABBIT_USER")
+    def cephVolumesPool: String = site.str("PROD_CEPH_VOLUMES_POOL")
+    def cephCinderUser: String = site.str("PROD_CEPH_CINDER_USER")
+    def rbdSecretUuid: String = site.str("PROD_RBD_SECRET_UUID")
+    def cephMons: List[String] = site.words("PROD_CEPH_MONS")
+    def mysqlPort: Int = port("PROD_PORT_MYSQL")
+    def keystonePort: Int = port("PROD_PORT_KEYSTONE")
+    def cinderPort: Int = port("PROD_PORT_CINDER")
+    def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
+    def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
+    def rabbitPort: Int = port("PROD_PORT_RABBIT")
+    private def port(key: String): Int = site.int(key, 1, 65535)
+    def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
+    def controlNames: List[String] = controlNodes.map(_._1)
+    /** The node that does the one-writer steps. */
+    def initNode: String =
+      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+    def keystoneUrl: String = s"https://$vip:$keystonePort"
+
   import Resources.*
 
   private val members = ProdSite.controlNodes
