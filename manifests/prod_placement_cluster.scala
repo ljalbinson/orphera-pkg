@@ -32,22 +32,18 @@ import orphera.orchestrator.conf.*
 object prod_placement_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val port = 8780
+  private val initNode = ProdSite.initNode
+  private val port = ProdSite.placementPort
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val ksUrl = ProdSite.keystoneUrl
   private val endpoint = s"http://$vipName:$port"
 
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbName = "placement"
@@ -88,7 +84,7 @@ object prod_placement_cluster extends OrpheraApply:
     Catalogues.load("placement-api", Set("keystone_authtoken"))
 
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
 
   private val placementConf: ConfFile =
     ConfFile
@@ -100,7 +96,7 @@ object prod_placement_cluster extends OrpheraApply:
           "placement_database",
           "connection",
           Value.Str(
-            s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+            s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName"
           )
         ),
         ("keystone_authtoken", "www_authenticate_uri", Value.Str(ksUrl)),

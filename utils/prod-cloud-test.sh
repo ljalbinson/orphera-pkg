@@ -9,7 +9,7 @@
 #
 #   --image FILE     a qcow2 cirros image (default ~/images/cirros-0.6.3-x86_64-disk.img, downloaded from
 #                    download.cirros-cloud.net when it is not there)
-#   --network NAME   the network to boot on (default provider)
+#   --network NAME   the network to boot on (default: the provider network of config/prod-site.env)
 #   --keep           leave what the test made (all named orphera-e2e) for a look; the next run removes it
 #
 # What it checks, in order:
@@ -28,8 +28,10 @@
 # Needs the OpenStack client (utils/openstack-client-setup.sh makes ~/.venvs/openstack) and `orphera secrets`
 # (prod/keystone/admin and prod/keystone/ca-crt). Exit 0 only when everything passed.
 set -uo pipefail
+# shellcheck source=utils/prod-site.sh
+. "$(dirname "$0")/prod-site.sh" || exit 2
 
-IMAGE="${HOME}/images/cirros-0.6.3-x86_64-disk.img" NETWORK=provider KEEP=""
+IMAGE="${HOME}/images/cirros-0.6.3-x86_64-disk.img" NETWORK="$PROD_PROVIDER_NETWORK" KEEP=""
 IMAGE_URL=https://download.cirros-cloud.net/0.6.3/cirros-0.6.3-x86_64-disk.img
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,7 +56,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 PW=$(orphera secrets get prod/keystone/admin 2>/dev/null) && [ -n "$PW" ] || { echo "cannot read the secret prod/keystone/admin" >&2; exit 2; }
 CA=$(orphera secrets get prod/keystone/ca-crt 2>/dev/null) && [ -n "$CA" ] || { echo "cannot read the secret prod/keystone/ca-crt" >&2; exit 2; }
 printf '%b\n' "$CA" > "$tmp/ca.crt"
-export OS_AUTH_URL=https://prod.ljalbinson.com:5000/v3 OS_IDENTITY_API_VERSION=3 OS_VOLUME_API_VERSION=3
+export OS_AUTH_URL="https://$PROD_VIP_NAME:$PROD_PORT_KEYSTONE/v3" OS_IDENTITY_API_VERSION=3 OS_VOLUME_API_VERSION=3
 export OS_INTERFACE=public OS_REGION_NAME=RegionOne OS_AUTH_TYPE=password OS_USERNAME=admin OS_PASSWORD="$PW"
 export OS_PROJECT_NAME=admin OS_USER_DOMAIN_NAME=Default OS_PROJECT_DOMAIN_NAME=Default OS_CACERT="$tmp/ca.crt"
 

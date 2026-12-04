@@ -29,10 +29,10 @@ import orphera.orchestrator.*
 object prod_placement_database extends OrpheraApply:
   import Resources.*
 
-  override def nodes: List[String] = List("prod0")
+  override def nodes: List[String] = List(ProdSite.initNode)
 
   // Keep in step with prod_placement_cluster.scala.
-  private val vip = "10.10.1.10"
+  private val vip = ProdSite.vip
   private val dbName = "placement"
   private val dbUser = "placement"
   private val dbPassword = Secrets.secret("prod/placement/db")

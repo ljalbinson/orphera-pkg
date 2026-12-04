@@ -38,29 +38,26 @@ import orphera.orchestrator.conf.*
 object prod_nova_compute extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod3" -> "10.10.1.23",
-    "prod4" -> "10.10.1.24"
-  )
+  private val members = ProdSite.computeNodes
   override def nodes: List[String] = members.map(_._1)
 
   // The RabbitMQ servers of prod_rabbitmq_cluster.scala.
-  private val rabbitHosts = List("10.10.1.20", "10.10.1.21", "10.10.1.22")
+  private val rabbitHosts = ProdSite.controlIps
 
-  private val vip = "10.10.1.10"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val ksUrl = ProdSite.keystoneUrl
 
   // Keep in step with keystone_single_node.scala / kolla_cache.scala.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   // client.prod-cinder's key; the UUID is Cinder's rbd_secret_uuid (prod_cinder_cluster.scala).
-  private val rbdSecretUuid = "3dbf044e-270a-455a-9b6a-ae5638fcf324"
+  private val rbdSecretUuid = ProdSite.rbdSecretUuid
   private val cephKey = Secrets.secret("prod/cinder/ceph-key")
 
-  private val physnet = "provider"
-  private val providerBridge = "br-provider"
-  private val providerNic = "enp2s0"
+  private val physnet = ProdSite.physnet
+  private val providerBridge = ProdSite.providerBridge
+  private val providerNic = ProdSite.computeProviderNic
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val novaPassword = Secrets.secret("prod/nova/service")
@@ -217,7 +214,7 @@ object prod_nova_compute extends OrpheraApply:
 
   private val transportUrl =
     "rabbit://" + rabbitHosts
-      .map(ip => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .map(ip => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
       .mkString(",") + "/"
 
   // The host name is what Nova and Neutron both use as the binding host, so it is set explicitly and
@@ -283,7 +280,7 @@ object prod_nova_compute extends OrpheraApply:
       ("libvirt", "virt_type", "kvm"),
       ("libvirt", "cpu_mode", "host-passthrough"),
       ("libvirt", "connection_uri", "qemu:///system"),
-      ("libvirt", "rbd_user", "prod-cinder"),
+      ("libvirt", "rbd_user", ProdSite.cephCinderUser),
       ("libvirt", "rbd_secret_uuid", rbdSecretUuid),
       ("vnc", "enabled", "true"),
       ("vnc", "server_listen", "0.0.0.0"),
@@ -478,7 +475,7 @@ object prod_nova_compute extends OrpheraApply:
       "define the libvirt secret for the Ceph volumes",
       rbdSecretUuid,
       "ceph",
-      "client.prod-cinder secret",
+      s"client.${ProdSite.cephCinderUser} secret",
       cephKey
     ).after(libvirt)
 

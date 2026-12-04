@@ -68,7 +68,18 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // had to land before this second, real one could even be seen clearly.
 object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
 
-  private val vip = "10.10.1.10"
+  private val vip = ProdSite.vip
+
+  // The `server` lines of one haproxy listener, one per control node, each
+  // with the node's address filled in from the inventory (`{{nodes.X.cluster_ip}}`).
+  // With backupAfterFirst the first node takes all traffic and the rest are `backup`.
+  private def servers(port: Int, backupAfterFirst: Boolean = false): String =
+    ProdSite.controlNames.zipWithIndex
+      .map { (n, i) =>
+        val backup = if backupAfterFirst && i > 0 then " backup" else ""
+        s"server $n {{nodes.$n.cluster_ip}}:$port check$backup"
+      }
+      .mkString("\n         |    ")
 
   // Test-only credentials, same disclaimer as mariadb_galera_cluster.scala's
   // sstPassword — this project has no secrets management, fine for
@@ -279,7 +290,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    timeout server 30s
          |
          |listen galera_write
-         |    bind $vip:3306
+         |    bind $vip:${ProdSite.mysqlPort}
          |    mode tcp
          |    # A schema change on a Galera cluster can run for more than the 30 s of the defaults: HAProxy cut the
          |    # connection of Keycloak's first migration (ALTER TABLE keycloak.REALM) at 30 s, the statement still
@@ -289,124 +300,102 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    option httpchk GET /
          |    http-check expect status 200
          |    default-server port 9200 inter 2s downinter 5s rise 3 fall 2 on-marked-down shutdown-sessions
-         |    server prod0 {{nodes.prod0.cluster_ip}}:3306 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:3306 check backup
-         |    server prod2 {{nodes.prod2.cluster_ip}}:3306 check backup
+         |    ${servers(ProdSite.mysqlPort)}
          |
          |listen galera_read
-         |    bind $vip:3307
+         |    bind $vip:${ProdSite.mysqlReadPort}
          |    mode tcp
          |    balance roundrobin
          |    option httpchk GET /
          |    http-check expect status 200
          |    default-server port 9200 inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:3306 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:3306 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:3306 check
+         |    ${servers(ProdSite.mysqlPort)}
          |# Keystone (prod_keystone_cluster.scala): the VIP's port 5000 is passed on to the Apache of
          |# each node (its own address, port 5000), TLS untouched, so the certificate that answers is
          |# Keystone's own, valid for the VIP. Any node's Keystone can serve any request: the keys
          |# and the database are shared.
          |listen keystone_public
-         |    bind $vip:5000
+         |    bind $vip:${ProdSite.keystonePort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 60s
          |    timeout server 60s
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:5000 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:5000 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:5000 check
+         |    ${servers(ProdSite.keystonePort)}
          |# Placement (prod_placement_cluster.scala): the VIP's port 8780 to the Apache of each node.
          |listen placement_api
-         |    bind $vip:8780
+         |    bind $vip:${ProdSite.placementPort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 60s
          |    timeout server 60s
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:8780 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:8780 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:8780 check
+         |    ${servers(ProdSite.placementPort)}
          |# Glance (prod_glance_cluster.scala): the VIP's port 9292 to the glance-api of each node. An image
          |# upload can run for minutes, so the timeouts are long.
          |listen glance_api
-         |    bind $vip:9292
+         |    bind $vip:${ProdSite.glancePort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 30m
          |    timeout server 30m
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:9292 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:9292 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:9292 check
+         |    ${servers(ProdSite.glancePort)}
          |# Cinder (prod_cinder_cluster.scala): the VIP's port 8776 to the Apache of each node.
          |listen cinder_api
-         |    bind $vip:8776
+         |    bind $vip:${ProdSite.cinderPort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 5m
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:8776 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:8776 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:8776 check
+         |    ${servers(ProdSite.cinderPort)}
          |# etcd (prod_etcd_cluster.scala): the VIP's port 2379 to the three members, for the locks of
          |# Cinder's volume services (tooz). A watch can sit idle, so the timeouts are long.
          |listen etcd_client
-         |    bind $vip:2379
+         |    bind $vip:${ProdSite.etcdClientPort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 1h
          |    timeout server 1h
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:2379 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:2379 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:2379 check
+         |    ${servers(ProdSite.etcdClientPort)}
          |# Neutron (prod_neutron_cluster.scala): the VIP's port 9696 to the neutron-server of each node.
          |listen neutron_api
-         |    bind $vip:9696
+         |    bind $vip:${ProdSite.neutronPort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 5m
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:9696 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:9696 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:9696 check
+         |    ${servers(ProdSite.neutronPort)}
          |# Nova (prod_nova_cluster.scala): the VIP's port 8774 to the Apache of each node, and 6080 to the
          |# noVNC console proxy of each node (a console session is a long-lived connection).
          |listen nova_api
-         |    bind $vip:8774
+         |    bind $vip:${ProdSite.novaPort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 5m
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:8774 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:8774 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:8774 check
+         |    ${servers(ProdSite.novaPort)}
          |listen nova_novncproxy
-         |    bind $vip:6080
+         |    bind $vip:${ProdSite.novncPort}
          |    mode tcp
          |    balance source
          |    timeout client 1h
          |    timeout server 1h
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:6080 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:6080 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:6080 check
+         |    ${servers(ProdSite.novncPort)}
          |# Designate (prod_designate_cluster.scala): the VIP's port 9001 to the designate-api of each node.
          |listen designate_api
-         |    bind $vip:9001
+         |    bind $vip:${ProdSite.designatePort}
          |    mode tcp
          |    balance roundrobin
          |    timeout client 5m
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
-         |    server prod0 {{nodes.prod0.cluster_ip}}:9001 check
-         |    server prod1 {{nodes.prod1.cluster_ip}}:9001 check
-         |    server prod2 {{nodes.prod2.cluster_ip}}:9001 check
+         |    ${servers(ProdSite.designatePort)}
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404
@@ -437,17 +426,14 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   // priority alone decide the election, avoiding a narrow startup-race
   // edge case where two simultaneously-booting MASTERs briefly both claim
   // the VIP), which is worth knowing about but not what this file does.
+  // The first control node is MASTER with priority 101, the next 100, and so on
+  // down (all BACKUP); the order is that of PROD_CONTROL_NODES.
   private def keepalivedPriorityAndState(host: String): (Int, String) =
-    host match
-      case "prod0" => (101, "MASTER")
-      case "prod1" => (100, "BACKUP")
-      case "prod2" => (99, "BACKUP")
+    val i = ProdSite.controlNames.indexOf(host)
+    (101 - i, if i == 0 then "MASTER" else "BACKUP")
 
   private def keepalivedPeers(host: String): List[String] =
-    host match
-      case "prod0" => List("prod1", "prod2")
-      case "prod1" => List("prod0", "prod2")
-      case "prod2" => List("prod0", "prod1")
+    ProdSite.controlNames.filterNot(_ == host)
 
   private def keepalivedPlan(host: String): ApplyPlan =
     import Resources.*
@@ -480,7 +466,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |        auth_pass $vrrpAuthPass
          |    }
          |    virtual_ipaddress {
-         |        $vip/24
+         |        $vip/${ProdSite.vipPrefix}
          |    }
          |    track_script {
          |        chk_haproxy
@@ -516,7 +502,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   // isolation. Reuses the clustercheck user (password auth, already
   // created) rather than adding a second test-only credential.
   private val vipConnectivityScript =
-    s"""mariadb -h $vip -P 3306 -u$clustercheckUser -p${clustercheckPassword.reveal} -N -e "SELECT CONCAT('served by ', @@hostname)""""
+    s"""mariadb -h $vip -P ${ProdSite.mysqlPort} -u$clustercheckUser -p${clustercheckPassword.reveal} -N -e "SELECT CONCAT('served by ', @@hostname)""""
 
   // Refuses to go on if something outside the cluster already answers ARP for the
   // VIP. Seen twice in this lab: another host (kayobe1) held 10.10.1.10, so
@@ -526,11 +512,16 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   // compared with the MACs of the three nodes' own interfaces (this node's from
   // sysfs, the other two resolved by arping their cluster addresses), so a re-run
   // while one of the nodes legitimately holds the VIP passes.
+  private val nodeNamesText = ProdSite.controlNames.mkString(", ")
+  // The other control nodes' addresses, for the arping (this node's own MAC comes from sysfs).
+  private val peerIps =
+    ProdSite.controlNames.drop(1).map(n => s"{{nodes.$n.cluster_ip}}").mkString(" ")
+
   private val vipFreeScript =
     s"""IFACE=$$(ip -4 route show default | awk '{print $$5; exit}')
        |MACRE='[0-9a-f]{2}(:[0-9a-f]{2}){5}'
        |ALLOWED=$$(cat /sys/class/net/$$IFACE/address)
-       |for PEER in {{nodes.prod1.cluster_ip}} {{nodes.prod2.cluster_ip}}; do
+       |for PEER in $peerIps; do
        |  ALLOWED="$$ALLOWED $$(arping -c 2 -w 4 -I $$IFACE $$PEER 2>/dev/null | grep -Eo "$$MACRE" | sort -u | xargs)"
        |done
        |FOUND=$$(arping -c 3 -w 6 -I $$IFACE $vip 2>/dev/null | grep -Eo "$$MACRE" | sort -u)
@@ -539,15 +530,23 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
        |  case " $$ALLOWED " in *" $$M "*) ;; *) BAD="$$BAD $$M" ;; esac
        |done
        |if [ -n "$$BAD" ]; then
-       |  echo "$vip is already answered by a device that is not one of prod0, prod1, prod2 (MAC:$$BAD; the cluster's own MACs: $$ALLOWED). Remove or re-address that device, then re-run." >&2
+       |  echo "$vip is already answered by a device that is not one of $nodeNamesText (MAC:$$BAD; the cluster's own MACs: $$ALLOWED). Remove or re-address that device, then re-run." >&2
        |  exit 1
        |fi
        |echo "$vip is not answered by anything outside the cluster (replies from: $${FOUND:-none})"
        |""".stripMargin
 
-  val playbook: ClusterPlaybook =
-    clusterPlaybook("prod-mariadb-haproxy-keepalived")(
-      stage("install-haproxy-keepalived", "prod0", "prod1", "prod2")
+  private val keepalivedStages: List[Stage] =
+    ProdSite.controlNames.map { n =>
+      stage(s"write-keepalived-$n", n)
+        .task("write /etc/keepalived/keepalived.conf and (re)start keepalived")(
+          Task.Apply(keepalivedPlan(n))
+        )
+        .build
+    }
+
+  private val beforeKeepalived: List[Stage] = List(
+      stage("install-haproxy-keepalived", ProdSite.controlNames*)
         .task("install haproxy, keepalived")(
           Task.Install(
             packages = List("haproxy", "keepalived", "iputils-arping"),
@@ -556,7 +555,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
         )
         .build,
 
-      stage("check-vip-not-in-use", "prod0")
+      stage("check-vip-not-in-use", ProdSite.initNode)
         .task(s"check that nothing outside the cluster answers for $vip")(
           Task.RunCommand(List("sh", "-c", vipFreeScript))
         )
@@ -564,19 +563,19 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
 
       // prod0 only — replicates to prod1/prod2 automatically via Galera, see
       // the comment above clustercheckUserPlan.
-      stage("create-clustercheck-user", "prod0")
+      stage("create-clustercheck-user", ProdSite.initNode)
         .task("create the clustercheck MariaDB user (replicates cluster-wide)")(
           Task.Apply(clustercheckUserPlan)
         )
         .build,
 
-      stage("write-clustercheck-healthcheck", "prod0", "prod1", "prod2")
+      stage("write-clustercheck-healthcheck", ProdSite.controlNames*)
         .task("install the :9200 clustercheck health-check endpoint")(
           Task.Apply(clustercheckPlan)
         )
         .build,
 
-      stage("write-haproxy-config", "prod0", "prod1", "prod2")
+      stage("write-haproxy-config", ProdSite.controlNames*)
         .task("allow binding the VIP before this node holds it")(
           Task.Apply(nonlocalBindPlan)
         )
@@ -588,28 +587,13 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
       // Three separate single-node stages — see keepalivedPlan's
       // own comment for why this can't be one shared stage like the two
       // above.
-      stage("write-keepalived-prod0", "prod0")
-        .task("write /etc/keepalived/keepalived.conf and (re)start keepalived")(
-          Task.Apply(keepalivedPlan("prod0"))
-        )
-        .build,
+  )
 
-      stage("write-keepalived-prod1", "prod1")
-        .task("write /etc/keepalived/keepalived.conf and (re)start keepalived")(
-          Task.Apply(keepalivedPlan("prod1"))
-        )
-        .build,
-
-      stage("write-keepalived-prod2", "prod2")
-        .task("write /etc/keepalived/keepalived.conf and (re)start keepalived")(
-          Task.Apply(keepalivedPlan("prod2"))
-        )
-        .build,
-
-      stage("confirm-ha-frontend", "prod1")
+  private val afterKeepalived: List[Stage] = List(
+      stage("confirm-ha-frontend", ProdSite.controlNames.drop(1).headOption.getOrElse(ProdSite.initNode))
         .waitFor(
           HealthCheck.Quorum(
-            nodes = List("prod0", "prod1", "prod2"),
+            nodes = ProdSite.controlNames,
             command = List("sh", "-c", vipHeldScript),
             requiredCount = 1,
             pollIntervalSeconds = 5,
@@ -619,7 +603,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
         .task("print which node currently holds the VIP")(
           Task.RunCommand(List("sh", "-c", printVipHolderScript))
         )
-        .task(s"connect through the VIP ($vip:3306) and confirm a response")(
+        .task(s"connect through the VIP ($vip:${ProdSite.mysqlPort}) and confirm a response")(
           Task.RunCommand(List("sh", "-c", vipConnectivityScript))
         )
         .task("ha frontend confirmed")(
@@ -630,4 +614,9 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
           )
         )
         .build
+  )
+
+  val playbook: ClusterPlaybook =
+    clusterPlaybook("prod-mariadb-haproxy-keepalived")(
+      (beforeKeepalived ++ keepalivedStages ++ afterKeepalived)*
     )

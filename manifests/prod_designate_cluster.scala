@@ -53,37 +53,29 @@ import orphera.orchestrator.kolla.*
 object prod_designate_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val apiPort = 9001
-  private val mdnsPort = 5354
-  private val dnsPort = 53
-  private val rndcPort = 953
+  private val initNode = ProdSite.initNode
+  private val apiPort = ProdSite.designatePort
+  private val mdnsPort = ProdSite.mdnsPort
+  private val dnsPort = ProdSite.dnsPort
+  private val rndcPort = ProdSite.rndcPort
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val domain = "ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val domain = ProdSite.domain
+  private val ksUrl = ProdSite.keystoneUrl
 
   // The zone the cloud's names live in, its owner address, and the name made at its apex.
-  private val zoneName = s"$vipName."
-  private val zoneEmail = "hostmaster@ljalbinson.com"
+  private val zoneName = ProdSite.zone
+  private val zoneEmail = ProdSite.zoneEmail
 
   // Servers outside the cloud that are secondaries for the zone.
-  private val transferTo: List[String] = sys.env
-    .get("DESIGNATE_TRANSFER_TO")
-    .map(_.split("[;,]").toList.map(_.trim).filter(_.nonEmpty))
-    .filter(_.nonEmpty)
-    .getOrElse(List("192.168.1.70", "192.168.1.71"))
+  private val transferTo: List[String] = ProdSite.zoneSecondaries
 
   // Keep in step with the other prod manifests.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbName = "designate"
@@ -181,10 +173,10 @@ object prod_designate_cluster extends OrpheraApply:
     List("podman", "curl", "ca-certificates", "python3", "bind9-dnsutils")
 
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
       .mkString(",") + "/"
 
   // designate.conf, plain text (there is no catalogue of Designate's options). The same file goes
@@ -201,7 +193,7 @@ object prod_designate_cluster extends OrpheraApply:
        |rabbit_quorum_queue = true
        |
        |[coordination]
-       |backend_url = etcd3+http://$vip:2379
+       |backend_url = etcd3+http://$vip:${ProdSite.etcdClientPort}
        |
        |[service:api]
        |listen = $ip:$apiPort
@@ -216,7 +208,7 @@ object prod_designate_cluster extends OrpheraApply:
        |threshold_percentage = 67
        |
        |[storage:sqlalchemy]
-       |connection = mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName
+       |connection = mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName
        |
        |[keystone_authtoken]
        |www_authenticate_uri = $ksUrl
@@ -406,7 +398,7 @@ object prod_designate_cluster extends OrpheraApply:
   private val coordinationProbe =
     s"""podman run --rm -i --network host --entrypoint sh $centralImage -c 'exec $$(head -1 "$$(command -v designate-manage)" | sed "s/^#!//") -' >/dev/null 2>&1 <<'PYEOF'
        |from tooz import coordination
-       |coordination.get_coordinator('etcd3+http://$vip:2379', b'orphera-check')
+       |coordination.get_coordinator('etcd3+http://$vip:${ProdSite.etcdClientPort}', b'orphera-check')
        |PYEOF""".stripMargin
   private val coordinationMissing =
     s"""echo "the tooz etcd3+http driver cannot be loaded in $centralImage; the producers cannot coordinate (remove [coordination] from designate.conf, or use another backend)" >&2
@@ -474,7 +466,7 @@ object prod_designate_cluster extends OrpheraApply:
        |$poolInDatabase
        |}
        |for i in $$(seq 1 120); do probe && exit 0; sleep 5; done
-       |echo "the default pool never appeared in the designate database: prod0 has not loaded it" >&2
+       |echo "the default pool never appeared in the designate database: $initNode has not loaded it" >&2
        |exit 1""".stripMargin
 
   // The other nodes' gate: the designate service user can get a token. The user is made by the
@@ -483,7 +475,7 @@ object prod_designate_cluster extends OrpheraApply:
     s"""curl -sf --cacert $caCert -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"designate","domain":{"name":"Default"},"password":"${designatePassword.reveal}"}}},"scope":{"project":{"name":"service","domain":{"name":"Default"}}}}}' $ksUrl/v3/auth/tokens"""
   private val waitForWriter =
     s"""for i in $$(seq 1 120); do $tokenOk && exit 0; sleep 5; done
-       |echo "the designate service user never appeared in Keystone: prod0 has not finished the database steps and registration" >&2
+       |echo "the designate service user never appeared in Keystone: $initNode has not finished the database steps and registration" >&2
        |exit 1""".stripMargin
 
   // Standard-library Python. Plain string filled in with replace().
@@ -960,7 +952,7 @@ if __name__ == '__main__':
       else
         List(
           command(
-            "wait for prod0's database steps and Keystone registration",
+            s"wait for $initNode's database steps and Keystone registration",
             waitForWriter,
             unless = tokenOk,
             timeout = 660
@@ -986,7 +978,7 @@ if __name__ == '__main__':
         ).notifies(unitOf("designate-worker"), unitOf("designate-mdns"))
       else
         command(
-          "wait for prod0 to load the default pool",
+          s"wait for $initNode to load the default pool",
           waitPool,
           unless = poolInDatabase,
           timeout = 660

@@ -48,20 +48,16 @@ import orphera.orchestrator.conf.*
 object prod_keystone_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
+  private val initNode = ProdSite.initNode
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val endpoint = s"https://$vipName:5000/v3/"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val endpoint = s"https://$vipName:${ProdSite.keystonePort}/v3/"
 
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val dbName = "keystone"
   private val dbUser = "keystone"
@@ -117,7 +113,7 @@ object prod_keystone_cluster extends OrpheraApply:
   private val keystoneCatalogue: Catalogue =
     Catalogues.load("keystone", Set.empty[String])
 
-  private val memcachedServers = members.map((_, ip) => s"$ip:11211").mkString(",")
+  private val memcachedServers = members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
 
   private val keystoneConf: ConfFile =
     ConfFile.text(s"$confDir/keystone.conf", keystoneCatalogue)(
@@ -126,7 +122,7 @@ object prod_keystone_cluster extends OrpheraApply:
       (
         "database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName"
       ),
       ("cache", "enabled", "true"),
       ("cache", "backend", "oslo_cache.memcache_pool"),
@@ -156,12 +152,12 @@ object prod_keystone_cluster extends OrpheraApply:
        |<IfModule !ssl_module>
        |LoadModule ssl_module $$SSLMOD
        |</IfModule>
-       |Listen $ip:5000
+       |Listen $ip:${ProdSite.keystonePort}
        |ServerSignature Off
        |ServerTokens Prod
        |TraceEnable off
        |
-       |<VirtualHost $ip:5000>
+       |<VirtualHost $ip:${ProdSite.keystonePort}>
        |    ErrorLog "$logDir/keystone-apache-public-error.log"
        |    CustomLog "$logDir/keystone-apache-public-access.log" combined
        |    WSGIApplicationGroup %{GLOBAL}
@@ -239,7 +235,7 @@ object prod_keystone_cluster extends OrpheraApply:
   // Prints a scoped admin token on stdout, asking this node's own Keystone.
   private def tokenHelper(ip: String) =
     s"""#!/bin/sh
-       |curl -s --cacert $caFile -D - -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"name":"Default"},"password":"${adminPassword.reveal}"}}},"scope":{"project":{"name":"admin","domain":{"name":"Default"}}}}}' https://$ip:5000/v3/auth/tokens | tr -d '\\r' | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}'
+       |curl -s --cacert $caFile -D - -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"admin","domain":{"name":"Default"},"password":"${adminPassword.reveal}"}}},"scope":{"project":{"name":"admin","domain":{"name":"Default"}}}}}' https://$ip:${ProdSite.keystonePort}/v3/auth/tokens | tr -d '\\r' | awk -F': ' 'tolower($$1)=="x-subject-token"{print $$2}'
        |""".stripMargin
 
   private val tokenHelperPath = "/usr/local/sbin/prod-keystone-admin-token"
@@ -352,7 +348,7 @@ object prod_keystone_cluster extends OrpheraApply:
     )
     val answering = waitForHttp(
       "keystone answers over TLS",
-      s"https://$ip:5000/v3/",
+      s"https://$ip:${ProdSite.keystonePort}/v3/",
       ca = caFile,
       contains = "\"version\"",
       timeout = 90,

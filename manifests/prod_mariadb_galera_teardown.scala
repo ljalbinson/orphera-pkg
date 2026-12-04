@@ -82,9 +82,9 @@ object prod_mariadb_galera_teardown extends OrpheraClusterPlaybook:
     ).after(others*)
     val vip = command(
       "remove a lingering VIP from the interface",
-      """IFACE=$(ip -4 route show default | awk '{print $5; exit}')
-        |ip addr del 10.10.1.10/24 dev "$IFACE" 2>/dev/null || true""".stripMargin,
-      onlyIf = "ip -4 addr show | grep -q 'inet 10.10.1.10/'"
+      s"""IFACE=$$(ip -4 route show default | awk '{print $$5; exit}')
+        |ip addr del ${ProdSite.vip}/${ProdSite.vipPrefix} dev "$$IFACE" 2>/dev/null || true""".stripMargin,
+      onlyIf = s"ip -4 addr show | grep -q 'inet ${ProdSite.vip}/'"
     )
     ApplyPlan.orFail(
       "galera-vip-cleanup",
@@ -135,7 +135,5 @@ object prod_mariadb_galera_teardown extends OrpheraClusterPlaybook:
 
   val playbook: ClusterPlaybook =
     clusterPlaybook("prod-mariadb-galera-teardown")(
-      teardownStage("prod0"),
-      teardownStage("prod1"),
-      teardownStage("prod2")
+      ProdSite.controlNames.map(teardownStage)*
     )

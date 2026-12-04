@@ -29,10 +29,10 @@ import orphera.orchestrator.*
 object prod_glance_database extends OrpheraApply:
   import Resources.*
 
-  override def nodes: List[String] = List("prod0")
+  override def nodes: List[String] = List(ProdSite.initNode)
 
   // Keep in step with prod_glance_cluster.scala.
-  private val vip = "10.10.1.10"
+  private val vip = ProdSite.vip
   private val dbName = "glance"
   private val dbUser = "glance"
   private val dbPassword = Secrets.secret("prod/glance/db")

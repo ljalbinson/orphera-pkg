@@ -24,19 +24,19 @@ import orphera.orchestrator.*
 object prod_neutron_networks extends OrpheraApply:
   import Resources.*
 
-  override def nodes: List[String] = List("prod0")
+  override def nodes: List[String] = List(ProdSite.initNode)
 
   // Keep in step with prod_neutron_cluster.scala.
-  private val ksUrl = "https://10.10.1.10:5000"
+  private val ksUrl = ProdSite.keystoneUrl
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val caCert = "/etc/kolla/neutron-server/ca.crt"
-  private val physnet = "provider"
+  private val physnet = ProdSite.physnet
 
   def describe(node: Node): List[ApplyResource] =
     List(
       openstackNetwork(
         "make the flat provider network with its subnet",
-        "provider",
+        ProdSite.providerNetwork,
         ksUrl,
         adminPassword,
         caCert,
@@ -45,10 +45,10 @@ object prod_neutron_networks extends OrpheraApply:
         external = true,
         subnet = Some(
           OpenstackSubnet(
-            "provider",
-            "10.10.2.0/24",
-            Some("10.10.2.1"),
-            Some(("10.10.2.200", "10.10.2.220"))
+            ProdSite.providerNetwork,
+            ProdSite.providerCidr,
+            Some(ProdSite.providerGateway),
+            Some(ProdSite.providerPool)
           )
         )
       )

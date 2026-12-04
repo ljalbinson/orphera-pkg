@@ -26,16 +26,12 @@ import orphera.orchestrator.kolla.*
 object prod_etcd_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
 
   private val dataDir = "/var/lib/orphera/etcd"
-  private val clientPort = 2379
-  private val peerPort = 2380
+  private val clientPort = ProdSite.etcdClientPort
+  private val peerPort = ProdSite.etcdPeerPort
 
   private val initialCluster =
     members.map((n, ip) => s"$n=http://$ip:$peerPort").mkString(",")

@@ -29,13 +29,13 @@ import orphera.orchestrator.kolla.*
 object prod_rabbitmq_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List("prod0", "prod1", "prod2")
-  private val domain = "ljalbinson.com"
+  private val members = ProdSite.controlNames
+  private val domain = ProdSite.domain
   private def nodeName(host: String) = s"rabbit@$host.$domain"
 
   override def nodes: List[String] = members
 
-  private val rabbitUser = "openstack"
+  private val rabbitUser = ProdSite.rabbitUser
   private val rabbitPassword = Secrets.secret("prod/rabbit/openstack")
   private val cookie = Secrets.secret("prod/rabbit/cookie")
   private val dataDir = "/var/lib/orphera/rabbitmq"

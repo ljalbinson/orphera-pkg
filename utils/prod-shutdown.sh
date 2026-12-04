@@ -45,8 +45,13 @@ while [ $# -gt 0 ]; do
 done
 [ -z "$POWEROFF" ] || [ -n "$YES" ] || { echo "--poweroff needs --yes" >&2; exit 2; }
 
-CONTROL=prod0,prod1,prod2
-COMPUTE=prod3,prod4
+# shellcheck source=utils/prod-site.sh
+. "$(dirname "$0")/prod-site.sh"
+CONTROL=$PROD_CONTROL
+COMPUTE=$PROD_COMPUTE
+# the stop order is the reverse of the start order: the first control node (the Galera bootstrap node) is last
+REVERSED_CONTROL=(); for ((i=${#PROD_CONTROL_ARR[@]}-1; i>=0; i--)); do REVERSED_CONTROL+=("${PROD_CONTROL_ARR[i]}"); done
+REVERSED_COMPUTE=(); for ((i=${#PROD_COMPUTE_ARR[@]}-1; i>=0; i--)); do REVERSED_COMPUTE+=("${PROD_COMPUTE_ARR[i]}"); done
 
 log() { printf '[%s] prod-shutdown: %s\n' "$(date +%H:%M:%S)" "$1"; }
 die() { log "$1"; exit 1; }
@@ -102,7 +107,7 @@ stop_units "$CONTROL" "etcd, memcached, RabbitMQ" orphera-etcd.service orphera-m
 stop_units "$CONTROL" "haproxy and keepalived" haproxy.service keepalived.service
 
 # 9. Galera, one node at a time, the node with the newest data last
-for n in prod2 prod1 prod0; do
+for n in "${REVERSED_CONTROL[@]}"; do
   stage "Galera on $n"
   if [ -z "$YES" ]; then printf '    mariadb.service\n'; continue; fi
   run_on "$n" 'if systemctl cat mariadb.service >/dev/null 2>&1; then
@@ -118,14 +123,14 @@ if [ -z "$YES" ]; then
   exit 0
 fi
 
-log "all services are stopped; prod0 was the last Galera node to stop and is the one to bootstrap from"
+log "all services are stopped; ${PROD_CONTROL_ARR[0]} was the last Galera node to stop and is the one to bootstrap from"
 if [ -n "$POWEROFF" ]; then
-  for n in prod3 prod4 prod2 prod1 prod0; do
+  for n in "${REVERSED_COMPUTE[@]}" "${REVERSED_CONTROL[@]}"; do
     log "powering off $n"
     orphera shutdown --nodes "$n" --yes --delay 5 || die "shutdown of $n failed; the nodes after it are still up"
     sleep 20
   done
-  log "done: the VMs are off. Start them with utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4"
+  log "done: the VMs are off. Start them with utils/vmctl.sh start --nodes $PROD_CONTROL,$PROD_COMPUTE"
 else
   log "done: the services are stopped, the VMs are still running (add --poweroff to power them off)"
 fi

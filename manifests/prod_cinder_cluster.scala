@@ -39,23 +39,19 @@ import orphera.orchestrator.conf.*
 object prod_cinder_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val apiPort = 8776
+  private val initNode = ProdSite.initNode
+  private val apiPort = ProdSite.cinderPort
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val ksUrl = ProdSite.keystoneUrl
   private val endpoint = s"http://$vipName:$apiPort/v3/%(project_id)s"
 
   // Keep in step with keystone_single_node.scala / kolla_cache.scala.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbName = "cinder"
@@ -67,12 +63,12 @@ object prod_cinder_cluster extends OrpheraApply:
 
   // Keep in step with prod_cinder_ceph.scala.
   private val cephKey = Secrets.secret("prod/cinder/ceph-key")
-  private val cephPool = "prod-volumes"
-  private val cephMons = List("tst0", "tst1", "tst2")
+  private val cephPool = ProdSite.cephVolumesPool
+  private val cephMons = ProdSite.cephMons
   // The UUID of the libvirt secret that will hold this key on the prod compute nodes. Cinder
   // gives it to Nova when a volume is attached; the prod Nova compute manifest must define the
   // secret under the same UUID.
-  private val rbdSecretUuid = "3dbf044e-270a-455a-9b6a-ae5638fcf324"
+  private val rbdSecretUuid = ProdSite.rbdSecretUuid
   private val clusterName = "prod"
 
   private val confRoot = "/etc/kolla"
@@ -131,10 +127,10 @@ object prod_cinder_cluster extends OrpheraApply:
     Catalogues.load("cinder", Set("ceph"))
 
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
       .mkString(",") + "/"
 
   private def cinderConf(ip: String): ConfFile =
@@ -150,7 +146,7 @@ object prod_cinder_cluster extends OrpheraApply:
       (
         "database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName"
       ),
       ("keystone_authtoken", "www_authenticate_uri", ksUrl),
       ("keystone_authtoken", "auth_url", ksUrl),
@@ -164,12 +160,12 @@ object prod_cinder_cluster extends OrpheraApply:
       ("keystone_authtoken", "memcached_servers", memcachedServers),
       ("oslo_concurrency", "lock_path", "/var/lib/cinder/tmp"),
       ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
-      ("coordination", "backend_url", s"etcd3+http://$vip:2379"),
+      ("coordination", "backend_url", s"etcd3+http://$vip:${ProdSite.etcdClientPort}"),
       ("ceph", "volume_driver", "cinder.volume.drivers.rbd.RBDDriver"),
       ("ceph", "volume_backend_name", "ceph"),
       ("ceph", "rbd_pool", cephPool),
       ("ceph", "rbd_ceph_conf", "/etc/ceph/ceph.conf"),
-      ("ceph", "rbd_user", "prod-cinder"),
+      ("ceph", "rbd_user", ProdSite.cephCinderUser),
       ("ceph", "rbd_secret_uuid", rbdSecretUuid),
       ("ceph", "rbd_flatten_volume_from_snapshot", "false"),
       ("ceph", "rbd_max_clone_depth", "5"),
@@ -190,7 +186,7 @@ object prod_cinder_cluster extends OrpheraApply:
        |""".stripMargin
 
   private val cephKeyring =
-    s"""[client.prod-cinder]
+    s"""[client.${ProdSite.cephCinderUser}]
        |    key = ${cephKey.reveal}
        |""".stripMargin
 
@@ -213,7 +209,7 @@ object prod_cinder_cluster extends OrpheraApply:
     s"""{"command": "cinder-scheduler --config-file /etc/cinder/cinder.conf", "config_files": [$commonFiles], $permissions}
        |""".stripMargin
   private val volumeConfigJson =
-    s"""{"command": "cinder-volume --config-file /etc/cinder/cinder.conf", "config_files": [$commonFiles, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "cinder", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.prod-cinder.keyring", "dest": "/etc/ceph/ceph.client.prod-cinder.keyring", "owner": "cinder", "perm": "0600"}], $permissions}
+    s"""{"command": "cinder-volume --config-file /etc/cinder/cinder.conf", "config_files": [$commonFiles, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "cinder", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.${ProdSite.cephCinderUser}.keyring", "dest": "/etc/ceph/ceph.client.${ProdSite.cephCinderUser}.keyring", "owner": "cinder", "perm": "0600"}], $permissions}
        |""".stripMargin
 
   // The API runs behind Apache + mod_wsgi; the WSGI script path and the Apache flavour are read
@@ -438,7 +434,7 @@ object prod_cinder_cluster extends OrpheraApply:
               group = "root"
             ).after(dirRes).notifies(unitService),
             secretFile(
-              s"$dir/ceph.client.prod-cinder.keyring",
+              s"$dir/ceph.client.${ProdSite.cephCinderUser}.keyring",
               Secret(cephKeyring), // the cephx key
               mode = "0640",
               owner = "root",

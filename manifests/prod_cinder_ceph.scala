@@ -17,17 +17,17 @@ import orphera.orchestrator.*
 object prod_cinder_ceph extends OrpheraApply:
   import Resources.*
 
-  override def nodes: List[String] = List("tst0")
+  override def nodes: List[String] = List(ProdSite.cephAdminNode)
 
   // Keep in step with prod_cinder_cluster.scala.
   private val cephKey = Secrets.secret("prod/cinder/ceph-key")
-  private val volumesPool = "prod-volumes"
+  private val volumesPool = ProdSite.cephVolumesPool
 
   def describe(node: Node): List[ApplyResource] =
     val pool = cephPool(s"the $volumesPool pool", volumesPool)
     val user = cephUser(
-      "the client.prod-cinder cephx user and its key",
-      "client.prod-cinder",
+      s"the client.${ProdSite.cephCinderUser} cephx user and its key",
+      s"client.${ProdSite.cephCinderUser}",
       cephKey,
       List("mon" -> "profile rbd", "osd" -> s"profile rbd pool=$volumesPool")
     ).after(pool)

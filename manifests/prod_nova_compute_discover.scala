@@ -18,10 +18,10 @@ import orphera.orchestrator.kolla.*
 object prod_nova_compute_discover extends OrpheraApply:
   import Resources.*
 
-  private val controlNode = "prod0"
-  private val computeHosts = List("prod3", "prod4")
+  private val controlNode = ProdSite.initNode
+  private val computeHosts = ProdSite.computeNames
 
-  private val registry = "quay.io/openstack.kolla"
+  private val registry = ProdSite.kollaRegistry
   private val apiImage =
     Image("nova-api", Release.R2025_1, Base.UbuntuNoble, registry).ref
   private val confRoot = "/etc/kolla"

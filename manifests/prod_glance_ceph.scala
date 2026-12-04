@@ -17,17 +17,17 @@ import orphera.orchestrator.*
 object prod_glance_ceph extends OrpheraApply:
   import Resources.*
 
-  override def nodes: List[String] = List("tst0")
+  override def nodes: List[String] = List(ProdSite.cephAdminNode)
 
   // Keep in step with prod_glance_cluster.scala.
   private val cephKey = Secrets.secret("prod/glance/ceph-key")
-  private val imagesPool = "prod-images"
+  private val imagesPool = ProdSite.cephImagesPool
 
   def describe(node: Node): List[ApplyResource] =
     val pool = cephPool(s"the $imagesPool pool", imagesPool)
     val user = cephUser(
-      "the client.prod-glance cephx user and its key",
-      "client.prod-glance",
+      s"the client.${ProdSite.cephGlanceUser} cephx user and its key",
+      s"client.${ProdSite.cephGlanceUser}",
       cephKey,
       List("mon" -> "profile rbd", "osd" -> s"profile rbd pool=$imagesPool")
     ).after(pool)

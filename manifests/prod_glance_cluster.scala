@@ -36,23 +36,19 @@ import orphera.orchestrator.conf.*
 object prod_glance_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val port = 9292
+  private val initNode = ProdSite.initNode
+  private val port = ProdSite.glancePort
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val ksUrl = ProdSite.keystoneUrl
   private val endpoint = s"http://$vipName:$port"
 
   // Keep in step with keystone_single_node.scala / kolla_cache.scala.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbName = "glance"
@@ -62,8 +58,8 @@ object prod_glance_cluster extends OrpheraApply:
 
   // Keep in step with prod_glance_ceph.scala.
   private val cephKey = Secrets.secret("prod/glance/ceph-key")
-  private val cephPool = "prod-images"
-  private val cephMons = List("tst0", "tst1", "tst2")
+  private val cephPool = ProdSite.cephImagesPool
+  private val cephMons = ProdSite.cephMons
 
   private val confRoot = "/etc/kolla"
   private val apiDir = "/etc/kolla/glance-api"
@@ -109,7 +105,7 @@ object prod_glance_cluster extends OrpheraApply:
   // Multi-store layout (enabled_backends), the form current Glance expects; the
   // store is called `ceph` and is the default.
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
 
   private def glanceApiConf(ip: String): ConfFile =
     ConfFile.text(s"$apiDir/glance-api.conf", glanceCatalogue)(
@@ -122,7 +118,7 @@ object prod_glance_cluster extends OrpheraApply:
       (
         "database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName"
       ),
       ("keystone_authtoken", "www_authenticate_uri", s"$ksUrl"),
       ("keystone_authtoken", "auth_url", s"$ksUrl"),
@@ -137,7 +133,7 @@ object prod_glance_cluster extends OrpheraApply:
       ("paste_deploy", "flavor", "keystone"),
       ("glance_store", "default_backend", "ceph"),
       ("ceph", "rbd_store_pool", s"$cephPool"),
-      ("ceph", "rbd_store_user", "prod-glance"),
+      ("ceph", "rbd_store_user", ProdSite.cephGlanceUser),
       ("ceph", "rbd_store_ceph_conf", "/etc/ceph/ceph.conf"),
       ("ceph", "rbd_store_chunk_size", "8"),
       ("ceph", "store_description", "Ceph RBD images")
@@ -158,13 +154,13 @@ object prod_glance_cluster extends OrpheraApply:
        |""".stripMargin
 
   private val cephKeyring =
-    s"""[client.prod-glance]
+    s"""[client.${ProdSite.cephGlanceUser}]
        |    key = ${cephKey.reveal}
        |""".stripMargin
 
   // What Kolla copies into the container, and where.
   private val configJson =
-    """{"command": "glance-api", "config_files": [{"source": "/var/lib/kolla/config_files/glance-api.conf", "dest": "/etc/glance/glance-api.conf", "owner": "glance", "perm": "0600"}, {"source": "/var/lib/kolla/config_files/ca.crt", "dest": "/etc/glance/ssl/ca.crt", "owner": "glance", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "glance", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.prod-glance.keyring", "dest": "/etc/ceph/ceph.client.prod-glance.keyring", "owner": "glance", "perm": "0600"}], "permissions": [{"path": "/var/log/kolla/glance", "owner": "glance:kolla", "recurse": true}, {"path": "/var/lib/glance", "owner": "glance:glance", "recurse": true}]}
+    s"""{"command": "glance-api", "config_files": [{"source": "/var/lib/kolla/config_files/glance-api.conf", "dest": "/etc/glance/glance-api.conf", "owner": "glance", "perm": "0600"}, {"source": "/var/lib/kolla/config_files/ca.crt", "dest": "/etc/glance/ssl/ca.crt", "owner": "glance", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "glance", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.${ProdSite.cephGlanceUser}.keyring", "dest": "/etc/ceph/ceph.client.${ProdSite.cephGlanceUser}.keyring", "owner": "glance", "perm": "0600"}], "permissions": [{"path": "/var/log/kolla/glance", "owner": "glance:kolla", "recurse": true}, {"path": "/var/lib/glance", "owner": "glance:glance", "recurse": true}]}
       |""".stripMargin
 
   // The Kolla cache as a mirror of quay.io (podman registries.conf.d drop-in).
@@ -252,7 +248,7 @@ object prod_glance_cluster extends OrpheraApply:
       group = "root"
     ).after(apiDirectory).notifies(unitService)
     val keyring = secretFile(
-      s"$apiDir/ceph.client.prod-glance.keyring",
+      s"$apiDir/ceph.client.${ProdSite.cephGlanceUser}.keyring",
       Secret(cephKeyring),
       mode = "0640",
       owner = "root",

@@ -76,10 +76,14 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
   // easy, loud failure to spot, not a silent wrong result.
   private val sstPassword = Secrets.secret("prod/galera/sst")
 
-  private val clusterName = "prod-galera"
+  private val clusterName = ProdSite.galeraCluster
+  // The nodes (config/prod-site.env): the first bootstraps the cluster, the others join it.
+  private val nodeNames = ProdSite.controlNames
+  private val initNode = ProdSite.initNode
+  private val others = nodeNames.filterNot(_ == initNode)
 
   private val galeraPeers =
-    "gcomm://{{nodes.prod0.cluster_ip}},{{nodes.prod1.cluster_ip}},{{nodes.prod2.cluster_ip}}"
+    "gcomm://" + ProdSite.controlIps.mkString(",")
 
   // Writes the exact same peer list on every node (see header comment) —
   // only $name/$clusterIp vary. A fresh overwrite every run, same
@@ -200,7 +204,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
        |else
        |  systemctl stop mariadb 2>/dev/null || true
        |  if [ -f /var/lib/mysql/grastate.dat ] && grep -q 'safe_to_bootstrap: 0' /var/lib/mysql/grastate.dat; then
-       |    echo "grastate.dat says safe_to_bootstrap: 0 (leftover state from a previous run) — forcing it to 1 to bootstrap this disposable test cluster from prod0"
+       |    echo "grastate.dat says safe_to_bootstrap: 0 (leftover state from a previous run) — forcing it to 1 to bootstrap this disposable test cluster from $initNode"
        |    sed -i 's/safe_to_bootstrap: 0/safe_to_bootstrap: 1/' /var/lib/mysql/grastate.dat
        |  fi
        |  if ! galera_new_cluster; then
@@ -246,14 +250,16 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
     """SIZE=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" 2>/dev/null | awk '{print $2}')
       |STATUS=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_cluster_status'" 2>/dev/null | awk '{print $2}')
       |READY=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_ready'" 2>/dev/null | awk '{print $2}')
-      |[ "$SIZE" = "3" ] && [ "$STATUS" = "Primary" ] && [ "$READY" = "ON" ]""".stripMargin
+      |[ "$SIZE" = "@@N@@" ] && [ "$STATUS" = "Primary" ] && [ "$READY" = "ON" ]"""
+      .stripMargin
+      .replace("@@N@@", nodeNames.size.toString)
 
   private val printClusterStatusScript =
     """mariadb -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'; SHOW STATUS LIKE 'wsrep_cluster_status'; SHOW STATUS LIKE 'wsrep_ready'; SHOW STATUS LIKE 'wsrep_incoming_addresses'" """.stripMargin.trim
 
   val playbook: ClusterPlaybook =
     clusterPlaybook("prod-mariadb-galera-cluster")(
-      stage("install-mariadb", "prod0", "prod1", "prod2")
+      stage("install-mariadb", nodeNames*)
         .task("install mariadb-server, mariadb-backup, galera-4")(
           Task.Install(
             packages = List(
@@ -269,7 +275,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
 
       // Config on all three now — cheap and symmetric, so no reason to
       // delay writing it until just before each node's own start step.
-      stage("write-galera-config", "prod0", "prod1", "prod2")
+      stage("write-galera-config", nodeNames*)
         .task("write /etc/mysql/mariadb.conf.d/60-galera.cnf")(
           Task.Apply(galeraConfigPlan)
         )
@@ -277,25 +283,25 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
 
       // prod0 only, and strictly before join-others below — see the
       // header comment's asymmetric-start-order explanation.
-      stage("bootstrap-prod0", "prod0")
+      stage(s"bootstrap-$initNode", initNode)
         .task("bootstrap a new Galera cluster and create the SST user")(
           Task
             .RunCommand(List("sh", "-c", bootstrapScript), timeoutSeconds = 90)
         )
         .build,
 
-      stage("join-others", "prod1", "prod2")
-        .task("join the cluster via SST from prod0")(
+      stage("join-others", others*)
+        .task(s"join the cluster via SST from $initNode")(
           Task.RunCommand(List("sh", "-c", joinScript), timeoutSeconds = 120)
         )
         .build,
 
-      stage("confirm-cluster-healthy", "prod0")
+      stage("confirm-cluster-healthy", initNode)
         .waitFor(
           HealthCheck.Quorum(
-            nodes = List("prod0", "prod1", "prod2"),
+            nodes = nodeNames,
             command = List("sh", "-c", healthCheckScript),
-            requiredCount = 3,
+            requiredCount = nodeNames.size,
             pollIntervalSeconds = 5,
             timeoutSeconds = 180
           )
@@ -305,7 +311,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
         )
         .task("cluster confirmed")(
           Task.Debug(
-            "3-node MariaDB Galera cluster healthy: wsrep_cluster_size=3, status=Primary, ready=ON on every node."
+            s"${nodeNames.size}-node MariaDB Galera cluster healthy: wsrep_cluster_size=${nodeNames.size}, status=Primary, ready=ON on every node."
           )
         )
         .build

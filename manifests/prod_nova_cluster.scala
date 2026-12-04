@@ -37,23 +37,19 @@ import orphera.orchestrator.conf.*
 object prod_nova_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val apiPort = 8774
-  private val vncPort = 6080
+  private val initNode = ProdSite.initNode
+  private val apiPort = ProdSite.novaPort
+  private val vncPort = ProdSite.novncPort
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val ksUrl = ProdSite.keystoneUrl
 
   // Keep in step with keystone_single_node.scala / kolla_cache.scala.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbUser = "nova"
@@ -108,10 +104,10 @@ object prod_nova_cluster extends OrpheraApply:
     Catalogues.load("nova", Set("service_user"))
 
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
       .mkString(",") + "/"
 
   private def novaConf(ip: String): ConfFile =
@@ -126,12 +122,12 @@ object prod_nova_cluster extends OrpheraApply:
       (
         "api_database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/nova_api"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/nova_api"
       ),
       (
         "database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/nova"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/nova"
       ),
       ("cache", "enabled", "true"),
       ("cache", "backend", "oslo_cache.memcache_pool"),
@@ -308,7 +304,7 @@ object prod_nova_cluster extends OrpheraApply:
     s"""curl -sf --cacert $caCert -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"nova","domain":{"name":"Default"},"password":"${novaPassword.reveal}"}}},"scope":{"project":{"name":"service","domain":{"name":"Default"}}}}}' $ksUrl/v3/auth/tokens"""
   private val waitForWriter =
     s"""for i in $$(seq 1 120); do $tokenOk && exit 0; sleep 5; done
-       |echo "the nova service user never appeared in Keystone: prod0 has not finished the database steps and registration" >&2
+       |echo "the nova service user never appeared in Keystone: $initNode has not finished the database steps and registration" >&2
        |exit 1""".stripMargin
 
   // A short shell script, like orphera-cinder-api: a token for admin from Keystone, then calls to
@@ -461,7 +457,7 @@ object prod_nova_cluster extends OrpheraApply:
       else
         List(
           command(
-            "wait for prod0's database steps and Keystone registration",
+            s"wait for $initNode's database steps and Keystone registration",
             waitForWriter,
             unless = tokenOk,
             timeout = 660

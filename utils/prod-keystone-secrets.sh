@@ -20,10 +20,12 @@
 #   utils/prod-keystone-secrets.sh
 set -euo pipefail
 
-VIP_NAME="${VIP_NAME:-prod.ljalbinson.com}"
-DOMAIN="${DOMAIN:-ljalbinson.com}"
-VIP="${VIP:-10.10.1.10}"
-NODES=(prod0:10.10.1.20 prod1:10.10.1.21 prod2:10.10.1.22)
+# shellcheck source=utils/prod-site.sh
+. "$(dirname "$0")/prod-site.sh"
+VIP_NAME="${VIP_NAME:-$PROD_VIP_NAME}"
+DOMAIN="${DOMAIN:-$PROD_DOMAIN}"
+VIP="${VIP:-$PROD_VIP}"
+NODES=(); for n in "${PROD_CONTROL_ARR[@]}"; do NODES+=("$n:${PROD_IP[$n]}"); done
 NAMES=(ca-crt ca-key server-crt server-key fernet-key credential-key)
 
 existing=$(orphera secrets list)

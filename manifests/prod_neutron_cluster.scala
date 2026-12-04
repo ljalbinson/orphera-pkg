@@ -43,30 +43,26 @@ import orphera.orchestrator.conf.*
 object prod_neutron_cluster extends OrpheraApply:
   import Resources.*
 
-  private val members = List(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
+  private val members = ProdSite.controlNodes
   override def nodes: List[String] = members.map(_._1)
-  private val initNode = "prod0"
-  private val apiPort = 9696
+  private val initNode = ProdSite.initNode
+  private val apiPort = ProdSite.neutronPort
 
   // Provider network: physical network name `provider`, mapped to the OVS bridge `br-provider`,
   // whose only physical port is the NIC `providerNic` (the second NIC, on the external network).
-  private val physnet = "provider"
+  private val physnet = ProdSite.physnet
   // The DNS domain of the cloud (with the final dot DNS needs): a zone of prod_designate_cluster.scala.
-  private val dnsDomain = "prod.ljalbinson.com."
-  private val providerBridge = "br-provider"
-  private val providerNic = "enp7s0"
+  private val dnsDomain = ProdSite.zone
+  private val providerBridge = ProdSite.providerBridge
+  private val providerNic = ProdSite.controlProviderNic
 
-  private val vip = "10.10.1.10"
-  private val vipName = "prod.ljalbinson.com"
-  private val ksUrl = s"https://$vip:5000"
+  private val vip = ProdSite.vip
+  private val vipName = ProdSite.vipName
+  private val ksUrl = ProdSite.keystoneUrl
 
   // Keep in step with keystone_single_node.scala / kolla_cache.scala.
-  private val registry = "quay.io/openstack.kolla"
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
+  private val registry = ProdSite.kollaRegistry
+  private val cacheHostPort = ProdSite.kollaCache
 
   private val adminPassword = Secrets.secret("prod/keystone/admin")
   private val dbName = "neutron"
@@ -162,10 +158,10 @@ object prod_neutron_cluster extends OrpheraApply:
     Catalogues.load("neutron", Set.empty[String])
 
   private val memcachedServers =
-    members.map((_, ip) => s"$ip:11211").mkString(",")
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"openstack:${rabbitPassword.reveal}@$ip:5672")
+      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
       .mkString(",") + "/"
 
   private def neutronConf(ip: String): ConfFile =
@@ -193,7 +189,7 @@ object prod_neutron_cluster extends OrpheraApply:
       (
         "database",
         "connection",
-        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:3306/$dbName"
+        s"mysql+pymysql://$dbUser:${dbPassword.reveal}@$vip:${ProdSite.mysqlPort}/$dbName"
       ),
       ("keystone_authtoken", "www_authenticate_uri", ksUrl),
       ("keystone_authtoken", "auth_url", ksUrl),
@@ -215,7 +211,7 @@ object prod_neutron_cluster extends OrpheraApply:
       ("nova", "password", novaPassword.reveal),
       ("nova", "endpoint_type", "internal"),
       ("nova", "cafile", "/etc/neutron/ssl/ca.crt"),
-      ("designate", "url", s"http://$vip:9001/v2"),
+      ("designate", "url", s"http://$vip:${ProdSite.designatePort}/v2"),
       ("designate", "auth_url", ksUrl),
       ("designate", "auth_type", "password"),
       ("designate", "project_domain_name", "Default"),
@@ -265,12 +261,8 @@ object prod_neutron_cluster extends OrpheraApply:
 
   // The DHCP agent's dnsmasq runs in a network namespace, where the host's resolver stub
   // (127.0.0.53) does not exist, so without upstream servers the guests' DNS answers nothing for
-  // outside names. These are the lab's resolvers; NEUTRON_DNS_SERVERS (comma-separated) overrides.
-  private val dnsServers = sys.env
-    .get("NEUTRON_DNS_SERVERS")
-    .map(_.trim)
-    .filter(_.nonEmpty)
-    .getOrElse("192.168.1.70,192.168.1.71")
+  // outside names. They are PROD_DNS_SERVERS of config/prod-site.env.
+  private val dnsServers = ProdSite.dnsServers.mkString(",")
 
   private val dhcpAgentIni: ConfFile =
     ConfFile.text(s"$confRoot/neutron-server/dhcp_agent.ini", neutronCatalogue)(
@@ -374,7 +366,7 @@ object prod_neutron_cluster extends OrpheraApply:
     s"""curl -sf --cacert $caCert -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"neutron","domain":{"name":"Default"},"password":"${neutronPassword.reveal}"}}},"scope":{"project":{"name":"service","domain":{"name":"Default"}}}}}' $ksUrl/v3/auth/tokens"""
   private val waitForWriter =
     s"""for i in $$(seq 1 120); do $tokenOk && exit 0; sleep 5; done
-       |echo "the neutron service user never appeared in Keystone: prod0 has not finished the database migration and registration" >&2
+       |echo "the neutron service user never appeared in Keystone: $initNode has not finished the database migration and registration" >&2
        |exit 1""".stripMargin
 
   // The provider NIC: no address, link up at boot (netplan) and now.
@@ -586,7 +578,7 @@ object prod_neutron_cluster extends OrpheraApply:
       else
         List(
           command(
-            "wait for prod0's database migration and Keystone registration",
+            s"wait for $initNode's database migration and Keystone registration",
             waitForWriter,
             unless = tokenOk,
             timeout = 660

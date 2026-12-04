@@ -44,11 +44,16 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
-[ -z "$BOOT" ] || case "$BOOT" in prod0|prod1|prod2) ;; *) echo "--bootstrap must be prod0, prod1 or prod2" >&2; exit 2 ;; esac
+# shellcheck source=utils/prod-site.sh
+. "$(dirname "$0")/prod-site.sh"
+[ -z "$BOOT" ] || case ",$PROD_CONTROL," in *",$BOOT,"*) ;; *) echo "--bootstrap must be one of: ${PROD_CONTROL//,/, }" >&2; exit 2 ;; esac
 
-CONTROL=prod0,prod1,prod2
-COMPUTE=prod3,prod4
-ALL=prod0,prod1,prod2,prod3,prod4
+CONTROL=$PROD_CONTROL
+COMPUTE=$PROD_COMPUTE
+ALL=$PROD_CONTROL,$PROD_COMPUTE
+NCONTROL=${#PROD_CONTROL_ARR[@]}
+NCOMPUTE=${#PROD_COMPUTE_ARR[@]}
+FIRST_COMPUTE=${PROD_COMPUTE_ARR[0]:-}
 cd "$(dirname "$0")/.." || exit 1
 
 log() { printf '[%s] prod-startup: %s\n' "$(date +%H:%M:%S)" "$1"; }
@@ -134,7 +139,7 @@ stage "Galera ($CONTROL)"
 if [ -z "$YES" ]; then
   printf '    mariadb.service (bootstrap from %s, the others join)\n' "${BOOT:-the node with safe_to_bootstrap: 1}"
 else
-  for n in prod0 prod1 prod2; do
+  for n in "${PROD_CONTROL_ARR[@]}"; do
     read_state "$n"
     case "${GS[$n]}" in
       *" none"*) die "$n has no Galera (mariadb.service not found)" ;;
@@ -143,10 +148,10 @@ else
     esac
   done
   up=0 down=()
-  for n in prod0 prod1 prod2; do
+  for n in "${PROD_CONTROL_ARR[@]}"; do
     case "${GS[$n]}" in *" up "*) up=$((up + 1)) ;; *" down "*) down+=("$n") ;; esac
   done
-  [ $((up + ${#down[@]})) -eq 3 ] || die "the three nodes did not all report a usable state"
+  [ $((up + ${#down[@]})) -eq "$NCONTROL" ] || die "the control nodes did not all report a usable state"
   if [ "$up" -eq 0 ]; then
     boot=$BOOT
     if [ -z "$boot" ]; then
@@ -158,22 +163,22 @@ else
     log "bootstrapping Galera from $boot"
     run_on "$boot" 'galera_new_cluster' 300
     rest=()
-    for n in prod0 prod1 prod2; do [ "$n" = "$boot" ] || rest+=("$n"); done
+    for n in "${PROD_CONTROL_ARR[@]}"; do [ "$n" = "$boot" ] || rest+=("$n"); done
     for n in "${rest[@]}"; do run_on "$n" 'systemctl reset-failed mariadb 2>/dev/null; systemctl start mariadb' 600; done
   elif [ "${#down[@]}" -gt 0 ]; then
     log "Galera is already running on $up node(s): starting it on the others"
     for n in "${down[@]}"; do run_on "$n" 'systemctl reset-failed mariadb 2>/dev/null; systemctl start mariadb' 600; done
   else
-    log "Galera is already running on all three nodes"
+    log "Galera is already running on all control nodes"
   fi
   ok="" out=""
   for i in $(seq 1 36); do
-    out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1' --nodes prod0 --timeout 30 2>&1)
-    if printf '%s\n' "$out" | grep -Eq 'wsrep_cluster_size[[:space:]]+3$'; then ok=1; break; fi
+    out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1' --nodes "$PROD_INIT_NODE" --timeout 30 2>&1)
+    if printf '%s\n' "$out" | grep -Eq "wsrep_cluster_size[[:space:]]+$NCONTROL\$"; then ok=1; break; fi
     sleep 5
   done
-  [ -n "$ok" ] || { printf '%s\n' "$out"; die "Galera did not reach cluster size 3 within 3 minutes"; }
-  log "Galera: cluster size 3"
+  [ -n "$ok" ] || { printf '%s\n' "$out"; die "Galera did not reach cluster size $NCONTROL within 3 minutes"; }
+  log "Galera: cluster size $NCONTROL"
 fi
 
 start_units "$CONTROL" "haproxy and keepalived" haproxy.service keepalived.service
@@ -201,13 +206,14 @@ check() { # check <label> <nodes> <command>: retried for up to 5 minutes
   printf '%s\n' "$out"; die "$1: not healthy after 5 minutes"
 }
 # The compute nodes are only expected once prod_nova_compute.scala has been applied (it makes the unit).
-if orphera run sh -c 'systemctl cat orphera-nova-compute.service >/dev/null 2>&1' --nodes prod3 --timeout 30 >/dev/null 2>&1; then
-  EXPECT=11 COMPUTE_BUILT=1
+if orphera run sh -c 'systemctl cat orphera-nova-compute.service >/dev/null 2>&1' --nodes "$FIRST_COMPUTE" --timeout 30 >/dev/null 2>&1; then
+  # three agents on each control node (openvswitch, dhcp, l3), one on each compute node
+  EXPECT=$((3 * NCONTROL + NCOMPUTE)) COMPUTE_BUILT=1
 else
-  EXPECT=9 COMPUTE_BUILT=""
-  log "no compute service on prod3: the compute nodes are not built, so 9 Neutron agents are expected and the compute check is skipped"
+  EXPECT=$((3 * NCONTROL)) COMPUTE_BUILT=""
+  log "no compute service on $FIRST_COMPUTE: the compute nodes are not built, so $EXPECT Neutron agents are expected and the compute check is skipped"
 fi
-check "Nova services" prod0 '/usr/local/sbin/orphera-nova-api services'
-check "Neutron agents" prod0 "EXPECT=$EXPECT /usr/local/sbin/orphera-neutron-api agents"
+check "Nova services" "$PROD_INIT_NODE" '/usr/local/sbin/orphera-nova-api services'
+check "Neutron agents" "$PROD_INIT_NODE" "EXPECT=$EXPECT /usr/local/sbin/orphera-neutron-api agents"
 [ -z "$COMPUTE_BUILT" ] || check "compute nodes report in" "$COMPUTE" '/usr/local/sbin/orphera-compute-api report'
 log "the prod cloud is up"

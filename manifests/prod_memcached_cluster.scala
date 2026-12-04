@@ -21,17 +21,13 @@ import orphera.orchestrator.kolla.*
 object prod_memcached_cluster extends OrpheraApply:
   import Resources.*
 
-  private val addresses = Map(
-    "prod0" -> "10.10.1.20",
-    "prod1" -> "10.10.1.21",
-    "prod2" -> "10.10.1.22"
-  )
-  override def nodes: List[String] = List("prod0", "prod1", "prod2")
+  private val addresses = ProdSite.controlNodes.toMap
+  override def nodes: List[String] = ProdSite.controlNames
 
-  private val registry = "quay.io/openstack.kolla"
+  private val registry = ProdSite.kollaRegistry
   // Kolla image cache from kolla_cache.scala (tst9), tried first; quay.io is the fallback.
-  private val cacheHostPort = "tst9.ljalbinson.com:5000"
-  private val port = 11211
+  private val cacheHostPort = ProdSite.kollaCache
+  private val port = ProdSite.memcachedPort
   private val confDir = "/etc/kolla/memcached"
 
   private val registryMirror =
