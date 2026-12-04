@@ -96,6 +96,7 @@ stop_units "$COMPUTE" "compute services" orphera-nova-compute.service orphera-ne
 stop_units "$CONTROL" "Nova" orphera-nova-api.service orphera-nova-novncproxy.service orphera-nova-scheduler.service orphera-nova-conductor.service
 stop_units "$CONTROL" "Neutron" orphera-neutron-server.service orphera-neutron-l3-agent.service orphera-neutron-dhcp-agent.service orphera-neutron-openvswitch-agent.service
 stop_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-scheduler.service orphera-cinder-volume.service
+stop_units "$CONTROL" "Designate" orphera-designate-worker.service orphera-designate-producer.service orphera-designate-api.service orphera-designate-mdns.service orphera-designate-central.service orphera-designate-backend-bind9.service
 stop_units "$CONTROL" "Glance, Placement, Keystone" orphera-glance-api.service orphera-placement-api.service orphera-keystone.service
 stop_units "$CONTROL" "etcd, memcached, RabbitMQ" orphera-etcd.service orphera-memcached.service orphera-rabbitmq.service
 stop_units "$CONTROL" "haproxy and keepalived" haproxy.service keepalived.service

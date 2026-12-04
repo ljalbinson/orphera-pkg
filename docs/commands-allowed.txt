@@ -125,5 +125,6 @@ prod_glance_cluster.scala	2	migration, image-derived config, join or bootstrap, 
 prod_cinder_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of cinder_single_node.scala)
 prod_neutron_cluster.scala	5	migration, image-derived config, join or bootstrap, test, report or demo (a copy of neutron_single_node.scala)
 prod_nova_cluster.scala	4	migration, image-derived config, join or bootstrap, test, report or demo (a copy of nova_single_node.scala)
+prod_designate_cluster.scala	10	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo (a copy of designate_single_node.scala)
 prod_nova_compute.scala	8	migration, image-derived config, join or bootstrap, test, report or demo (a copy of nova_compute.scala)
 prod_nova_compute_discover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (a copy of nova_compute_discover.scala)

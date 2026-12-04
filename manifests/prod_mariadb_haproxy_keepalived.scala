@@ -6,7 +6,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // PROD COPY of mariadb_haproxy_keepalived.scala for the separate prod cloud: haproxy and keepalived on
 // prod0, prod1 and prod2 hold the VIP 10.10.1.10 (VRRP id 61, so it cannot meet the tst cluster's 51).
 // Secrets, made first:  orphera secrets generate prod/galera/clustercheck ; orphera secrets generate prod/galera/vrrp
-// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy) and etcd on 2379 (listen etcd_client).
+// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy), Designate on 9001 (listen designate_api) and etcd on 2379 (listen etcd_client).
 // The comments below are the original's; the code is what counts.
 
 // Fifth infrastructure exercise: fronts the mariadb_galera_cluster.scala
@@ -396,6 +396,17 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    server prod0 {{nodes.prod0.cluster_ip}}:6080 check
          |    server prod1 {{nodes.prod1.cluster_ip}}:6080 check
          |    server prod2 {{nodes.prod2.cluster_ip}}:6080 check
+         |# Designate (prod_designate_cluster.scala): the VIP's port 9001 to the designate-api of each node.
+         |listen designate_api
+         |    bind $vip:9001
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 5m
+         |    timeout server 5m
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    server prod0 {{nodes.prod0.cluster_ip}}:9001 check
+         |    server prod1 {{nodes.prod1.cluster_ip}}:9001 check
+         |    server prod2 {{nodes.prod2.cluster_ip}}:9001 check
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404

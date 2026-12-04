@@ -36,6 +36,10 @@ import orphera.orchestrator.conf.*
 //   - Neutron notifies Nova when a port is plugged or changes (notify_nova_on_port_* true and the
 //     [nova] section, as the `nova` service user): Nova waits for that event (vif_plugging_is_fatal)
 //     before it lets an instance boot.
+//   - Neutron's DNS integration with Designate (prod_designate_cluster.scala): the `dns` ML2
+//     extension, dns_domain prod.ljalbinson.com., external_dns_driver designate and the
+//     [designate] section (the `neutron` service user, through the VIP's port 9001). Apply
+//     Designate first; this file restarts Neutron when it changes.
 object prod_neutron_cluster extends OrpheraApply:
   import Resources.*
 
@@ -51,6 +55,8 @@ object prod_neutron_cluster extends OrpheraApply:
   // Provider network: physical network name `provider`, mapped to the OVS bridge `br-provider`,
   // whose only physical port is the NIC `providerNic` (the second NIC, on the external network).
   private val physnet = "provider"
+  // The DNS domain of the cloud (with the final dot DNS needs): a zone of prod_designate_cluster.scala.
+  private val dnsDomain = "prod.ljalbinson.com."
   private val providerBridge = "br-provider"
   private val providerNic = "enp7s0"
 
@@ -180,6 +186,10 @@ object prod_neutron_cluster extends OrpheraApply:
       ("DEFAULT", "l3_ha", "true"),
       ("DEFAULT", "max_l3_agents_per_router", members.size.toString),
       ("DEFAULT", "dhcp_agents_per_network", members.size.toString),
+      // DNS integration with Designate (prod_designate_cluster.scala): ports and floating IPs get
+      // records in the zone of their network's dns_domain, and the guests' domain is this one.
+      ("DEFAULT", "dns_domain", dnsDomain),
+      ("DEFAULT", "external_dns_driver", "designate"),
       (
         "database",
         "connection",
@@ -205,6 +215,16 @@ object prod_neutron_cluster extends OrpheraApply:
       ("nova", "password", novaPassword.reveal),
       ("nova", "endpoint_type", "internal"),
       ("nova", "cafile", "/etc/neutron/ssl/ca.crt"),
+      ("designate", "url", s"http://$vip:9001/v2"),
+      ("designate", "auth_url", ksUrl),
+      ("designate", "auth_type", "password"),
+      ("designate", "project_domain_name", "Default"),
+      ("designate", "user_domain_name", "Default"),
+      ("designate", "project_name", "service"),
+      ("designate", "username", "neutron"),
+      ("designate", "password", neutronPassword.reveal),
+      ("designate", "cafile", "/etc/neutron/ssl/ca.crt"),
+      ("designate", "allow_reverse_dns_lookup", "false"),
       ("oslo_concurrency", "lock_path", "/var/lib/neutron/tmp"),
       ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
       (
@@ -224,7 +244,7 @@ object prod_neutron_cluster extends OrpheraApply:
       ("ml2", "type_drivers", "flat,vxlan"),
       ("ml2", "tenant_network_types", "vxlan"),
       ("ml2", "mechanism_drivers", "openvswitch,l2population"),
-      ("ml2", "extension_drivers", "port_security"),
+      ("ml2", "extension_drivers", "port_security,dns"),
       ("ml2_type_flat", "flat_networks", physnet),
       ("ml2_type_vxlan", "vni_ranges", "1:1000"),
       ("securitygroup", "enable_security_group", "true")
