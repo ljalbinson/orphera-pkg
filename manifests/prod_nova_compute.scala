@@ -181,6 +181,17 @@ object prod_nova_compute extends OrpheraApply:
       |if [ "$MODE" != "777" ]; then echo "libvirt socket mode is $MODE, expected 777" >&2; exit 1; fi
       |virsh -c qemu:///system version | head -3
       |echo "libvirtd running, socket mode $MODE"""".stripMargin
+  private val libvirtSocketsScript =
+    """set -e
+      |systemctl daemon-reload
+      |systemctl stop libvirtd.service libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
+      |pkill -f /var/lib/libvirt/dnsmasq/default.conf || true
+      |systemctl start libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
+      |MODE=$(stat -c %a /run/libvirt/libvirt-sock)
+      |if [ "$MODE" != "777" ]; then echo "libvirt socket mode is $MODE, expected 777" >&2; exit 1; fi
+      |echo "libvirt sockets started, mode $MODE"""".stripMargin
+  private val libvirtSocketsReady =
+    """[ "$(stat -c %a /run/libvirt/libvirt-sock 2>/dev/null)" = "777" ] && systemctl is-active --quiet libvirtd.socket"""
   private val libvirtReady =
     s"""[ "$$(stat -c %a /run/libvirt/libvirt-sock 2>/dev/null)" = "777" ] &&
        |virsh -c qemu:///system list --all >/dev/null 2>&1 &&
@@ -417,11 +428,6 @@ object prod_nova_compute extends OrpheraApply:
       owner = "root",
       group = "root"
     ).after(tools*)
-    val libvirtSocket = service(
-      "libvirtd.socket",
-      enabled = None,
-      running = Some(true)
-    )
     val libvirtd = service("libvirtd.service")
     val socketMode = file(
       "/etc/systemd/system/libvirtd.socket.d/orphera.conf",
@@ -429,7 +435,7 @@ object prod_nova_compute extends OrpheraApply:
       mode = "0644",
       owner = "root",
       group = "root"
-    ).after(socketDir).notifies(libvirtSocket)
+    ).after(socketDir)
     val libvirtSettings = List(
       lineInFile(
         "/etc/libvirt/libvirtd.conf",
@@ -447,9 +453,18 @@ object prod_nova_compute extends OrpheraApply:
         matching = "^auth_unix_ro "
       )
     ).map(_.after(tools*).notifies(libvirtd))
-    val libvirtRunning = libvirtd.after(
-      (libvirtSocket :: socketMode :: kollaUser :: libvirtSettings)*
-    )
+    // The package starts libvirtd.service (and its dnsmasq) at install time. systemd then refuses to
+    // (re)start libvirtd.socket while its service is active ("Socket service libvirtd.service already
+    // active, refusing"), so a plain restart of the socket for the new drop-in fails. The service and the
+    // three sockets are stopped together and the sockets started again, which makes the socket with mode
+    // 0777; the service is then started by the first connection or by the resource below.
+    val libvirtSockets = command(
+      "restart libvirt's sockets with the world-accessible mode",
+      libvirtSocketsScript,
+      unless = libvirtSocketsReady,
+      timeout = 120
+    ).after((socketMode :: kollaUser :: libvirtSettings)*)
+    val libvirtRunning = libvirtd.after(libvirtSockets)
     val libvirt = command(
       "wait for libvirtd; remove its default network",
       libvirtScript,
@@ -640,7 +655,7 @@ object prod_nova_compute extends OrpheraApply:
       socketDir,
       socketMode
     ) ++ libvirtSettings ++ List(
-      libvirtSocket,
+      libvirtSockets,
       libvirtRunning,
       libvirt,
       cephSecret,
