@@ -33,8 +33,9 @@ import orphera.orchestrator.conf.*
 //     applied at the same moment). The other nodes wait until the `neutron` service user can get
 //     a token, which is after prod0 has migrated the database, before their units start.
 //   - Messages go through the three RabbitMQ nodes (quorum queues), as for Cinder.
-//   - Nova is not on prod yet, so Neutron does not notify it (notify_nova_on_port_* false and
-//     no [nova] section). Turn those on, and add the section, when prod Nova exists.
+//   - Neutron notifies Nova when a port is plugged or changes (notify_nova_on_port_* true and the
+//     [nova] section, as the `nova` service user): Nova waits for that event (vif_plugging_is_fatal)
+//     before it lets an instance boot.
 object prod_neutron_cluster extends OrpheraApply:
   import Resources.*
 
@@ -66,6 +67,7 @@ object prod_neutron_cluster extends OrpheraApply:
   private val dbUser = "neutron"
   private val dbPassword = Secrets.secret("prod/neutron/db")
   private val neutronPassword = Secrets.secret("prod/neutron/service")
+  private val novaPassword = Secrets.secret("prod/nova/service")
   // The user of prod_rabbitmq_cluster.scala.
   private val rabbitPassword = Secrets.secret("prod/rabbit/openstack")
 
@@ -171,8 +173,8 @@ object prod_neutron_cluster extends OrpheraApply:
       ("DEFAULT", "service_plugins", "router"),
       ("DEFAULT", "auth_strategy", "keystone"),
       ("DEFAULT", "transport_url", transportUrl),
-      ("DEFAULT", "notify_nova_on_port_status_changes", "false"),
-      ("DEFAULT", "notify_nova_on_port_data_changes", "false"),
+      ("DEFAULT", "notify_nova_on_port_status_changes", "true"),
+      ("DEFAULT", "notify_nova_on_port_data_changes", "true"),
       ("DEFAULT", "api_workers", "2"),
       ("DEFAULT", "rpc_workers", "2"),
       ("DEFAULT", "l3_ha", "true"),
@@ -193,6 +195,16 @@ object prod_neutron_cluster extends OrpheraApply:
       ("keystone_authtoken", "password", neutronPassword.reveal),
       ("keystone_authtoken", "cafile", "/etc/neutron/ssl/ca.crt"),
       ("keystone_authtoken", "memcached_servers", memcachedServers),
+      ("nova", "auth_url", ksUrl),
+      ("nova", "auth_type", "password"),
+      ("nova", "project_domain_name", "Default"),
+      ("nova", "user_domain_name", "Default"),
+      ("nova", "region_name", "RegionOne"),
+      ("nova", "project_name", "service"),
+      ("nova", "username", "nova"),
+      ("nova", "password", novaPassword.reveal),
+      ("nova", "endpoint_type", "internal"),
+      ("nova", "cafile", "/etc/neutron/ssl/ca.crt"),
       ("oslo_concurrency", "lock_path", "/var/lib/neutron/tmp"),
       ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
       (
