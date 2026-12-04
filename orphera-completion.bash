@@ -95,7 +95,7 @@ _orphera_completions() {
   local cur prev words cword
   _init_completion || return
 
-  local verbs="install remove autoremove dist-upgrade copy write-file network-apply reboot shutdown uptime thread-info run
+  local verbs="install remove autoremove dist-upgrade copy write-file network-apply reboot shutdown uptime thread-info run run-local
     apply playbook cluster-playbook deploy-agent bootstrap issue-certs issue-policy policy-info issue-client-cert teardown fetch facts
     version cert-info log-summary audit-log pipeline secrets show-config nodes init-ca os10 ilo help"
 
@@ -210,6 +210,14 @@ _orphera_completions() {
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
         --timeout) COMPREPLY=() ;;
         *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --timeout" -- "$cur")) ;;
+      esac
+      ;;
+
+    run-local)
+      case "$prev" in
+        --nodes|--parallel|--timeout|--) COMPREPLY=() ;;
+        --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --parallel --continue --timeout --" -- "$cur")) ;;
       esac
       ;;
 

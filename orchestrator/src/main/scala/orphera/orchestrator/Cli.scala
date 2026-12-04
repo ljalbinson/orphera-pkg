@@ -174,6 +174,18 @@ enum Command:
       timeoutSeconds: Int,
       quiet: Boolean = false
   )
+  // `run-local`: a command that runs on this machine (the orchestrator), once
+  // per selected node, with the node's name, host and address put in — see
+  // RunLocal.scala. `parallel` nodes at a time (1: one after the other, in the
+  // order given); `continueOnError` goes on to the other nodes after a
+  // failure. A command line verb only: not a pipeline step, not in a playbook.
+  case RunLocal(
+      command: List[String],
+      nodes: Option[List[String]],
+      parallel: Int = 1,
+      continueOnError: Boolean = false,
+      timeoutSeconds: Int = 60
+  )
   // Reads a .orphera-logs/*.jsonl run log and prints a human-readable
   // summary table — see LogSummary.scala. `target` is either a direct
   // .jsonl path or a playbook name (resolves to that playbook's most
@@ -229,7 +241,7 @@ object Cli:
     * here: one needs an explicit target and the other a deliberate override.
     */
   private def defaultsToAll: Set[String] =
-    pipelineVerbs -- Set("reboot", "shutdown") + "nodes"
+    pipelineVerbs -- Set("reboot", "shutdown") + "nodes" + "run-local"
 
   def expandNodeGroups(
       args: List[String],
@@ -467,6 +479,10 @@ object Cli:
       case "audit-log" :: rest               => parseAuditLog(rest, 20, false)
       case "help" :: _ | "--help" :: _ | Nil => Right(Command.Help)
       case "run" :: rest => parseRunCommand(rest, Nil, None, 60, false)
+      case "run-local" :: rest =>
+        takeNodes(rest, Nil, None).flatMap { (others, nodes) =>
+          parseRunLocal(others, Command.RunLocal(Nil, nodes), false)
+        }
       case other => Left(s"Unknown command: ${other.headOption.getOrElse("")}")
 
   /** Shared flag parser for `playbook`/`cluster-playbook`. Kept separate rather
@@ -1422,6 +1438,68 @@ object Cli:
       case arg :: rest =>
         parseRunCommand(rest, command :+ arg, nodes, timeoutSeconds, quiet)
 
+  /** Takes every `--nodes <list>` out of `args`, wherever it is (the node
+    * selection puts its result at the end, after the command), and returns
+    * the other arguments and the nodes (None when there was none).
+    */
+  @scala.annotation.tailrec
+  private def takeNodes(
+      args: List[String],
+      kept: List[String],
+      nodes: Option[List[String]]
+  ): Either[String, (List[String], Option[List[String]])] =
+    args match
+      case Nil              => Right((kept, nodes))
+      case "--nodes" :: Nil => Left("--nodes needs a value")
+      case "--nodes" :: v :: rest =>
+        val names = v.split(",").toList.map(_.trim).filter(_.nonEmpty)
+        takeNodes(rest, kept, Some(nodes.getOrElse(Nil) ++ names))
+      case other :: rest => takeNodes(rest, kept :+ other, nodes)
+
+  /** `run-local [--nodes a,b] [--parallel N] [--continue] [--timeout S] [--]
+    * <command> [args...]`. The options are recognised before the command
+    * starts; the command is the first word that is not an option, or what
+    * follows `--`, and everything after it is the command's own (so its own
+    * `--timeout` stays its own). `--nodes` (and the node selection's
+    * `--node-groups` and `--exclude-nodes`) is read anywhere, as for `run`.
+    */
+  private def parseRunLocal(
+      args: List[String],
+      acc: Command.RunLocal,
+      commandStarted: Boolean
+  ): Either[String, Command] =
+    def positive(flag: String, v: String): Either[String, Int] =
+      v.toIntOption.filter(_ > 0).toRight(s"$flag needs a positive number: $v")
+    args match
+      case Nil =>
+        if acc.command.isEmpty then
+          Left(
+            "run-local requires a command, e.g. run-local --node-groups prod -- ping -c1 {ip}"
+          )
+        else Right(acc)
+      case _ if commandStarted =>
+        parseRunLocal(
+          Nil,
+          acc.copy(command = acc.command ++ args),
+          true
+        )
+      case "--parallel" :: v :: rest =>
+        positive("--parallel", v).flatMap(n =>
+          parseRunLocal(rest, acc.copy(parallel = n), false)
+        )
+      case "--timeout" :: v :: rest =>
+        positive("--timeout", v).flatMap(n =>
+          parseRunLocal(rest, acc.copy(timeoutSeconds = n), false)
+        )
+      case "--continue" :: rest =>
+        parseRunLocal(rest, acc.copy(continueOnError = true), false)
+      case "--" :: rest =>
+        parseRunLocal(rest, acc, true)
+      case flag :: Nil if flag == "--parallel" || flag == "--timeout" =>
+        Left(s"$flag needs a value")
+      case word :: rest =>
+        parseRunLocal(Nil, acc.copy(command = acc.command ++ (word :: rest)), true)
+
   val usage: String =
     """orphera-orchestrator - test CLI for the Orphera agent protocol
       |
@@ -1537,6 +1615,9 @@ object Cli:
       |                      @bootstrap (not a file) installs the agent on the config's
       |                      hostname node over SSH, as `bootstrap` does (the last four
       |                      options are its), so a chain can build a VM and then use it
+      |  run-local         [--nodes a,b] [--parallel <n>] [--continue] [--timeout <s>] [--] <command> [args...]
+      |                    run a command here, on the orchestrator, once per node; {node} {host} {ip} in the
+      |                    arguments (and ORPHERA_NODE/HOST/IP in the environment) are that node's
       |  pipeline          <step> [<step> ...] --nodes host1,host2 [--parallel <n>] [--quiet]
       |                    — each <step> is one quoted verb line, e.g. "install tree" or
       |                      "reboot --wait"; every node runs the steps in order, the nodes
@@ -1609,6 +1690,7 @@ object Cli:
       |  dist-upgrade --node-groups mons
       |  nodes --node-groups k8s-workers --exclude-nodes tst39
       |  pipeline "install tree" "dist-upgrade" "reboot --wait" --node-groups mons
+      |  run-local --node-groups prod -- ping -c1 {ip}
       |  copy /tmp/test.txt /etc/orphera-test.txt --owner root --group root --mode 0644
       |  write-file /etc/motd --content "Welcome to tst0" --nodes tst0
       |  network-apply --nodes web1 --timeout 90

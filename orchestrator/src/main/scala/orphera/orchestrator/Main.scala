@@ -643,6 +643,38 @@ object Main extends IOApp:
           quiet
         )
 
+      case Right(
+            Command.RunLocal(
+              command,
+              nodeNames,
+              parallel,
+              continueOnError,
+              timeoutSeconds
+            )
+          ) =>
+        val targets = selectTargets(nodeNames)
+        val unknown =
+          nodeNames.getOrElse(Nil).filterNot(n => Inventory.all.exists(_.name == n))
+        if unknown.nonEmpty then
+          IO.println(s"Error: not in inventory.yaml: ${unknown.mkString(", ")}") >>
+            IO.pure(ExitCode.Error)
+        else if targets.isEmpty then noMatchingNodes
+        else
+          // The order given on the command line, not the inventory's.
+          val ordered = nodeNames match
+            case Some(names) =>
+              names.distinct.flatMap(n => targets.find(_.name == n))
+            case None => targets
+          RunLocal
+            .run(
+              command,
+              ordered.map(n => RunLocal.Target(n.name, n.host)),
+              parallel,
+              continueOnError,
+              timeoutSeconds
+            )
+            .map(_._1)
+
       case Right(Command.Pipeline(steps, nodeNames, parallel, quiet)) =>
         runPipeline(steps, nodeNames.getOrElse(Nil), parallel, quiet)
 

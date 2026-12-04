@@ -96,6 +96,7 @@ object AuditLog:
       case Command.Shutdown(_, _, _)                    => true
       case Command.RunClusterPlaybook(_, _, _, _, _, _) => true
       case Command.RunCommand(_, _, _, _)               => true
+      case Command.RunLocal(_, _, _, _, _)              => true
       case Command.Fetch(_, _, _)                       => false
       case Command.Facts(_)                             => false
       case Command.Version(_)                           => false
@@ -314,6 +315,15 @@ object AuditLog:
           "shell_command" -> cmd.mkString(" "),
           "nodes" -> nodesField(nodes),
           "timeout_seconds" -> timeoutSeconds
+        )
+      case Command.RunLocal(cmd, nodes, parallel, continueOnError, timeout) =>
+        List(
+          "command" -> "run-local",
+          "shell_command" -> cmd.mkString(" "),
+          "nodes" -> nodesField(nodes),
+          "parallel" -> parallel,
+          "continue" -> continueOnError,
+          "timeout_seconds" -> timeout
         )
       case _ =>
         // Unreachable in practice — isAuditable gates every call into
