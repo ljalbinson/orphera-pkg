@@ -201,9 +201,9 @@ object RunLocalCheck:
           )
         ) == List(
         "=== run-local summary ===",
-        "  a   ok  1s",
-        "  bb  FAILED (exit 2)  3s",
-        "  c   skipped (an earlier node failed)"
+        "  a     ok  1s",
+        "  bb    FAILED (exit 2)  3s",
+        "  c     skipped (an earlier node failed)"
       )
     )
 
