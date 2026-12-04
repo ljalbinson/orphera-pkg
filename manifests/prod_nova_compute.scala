@@ -185,7 +185,7 @@ object prod_nova_compute extends OrpheraApply:
     """set -e
       |systemctl daemon-reload
       |systemctl stop libvirtd.service libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
-      |pkill -f /var/lib/libvirt/dnsmasq/default.conf || true
+      |pkill -f 'libvirt/dnsmasq/[d]efault.conf' || true
       |systemctl start libvirtd.socket libvirtd-ro.socket libvirtd-admin.socket
       |MODE=$(stat -c %a /run/libvirt/libvirt-sock)
       |if [ "$MODE" != "777" ]; then echo "libvirt socket mode is $MODE, expected 777" >&2; exit 1; fi
@@ -457,7 +457,9 @@ object prod_nova_compute extends OrpheraApply:
     // (re)start libvirtd.socket while its service is active ("Socket service libvirtd.service already
     // active, refusing"), so a plain restart of the socket for the new drop-in fails. The service and the
     // three sockets are stopped together and the sockets started again, which makes the socket with mode
-    // 0777; the service is then started by the first connection or by the resource below.
+    // 0777; the service is then started by the first connection or by the resource below. The pkill pattern
+    // has its first letter in brackets so that it does not match the shell running this very script (a plain
+    // pattern killed the script with exit 143).
     val libvirtSockets = command(
       "restart libvirt's sockets with the world-accessible mode",
       libvirtSocketsScript,
