@@ -323,7 +323,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    option httpchk GET /
          |    http-check expect status 200
          |    default-server port 9200 inter 2s downinter 5s rise 3 fall 2 on-marked-down shutdown-sessions
-         |    ${servers(ProdSite.mysqlPort)}
+         |    ${servers(ProdSite.mysqlPort, backupAfterFirst = true)}
          |
          |listen galera_read
          |    bind $vip:${ProdSite.mysqlReadPort}
