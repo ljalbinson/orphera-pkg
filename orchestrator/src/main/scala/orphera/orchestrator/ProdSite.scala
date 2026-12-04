@@ -75,7 +75,7 @@ object ProdSite:
 
   private lazy val values: Map[String, String] =
     val file = location
-    Locations
+    Sources
       .read(file)
       .flatMap(parse)
       .fold(
