@@ -210,7 +210,7 @@ object DbTool:
       (Files.isDirectory(dir) &&
         scala.util.Using(Files.list(dir))(_.iterator().asScala.isEmpty).getOrElse(false))
 
-  /** Writes the database as `inventory.yaml` and `config/*.yaml` under `dir`. */
+  /** Writes the database as `inventory.yaml` and the files of the `config` directory under `dir`. */
   private def writeOut(
       rows: DbDocuments.Rows,
       dir: String,
