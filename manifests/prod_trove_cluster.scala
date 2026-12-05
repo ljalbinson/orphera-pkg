@@ -299,7 +299,8 @@ object prod_trove_cluster extends OrpheraApply:
   // The sync connects to this node's own MariaDB, not through the VIP: the first build's sync was cut when
   // the health check of prod0 failed for 9 s during an ALTER TABLE, and haproxy closed the sessions of the
   // write backend (the 149 of every service on prod0).
-  private val initIp = members.collectFirst { case (`initNode`, ip) => ip }.getOrElse("")
+  private val initIp =
+    members.collectFirst { case (`initNode`, ip) => ip }.getOrElse("")
   private val dbSyncScript =
     s"""set -e
        |conf=$stateDir/trove-sync.conf
