@@ -121,6 +121,7 @@ prod_mariadb_galera_cluster.scala	2	migration, image-derived config, join or boo
 prod_mariadb_galera_teardown.scala	3	guarded command inside a Task.Apply or an apply description (no typed kind for it) (a copy of mariadb_galera_teardown.scala)
 prod_mariadb_haproxy_keepalived.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of mariadb_haproxy_keepalived.scala)
 prod_placement_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of placement_single_node.scala)
+prod_skyline_cluster.scala	4	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo (a copy of skyline_single_node.scala)
 prod_glance_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a copy of glance_single_node.scala)
 prod_horizon_cluster.scala	3	check or wait against an API or an image; image-derived config, join or bootstrap, test, report or demo (a copy of horizon_single_node.scala)
 prod_cinder_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of cinder_single_node.scala)

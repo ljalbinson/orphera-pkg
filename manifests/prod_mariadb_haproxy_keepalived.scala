@@ -6,7 +6,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // PROD COPY of mariadb_haproxy_keepalived.scala for the separate prod cloud: haproxy and keepalived on
 // prod0, prod1 and prod2 hold the VIP 10.10.1.10 (VRRP id 61, so it cannot meet the tst cluster's 51).
 // Secrets, made first:  orphera secrets generate prod/galera/clustercheck ; orphera secrets generate prod/galera/vrrp
-// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy), Designate on 9001 (listen designate_api), Horizon on 443 (listen horizon) and etcd on 2379 (listen etcd_client).
+// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy), Designate on 9001 (listen designate_api), Horizon on 443 (listen horizon), Skyline on 9999 (listen skyline) and etcd on 2379 (listen etcd_client).
 // The comments below are the original's; the code is what counts.
 
 // Fifth infrastructure exercise: fronts the mariadb_galera_cluster.scala
@@ -82,6 +82,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     def novncPort: Int = port("PROD_PORT_NOVNC")
     def designatePort: Int = port("PROD_PORT_DESIGNATE")
     def horizonPort: Int = port("PROD_PORT_HORIZON")
+    def skylinePort: Int = port("PROD_PORT_SKYLINE")
     def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
     private def port(key: String): Int = site.int(key, 1, 65535)
     def vipPrefix: Int = site.int("PROD_VIP_PREFIX", 1, 32)
@@ -429,6 +430,15 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    timeout server 30m
          |    default-server inter 2s downinter 5s rise 3 fall 2
          |    ${servers(ProdSite.horizonPort)}
+         |# Skyline (prod_skyline_cluster.scala): the VIP's port 9999 to the nginx of each node; the TLS is passed through.
+         |listen skyline
+         |    bind $vip:${ProdSite.skylinePort}
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 30m
+         |    timeout server 30m
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    ${servers(ProdSite.skylinePort)}
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404

@@ -97,7 +97,7 @@ echo "$(hostname -s): $N running guests"
   fi
 fi
 
-stop_units "$CONTROL" "Horizon" orphera-horizon.service
+stop_units "$CONTROL" "Horizon, Skyline" orphera-skyline.service orphera-horizon.service
 stop_units "$COMPUTE" "compute services" orphera-nova-compute.service orphera-neutron-openvswitch-agent.service
 stop_units "$CONTROL" "Nova" orphera-nova-api.service orphera-nova-novncproxy.service orphera-nova-scheduler.service orphera-nova-conductor.service
 stop_units "$CONTROL" "Neutron" orphera-neutron-server.service orphera-neutron-l3-agent.service orphera-neutron-dhcp-agent.service orphera-neutron-openvswitch-agent.service
