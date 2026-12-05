@@ -793,7 +793,7 @@ _prod_build_steps() {
   local script="$1" steps=""
   [ -r "$script" ] || script=$(command -v "$script" 2>/dev/null)
   [ -r "$script" ] && steps=$(sed -n 's/^ALL_STEPS=(\(.*\))$/\1/p' "$script" 2>/dev/null)
-  echo "${steps:-vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline e2e}"
+  echo "${steps:-vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove e2e}"
 }
 
 # The scripts of utils/ that start and check the prod cloud, and the two that select nodes.

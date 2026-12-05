@@ -32,6 +32,9 @@
 #               and the VIP's port 443 through haproxy
 #   skyline     its database, then the console on the control nodes (nginx with TLS on each node, the VIP's
 #               port 9999 through haproxy)
+#   trove       database as a service: its database, the `trove` vhost and user on RabbitMQ, then trove-api,
+#               taskmanager and conductor on the control nodes (the VIP's port 8779 through haproxy), the
+#               guest image (built on tst21, uploaded to the prod Glance) and the mysql datastore
 #   e2e         utils/prod-cloud-test.sh: a token, an image, an instance on the provider network and a volume
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
@@ -52,7 +55,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -214,7 +217,8 @@ step_secrets() {
   existing=$(orphera secrets list 2>&1) || die "orphera secrets list failed: $existing"
   have() { grep -qx "$1" <<<"$existing"; }
   local random=(prod/galera/sst prod/galera/clustercheck prod/galera/vrrp prod/rabbit/cookie prod/rabbit/openstack
-    prod/keystone/db prod/keystone/admin prod/horizon/secret-key prod/skyline/db prod/skyline/service prod/skyline/secret-key)
+    prod/keystone/db prod/keystone/admin prod/horizon/secret-key prod/skyline/db prod/skyline/service prod/skyline/secret-key
+    prod/trove/db prod/trove/service prod/trove/rabbit)
   for svc in placement glance cinder designate neutron nova; do random+=("prod/$svc/db" "prod/$svc/service"); done
   for n in "${random[@]}"; do have "$n" || missing+=("$n"); done
   local kfound=0 k
@@ -333,6 +337,17 @@ step_skyline() {
   apply prod_mariadb_haproxy_keepalived.scala
   ports_up "$PROD_PORT_SKYLINE"
   vip_up "$PROD_PORT_SKYLINE"
+}
+
+step_trove() {
+  apply prod_trove_database.scala
+  apply prod_trove_rabbitmq.scala
+  apply prod_trove_cluster.scala
+  apply prod_mariadb_haproxy_keepalived.scala
+  ports_up "$PROD_PORT_TROVE"
+  vip_up "$PROD_PORT_TROVE"
+  apply prod_trove_guest_image.scala
+  apply prod_trove_datastore.scala
 }
 
 step_e2e() {

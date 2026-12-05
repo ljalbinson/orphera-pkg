@@ -51,6 +51,7 @@ compiles, so a missing key would otherwise show at apply time.
 | `compute` | nova-compute and the Open vSwitch agent on prod3 and prod4, then host discovery |
 | `horizon` | dashboard with Apache and TLS on each control node, sessions in memcached |
 | `skyline` | its database, then the console with nginx and TLS on each control node |
+| `trove` | database as a service: database, the `trove` vhost and user on RabbitMQ, trove-api, taskmanager and conductor on each control node (the VIP's port 8779 through haproxy), the guest image built on tst21 and uploaded to the prod Glance, and the mysql datastore |
 | `e2e` | `utils/prod-cloud-test.sh` |
 
 It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
@@ -85,7 +86,7 @@ It refuses while a compute node runs guests (stop or shelve them first, or `--al
 the node). The order is the reverse of the build:
 
 1. check that no guests run on prod3 and prod4;
-2. Skyline and Horizon;
+2. Trove, then Skyline and Horizon;
 3. compute: nova-compute, then the Open vSwitch agent;
 4. Nova (api, novncproxy, scheduler, conductor);
 5. Neutron (server, then l3, dhcp, Open vSwitch agents);
@@ -124,7 +125,7 @@ fails:
 7. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
 8. Nova (conductor, scheduler, api, novncproxy).
 9. Designate.
-10. Horizon and Skyline.
+10. Horizon and Skyline, then Trove (conductor, taskmanager, api).
 11. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
 12. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
     nodes) and the compute nodes' own report.

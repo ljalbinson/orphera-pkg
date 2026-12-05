@@ -84,6 +84,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     def novncPort: Int = port("PROD_PORT_NOVNC")
     def designatePort: Int = port("PROD_PORT_DESIGNATE")
     def horizonPort: Int = port("PROD_PORT_HORIZON")
+    def trovePort: Int = port("PROD_PORT_TROVE")
     def skylinePort: Int = port("PROD_PORT_SKYLINE")
     def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
     private def port(key: String): Int = site.int(key, 1, 65535)
@@ -443,6 +444,15 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    timeout server 30m
          |    default-server inter 2s downinter 5s rise 3 fall 2
          |    ${servers(ProdSite.skylinePort)}
+         |# Trove (prod_trove_cluster.scala): the VIP's port 8779 to the trove-api of each node.
+         |listen trove_api
+         |    bind $vip:${ProdSite.trovePort}
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 5m
+         |    timeout server 5m
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    ${servers(ProdSite.trovePort)}
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404
