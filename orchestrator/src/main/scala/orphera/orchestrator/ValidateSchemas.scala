@@ -217,14 +217,16 @@ object ValidateSchemas:
       Try(Files.readString(Paths.get(path), UTF_8)).toEither.left
         .map(e => s"cannot read: ${message(e)}")
         .flatMap(text =>
-          yamlParser.parse(text).left.map(e => s"cannot read: ${e.getMessage}")
+          if text.trim.isEmpty then Left("cannot read: the file is empty")
+          else
+            yamlParser
+              .parse(text)
+              .left
+              .map(e => s"cannot read: ${e.getMessage}")
         )
     read match
       case Left(why) =>
         report.error(path, why)
-        None
-      case Right(doc) if doc.isNull =>
-        report.error(path, "cannot read: the file is empty")
         None
       case Right(doc) => Some(doc)
 

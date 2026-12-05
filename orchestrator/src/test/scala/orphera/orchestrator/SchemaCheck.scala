@@ -391,7 +391,7 @@ object SchemaCheck:
     val empty = run(inventory, Map("x.yaml" -> ""))
     check(
       "an empty config is an error",
-      has(empty, "cannot read"),
+      has(empty, "the file is empty"),
       empty.toString
     )
 
