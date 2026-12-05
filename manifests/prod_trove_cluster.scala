@@ -469,6 +469,33 @@ def catalog():
     print('catalog types: ' + ' '.join(sorted(c['type'] for c in p['token']['catalog'])))
 
 
+def timings():
+    import time
+    t = time.time()
+    token, body = get_token('trove', TROVE_PW, 'service')
+    print('%-10s %6.2fs  token request' % ('identity', time.time() - t))
+    atoken, abody = get_token('admin', ADMIN_PW, 'admin')
+    tenant = abody['token']['project']['id']
+    calls = [('compute', '/servers?limit=1'), ('network', '/v2.0/networks?limit=1'), ('volumev3', '/volumes?limit=1'),
+             ('image', '/v2/images?limit=1'), ('placement', '/resource_providers?limit=1'), ('dns', '/v2/zones?limit=1'),
+             ('database', '/datastores')]
+    for stype, path in calls:
+        try:
+            url = endpoint(abody, stype)
+        except SystemExit:
+            continue
+        url = url.replace('$(tenant_id)s', tenant)
+        if stype == 'volumev3':
+            url = url.rstrip('/')
+        t = time.time()
+        try:
+            s, p, _ = call('GET', url + path, None, atoken)
+            result = 'HTTP %s' % s
+        except Exception as e:
+            result = 'error %s' % e
+        print('%-10s %6.2fs  GET %s%s  %s' % (stype, time.time() - t, url, path, result))
+
+
 def check():
     st = json.load(open(STATE + '/mgmt.json'))
     token, body = get_token('trove', TROVE_PW, 'service')
@@ -496,8 +523,10 @@ if __name__ == '__main__':
         check()
     elif cmd == 'catalog':
         catalog()
+    elif cmd == 'timings':
+        timings()
     else:
-        die('usage: orphera-trove-api mgmt-state | mgmt-ready | check | catalog')
+        die('usage: orphera-trove-api mgmt-state | mgmt-ready | check | catalog | timings')
 """
 
   // The node's own API address is the one the helper's `check` asks.
