@@ -588,14 +588,14 @@ object TaskExecutor:
       case Task.Copy(src, dest, _, _, _, _) => s"copy $src to $dest"
       case Task.NetworkApply(_)             => "apply the network configuration"
       case Task.Reboot(_, _, _)             => "reboot"
-      case Task.RunCommand(command, _, _) =>
+      case Task.RunCommand(command, _, _)   =>
         command match
           // A script is not shown: it can hold passwords.
           case shell :: "-c" :: script :: Nil
               if shell == "sh" || shell == "bash" =>
             s"run a script of ${script.linesIterator.size} line(s)"
           case _ => s"run: ${command.mkString(" ").take(120)}"
-      case Task.WriteFile(_, dest, _, _, _) => s"write $dest"
+      case Task.WriteFile(_, dest, _, _, _)               => s"write $dest"
       case Task.DistributeFile(from, path, dest, _, _, _) =>
         s"copy $path from $from to $dest"
       case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts |
