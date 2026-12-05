@@ -86,8 +86,8 @@ build() { run utils/prod-build.sh "$@"; }
 calls() { cat "$T/state/calls"; }
 
 # options
-out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute e2e"; ok "--list gives every step" $?
-out=$(build --from nova --list); has "$out" "plan: nova compute e2e"; ok "--from starts at the step" $?
+out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon e2e"; ok "--list gives every step" $?
+out=$(build --from nova --list); has "$out" "plan: nova compute horizon e2e"; ok "--from starts at the step" $?
 out=$(build --only glance --list); has "$out" "plan: glance"; ok "--only gives one step" $?
 build --only nope >/dev/null; [ $? -eq 2 ]; ok "an unknown step is a usage error" $?
 build --from vms --only vms >/dev/null; [ $? -eq 2 ]; ok "--from with --only is a usage error" $?
@@ -127,9 +127,10 @@ fresh_state
 out=$(build --yes); rc=$?
 [ $rc -eq 0 ]; ok "a full build succeeds" $? "$out"
 order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
-want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover "
+want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived "
 [ "$order" = "$want" ]; ok "the manifests are applied in dependency order" $? "got: $order"
 calls | grep -qx "generate prod/nova/db"; ok "the random secrets are made" $?
+calls | grep -qx "generate prod/horizon/secret-key"; ok "the Horizon secret key is made" $?
 calls | grep -qx "prod-keystone-secrets"; ok "the Keystone key secrets are made" $?
 calls | grep -qx "prod-cloud-test.sh "; ok "the end-to-end test runs last" $?
 # the cephx key: 12-byte header (type 1, a time, 0, length 16) + 16 bytes

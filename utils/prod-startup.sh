@@ -188,6 +188,7 @@ start_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-schedu
 start_units "$CONTROL" "Neutron" orphera-neutron-server.service orphera-neutron-openvswitch-agent.service orphera-neutron-dhcp-agent.service orphera-neutron-l3-agent.service
 start_units "$CONTROL" "Nova" orphera-nova-conductor.service orphera-nova-scheduler.service orphera-nova-api.service orphera-nova-novncproxy.service
 start_units "$CONTROL" "Designate" orphera-designate-backend-bind9.service orphera-designate-central.service orphera-designate-mdns.service orphera-designate-api.service orphera-designate-producer.service orphera-designate-worker.service
+start_units "$CONTROL" "Horizon" orphera-horizon.service
 start_units "$COMPUTE" "compute services" orphera-neutron-openvswitch-agent.service orphera-nova-compute.service
 
 stage "checks"

@@ -28,6 +28,8 @@
 #               each: its database, then its service on the control nodes (neutron also makes the external
 #               network); the API ports are checked on every node and on the VIP
 #   compute     nova-compute and the Open vSwitch agent on the compute nodes, then the host discovery
+#   horizon     the dashboard on the control nodes (Apache with TLS on each node, sessions in memcached),
+#               and the VIP's port 443 through haproxy
 #   e2e         utils/prod-cloud-test.sh: a token, an image, an instance on the provider network and a volume
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
@@ -46,7 +48,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -202,7 +204,7 @@ step_secrets() {
   existing=$(orphera secrets list 2>&1) || die "orphera secrets list failed: $existing"
   have() { grep -qx "$1" <<<"$existing"; }
   local random=(prod/galera/sst prod/galera/clustercheck prod/galera/vrrp prod/rabbit/cookie prod/rabbit/openstack
-    prod/keystone/db prod/keystone/admin)
+    prod/keystone/db prod/keystone/admin prod/horizon/secret-key)
   for svc in placement glance cinder designate neutron nova; do random+=("prod/$svc/db" "prod/$svc/service"); done
   for n in "${random[@]}"; do have "$n" || missing+=("$n"); done
   local kfound=0 k
@@ -306,6 +308,13 @@ step_compute() {
   apply prod_nova_compute_discover.scala
   local n
   for n in "${PROD_COMPUTE_ARR[@]}"; do check "$n: nova-compute is up and its OVS agent alive" wait_for compute_reports "$n"; done
+}
+
+step_horizon() {
+  apply prod_horizon_cluster.scala
+  apply prod_mariadb_haproxy_keepalived.scala
+  ports_up "$PROD_PORT_HORIZON"
+  vip_up "$PROD_PORT_HORIZON"
 }
 
 step_e2e() {
