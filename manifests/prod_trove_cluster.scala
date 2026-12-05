@@ -153,7 +153,8 @@ object prod_trove_cluster extends OrpheraApply:
         "REQUESTS_CA_BUNDLE" -> hostCaBundle,
         "SSL_CERT_FILE" -> hostCaBundle
       ),
-      description = Some(s"Trove ($service) for the prod cloud managed by Orphera"),
+      description =
+        Some(s"Trove ($service) for the prod cloud managed by Orphera"),
       after = List("orphera-rabbitmq.service")
     )
 

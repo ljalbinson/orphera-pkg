@@ -8818,8 +8818,7 @@ object Apply:
                               )
                             // A check cannot see what an earlier step will make: a copy whose source one of
                             // the resources it needs would change is reported as to be made, not as failed.
-                            case Right(Left(e))
-                                if check && (r match
+                            case Right(Left(e)) if check && (r match
                                   case f: ApplyResource.File =>
                                     onNodeSource(f).exists(p =>
                                       e == s"the source $p is not on the node"
@@ -8832,8 +8831,7 @@ object Apply:
                                           case _ => false
                                         }
                                       )
-                                  case _ => false
-                                ) =>
+                                  case _ => false) =>
                               finish(
                                 ApplyOutcome.WouldChange(
                                   List(
