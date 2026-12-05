@@ -15,9 +15,11 @@ object check_demo extends OrpheraClusterPlaybook:
         .task("remember the hostname")(
           Task.RunCommand(List("hostname"), 30, "demo_host")
         )
-        .task("say it")(Task.Debug("host is {{demo_host}}")),
+        .task("say it")(Task.Debug("host is {{demo_host}}"))
+        .build,
       stage("second-node", "tst4")
         .task("run a command")(
           Task.RunCommand(List("sh", "-c", "touch /tmp/orphera-check-demo-2"))
         )
+        .build
     )
