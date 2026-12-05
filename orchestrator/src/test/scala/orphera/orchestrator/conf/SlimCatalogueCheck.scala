@@ -18,6 +18,21 @@ object SlimCatalogueCheck:
       failures += 1
       println(s"FAIL: $name $detail")
 
+  /** Runs `body` with what it prints captured, so the log of a passing check
+    * shows nothing of the usage and error messages the check provokes on
+    * purpose: the exit status and the text.
+    */
+  private def captured(body: => Int): (Int, String) =
+    val buffer = new java.io.ByteArrayOutputStream()
+    val stream = new java.io.PrintStream(buffer, true, UTF_8)
+    val systemErr = System.err
+    System.setErr(stream)
+    val code =
+      try Console.withOut(stream)(Console.withErr(stream)(body))
+      finally System.setErr(systemErr)
+    stream.flush()
+    (code, buffer.toString(UTF_8))
+
   private val dump =
     """{
       |  "deprecated_options": { "DEFAULT": [] },
@@ -72,9 +87,13 @@ object SlimCatalogueCheck:
     val in = dir.resolve("in.json")
     val out = dir.resolve("out.json")
     Files.writeString(in, dump, UTF_8)
+    val (okCode, okText) =
+      captured(SlimCatalogue.run(List(in.toString, out.toString)))
+    check("run writes the file and exits 0", okCode == 0, okText)
     check(
-      "run writes the file and exits 0",
-      SlimCatalogue.run(List(in.toString, out.toString)) == 0
+      "run says how many options and sections",
+      okText.contains("3 options in 2 sections"),
+      okText
     )
     val written = Files.readString(out, UTF_8)
     check(
@@ -90,10 +109,21 @@ object SlimCatalogueCheck:
       OsloJson.load("t", written).isRight,
       OsloJson.load("t", written).toString
     )
-    check("wrong usage exits 2", SlimCatalogue.run(Nil) == 2)
+    val (usageCode, usageText) = captured(SlimCatalogue.run(Nil))
+    check("wrong usage exits 2", usageCode == 2, usageText)
     check(
-      "a missing file exits 1",
-      SlimCatalogue.run(List(dir.resolve("none").toString, out.toString)) == 1
+      "wrong usage prints the usage",
+      usageText.contains(SlimCatalogue.Usage),
+      usageText
+    )
+    val none = dir.resolve("none").toString
+    val (missingCode, missingText) =
+      captured(SlimCatalogue.run(List(none, out.toString)))
+    check("a missing file exits 1", missingCode == 1, missingText)
+    check(
+      "a missing file is named in the error",
+      missingText.contains(s"cannot read $none"),
+      missingText
     )
 
     if failures > 0 then
