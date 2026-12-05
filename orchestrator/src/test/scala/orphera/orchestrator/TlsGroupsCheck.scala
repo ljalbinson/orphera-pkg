@@ -10,9 +10,9 @@ import io.grpc.netty.shaded.io.netty.handler.ssl.util.InsecureTrustManagerFactor
 /** Checks what the TLS client every connection to an agent starts from
   * (`NodeClient.clientContextBuilder`) offers in its ClientHello: the key
   * exchange groups. It must offer the post-quantum hybrid X25519MLKEM768
-  * (0x11EC), which needs the BoringSSL of grpc-netty-shaded 1.83.0 or later
-  * and its native library (not the JDK's own TLS, which has no hybrid group).
-  * The hello is made by the engine in memory; nothing is connected. Run with
+  * (0x11EC), which needs the BoringSSL of grpc-netty-shaded 1.83.0 or later and
+  * its native library (not the JDK's own TLS, which has no hybrid group). The
+  * hello is made by the engine in memory; nothing is connected. Run with
   * `sbt "orchestrator/Test/runMain orphera.orchestrator.TlsGroupsCheck"`.
   */
 object TlsGroupsCheck:
@@ -118,7 +118,7 @@ object TlsGroupsCheck:
     engine.closeOutbound()
 
     offeredGroups(hello) match
-      case Left(why) => check("the ClientHello can be read", false, why)
+      case Left(why)     => check("the ClientHello can be read", false, why)
       case Right(groups) =>
         check(
           "the client offers X25519MLKEM768 (post-quantum hybrid)",
