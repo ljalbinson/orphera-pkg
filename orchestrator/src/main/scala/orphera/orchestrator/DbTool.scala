@@ -43,8 +43,8 @@ object DbTool:
 
   def run(args: List[String]): Int =
     args match
-      case "load" :: rest   => loadDb(rest)
-      case "export" :: rest => exportDb(rest)
+      case "load" :: rest              => loadDb(rest)
+      case "export" :: rest            => exportDb(rest)
       case List("-h") | List("--help") =>
         println(Usage)
         0
@@ -59,7 +59,9 @@ object DbTool:
         parser.parse(text).left.map(e => s"$path: ${e.getMessage}")
       )
 
-  private def sequence[A](xs: List[Either[String, A]]): Either[String, List[A]] =
+  private def sequence[A](
+      xs: List[Either[String, A]]
+  ): Either[String, List[A]] =
     xs.foldRight(Right(Nil): Either[String, List[A]])((x, acc) =>
       for
         a <- x
@@ -77,8 +79,8 @@ object DbTool:
         files: List[String]
     ): Either[String, (Boolean, Option[String], List[String])] =
       rest match
-        case Nil                        => Right((replace, schemas, files.reverse))
-        case "--replace" :: tail        => go(tail, true, schemas, files)
+        case Nil                 => Right((replace, schemas, files.reverse))
+        case "--replace" :: tail => go(tail, true, schemas, files)
         case "--schemas" :: dir :: tail => go(tail, replace, Some(dir), files)
         case option :: _ if option.startsWith("-") =>
           Left(s"unknown option: $option")
@@ -120,7 +122,9 @@ object DbTool:
             .map(why => (1, why))
             .map(DbLoad.script(_, replace))
 
-  private def statementsFor(files: List[String]): Either[String, List[DbLoad.Insert]] =
+  private def statementsFor(
+      files: List[String]
+  ): Either[String, List[DbLoad.Insert]] =
     for
       inventoryPath <- ValidateSchemas.localPath(Locations.inventory)
       configDir <- ValidateSchemas.localPath(Locations.configDir)
@@ -150,14 +154,17 @@ object DbTool:
   )
 
   private def exportDb(args: List[String]): Int =
-    def go(rest: List[String], o: ExportOptions): Either[String, ExportOptions] =
+    def go(
+        rest: List[String],
+        o: ExportOptions
+    ): Either[String, ExportOptions] =
       rest match
-        case Nil                       => Right(o)
-        case "--from" :: v :: tail     => go(tail, o.copy(from = Some(v)))
-        case "--out" :: v :: tail      => go(tail, o.copy(out = Some(v)))
-        case "--force" :: tail         => go(tail, o.copy(force = true))
-        case "--compare" :: tail       => go(tail, o.copy(compare = true))
-        case other :: _                => Left(s"unknown option or missing value: $other")
+        case Nil                   => Right(o)
+        case "--from" :: v :: tail => go(tail, o.copy(from = Some(v)))
+        case "--out" :: v :: tail  => go(tail, o.copy(out = Some(v)))
+        case "--force" :: tail     => go(tail, o.copy(force = true))
+        case "--compare" :: tail   => go(tail, o.copy(compare = true))
+        case other :: _ => Left(s"unknown option or missing value: $other")
     go(args, ExportOptions(None, None, force = false, compare = false)) match
       case Left(why) =>
         System.err.println(why)
@@ -190,10 +197,14 @@ object DbTool:
               println(s"the database equals $where")
               0
             else
-              println(s"${lines.size} difference(s) between the database and $where")
+              println(
+                s"${lines.size} difference(s) between the database and $where"
+              )
               1
 
-  private def compareWithFiles(rows: DbDocuments.Rows): Either[String, List[String]] =
+  private def compareWithFiles(
+      rows: DbDocuments.Rows
+  ): Either[String, List[String]] =
     for
       inventoryPath <- ValidateSchemas.localPath(Locations.inventory)
       configDir <- ValidateSchemas.localPath(Locations.configDir)
@@ -208,9 +219,13 @@ object DbTool:
   private def isEmptyDir(dir: Path): Boolean =
     !Files.exists(dir) ||
       (Files.isDirectory(dir) &&
-        scala.util.Using(Files.list(dir))(_.iterator().asScala.isEmpty).getOrElse(false))
+        scala.util
+          .Using(Files.list(dir))(_.iterator().asScala.isEmpty)
+          .getOrElse(false))
 
-  /** Writes the database as `inventory.yaml` and the files of the `config` directory under `dir`. */
+  /** Writes the database as `inventory.yaml` and the files of the `config`
+    * directory under `dir`.
+    */
   private def writeOut(
       rows: DbDocuments.Rows,
       dir: String,
@@ -238,5 +253,7 @@ object DbTool:
               UTF_8
             )
           )
-        }.toEither.left.map(e => s"cannot write under $out: ${ValidateSchemas.message(e)}")
+        }.toEither.left.map(e =>
+          s"cannot write under $out: ${ValidateSchemas.message(e)}"
+        )
       yield println(s"wrote ${1 + configs.size} file(s) under $out")

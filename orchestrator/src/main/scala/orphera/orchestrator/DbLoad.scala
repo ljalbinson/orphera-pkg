@@ -96,12 +96,18 @@ object DbLoad:
     get(j, key).flatMap(scalar)
 
   private def scalar(j: Json): Option[String] =
-    j.asString.orElse(j.asNumber.map(_.toString)).orElse(j.asBoolean.map(_.toString))
+    j.asString
+      .orElse(j.asNumber.map(_.toString))
+      .orElse(j.asBoolean.map(_.toString))
 
   private def textOrNull(j: Json, key: String): Value =
     text(j, key).fold[Value](SqlNull)(Text(_))
 
-  private def required(j: Json, key: String, where: String): Either[String, Value] =
+  private def required(
+      j: Json,
+      key: String,
+      where: String
+  ): Either[String, Value] =
     text(j, key).map(Text(_)).toRight(s"$where: $key is missing")
 
   private def whole(j: Json): Option[Long] =
@@ -112,8 +118,15 @@ object DbLoad:
   private def integer(j: Json, key: String, default: Long): Value =
     Num(get(j, key).flatMap(whole).getOrElse(default))
 
-  private def requiredInt(j: Json, key: String, where: String): Either[String, Value] =
-    get(j, key).flatMap(whole).map(Num(_)).toRight(s"$where: $key is not a whole number")
+  private def requiredInt(
+      j: Json,
+      key: String,
+      where: String
+  ): Either[String, Value] =
+    get(j, key)
+      .flatMap(whole)
+      .map(Num(_))
+      .toRight(s"$where: $key is not a whole number")
 
   private def strings(j: Json, key: String): List[String] =
     get(j, key).flatMap(_.asArray).toList.flatMap(_.toList.flatMap(scalar))
@@ -147,10 +160,15 @@ object DbLoad:
           "name" -> Text(name),
           "host" -> Text(text(n, "host").getOrElse("")),
           "port" -> integer(n, "port", 50051),
-          "never_reboot" -> Bool(get(n, "never-reboot").exists(_.asBoolean.contains(true)))
+          "never_reboot" -> Bool(
+            get(n, "never-reboot").exists(_.asBoolean.contains(true))
+          )
         )
       ) :: vars(n).map((k, v) =>
-        Insert("node_var", List("node_name" -> Text(name), "name" -> Text(k), "value" -> Text(v)))
+        Insert(
+          "node_var",
+          List("node_name" -> Text(name), "name" -> Text(k), "value" -> Text(v))
+        )
       )
     }
     val groups = items(doc, "groups").flatMap { g =>
@@ -159,12 +177,24 @@ object DbLoad:
         "node_group",
         List(
           "name" -> Text(name),
-          "never_reboot" -> Bool(get(g, "never-reboot").exists(_.asBoolean.contains(true)))
+          "never_reboot" -> Bool(
+            get(g, "never-reboot").exists(_.asBoolean.contains(true))
+          )
         )
       ) :: (strings(g, "members").map(m =>
-        Insert("group_member", List("group_name" -> Text(name), "node_name" -> Text(m)))
+        Insert(
+          "group_member",
+          List("group_name" -> Text(name), "node_name" -> Text(m))
+        )
       ) ++ vars(g).map((k, v) =>
-        Insert("group_var", List("group_name" -> Text(name), "name" -> Text(k), "value" -> Text(v)))
+        Insert(
+          "group_var",
+          List(
+            "group_name" -> Text(name),
+            "name" -> Text(k),
+            "value" -> Text(v)
+          )
+        )
       ))
     }
     nodes ++ groups
@@ -188,7 +218,11 @@ object DbLoad:
   private def document(kind: String, stem: String, params: Json): Insert =
     Insert(
       "config_document",
-      List("kind" -> Text(kind), "name" -> Text(stem), "document" -> Text(stored(params)))
+      List(
+        "kind" -> Text(kind),
+        "name" -> Text(stem),
+        "document" -> Text(stored(params))
+      )
     )
 
   private def vm(params: Json): Either[String, List[Insert]] =
@@ -219,7 +253,9 @@ object DbLoad:
         mask <- required(nic0, "netmask", s"$host nic0")
         gateway <- required(nic0, "gateway", s"$host nic0")
         bridge <- required(nic0, "bridge", s"$host nic0")
-        nics <- sequence(items(params, "nics").zipWithIndex.map((n, i) => extraNic(host, i, n)))
+        nics <- sequence(
+          items(params, "nics").zipWithIndex.map((n, i) => extraNic(host, i, n))
+        )
         disks <- sequence(
           items(params, "disks").zipWithIndex.map((d, i) =>
             whole(diskSize(d))
@@ -300,7 +336,9 @@ object DbLoad:
       )
     )
 
-  private def sequence[A](xs: List[Either[String, A]]): Either[String, List[A]] =
+  private def sequence[A](
+      xs: List[Either[String, A]]
+  ): Either[String, List[A]] =
     xs.foldRight(Right(Nil): Either[String, List[A]])((x, acc) =>
       for
         a <- x

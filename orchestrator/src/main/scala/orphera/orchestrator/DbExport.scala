@@ -13,13 +13,13 @@ import io.circe.yaml.Printer as YamlPrinter
   *
   * What the files have that the database does not: the order of nodes, groups
   * and members (the export is sorted by name), and `pdisks`, which is not
-  * stored. A config key the database has no column for is reported by
-  * `compare` as a difference.
+  * stored. A config key the database has no column for is reported by `compare`
+  * as a difference.
   */
 object DbExport:
 
-  /** The params keys a VM config can have and the database holds; any other
-    * key with a value is "unstored".
+  /** The params keys a VM config can have and the database holds; any other key
+    * with a value is "unstored".
     */
   private val VmKeys = Set(
     "hypervisor",
@@ -43,11 +43,12 @@ object DbExport:
   def configs(rows: DbDocuments.Rows): Either[String, List[(String, Json)]] =
     DbDocuments
       .configNames(rows)
-      .foldRight(Right(Nil): Either[String, List[(String, Json)]])((name, acc) =>
-        for
-          doc <- DbDocuments.config(rows, name)
-          rest <- acc
-        yield (name -> doc) :: rest
+      .foldRight(Right(Nil): Either[String, List[(String, Json)]])(
+        (name, acc) =>
+          for
+            doc <- DbDocuments.config(rows, name)
+            rest <- acc
+          yield (name -> doc) :: rest
       )
 
   // ---- the files ---------------------------------------------------------------
@@ -97,8 +98,8 @@ object DbExport:
       objectOf(j, "vars").map((k, v) => k -> Json.fromString(scalarText(v)))
     )
 
-  /** The inventory with only what the database can hold, so two documents
-    * that mean the same compare equal.
+  /** The inventory with only what the database can hold, so two documents that
+    * mean the same compare equal.
     */
   def canonInventory(doc: Json): Json =
     def entry(extra: List[(String, Json)])(j: Json): (String, Json) =
@@ -122,7 +123,9 @@ object DbExport:
       entry(
         List(
           "members" -> Json.arr(
-            listOf(g, "members").map(m => Json.fromString(scalarText(m))).sortBy(_.noSpaces)*
+            listOf(g, "members")
+              .map(m => Json.fromString(scalarText(m)))
+              .sortBy(_.noSpaces)*
           )
         )
       )(g)
@@ -164,7 +167,9 @@ object DbExport:
       "nic0" -> canonNic(get(params, "nic0").getOrElse(Json.obj())),
       "nics" -> Json.arr(listOf(params, "nics").map(canonNic)*),
       "disks" -> Json.arr(
-        listOf(params, "disks").map(d => whole(Some(get(d, "disk").getOrElse(d)), 0))*
+        listOf(params, "disks").map(d =>
+          whole(Some(get(d, "disk").getOrElse(d)), 0)
+        )*
       ),
       "pre_basic_packages" -> Json.arr(listOf(params, "pre_basic_packages")*),
       "basic_packages" -> Json.arr(listOf(params, "basic_packages")*),
@@ -180,7 +185,8 @@ object DbExport:
   def canonConfigs(docs: List[(String, Json)]): Map[(String, String), Json] =
     docs.map { (stem, doc) =>
       val params = get(doc, "params").getOrElse(Json.obj())
-      if get(params, "is_hypervisor").isDefined then ("hypervisor", stem) -> params
+      if get(params, "is_hypervisor").isDefined then
+        ("hypervisor", stem) -> params
       else if get(params, "hypervisor").isDefined then
         ("vm", scalarText(orNull(params, "hostname"))) -> canonVm(params)
       else if get(params, "dns_servers").isDefined then ("dns", stem) -> params
@@ -211,8 +217,10 @@ object DbExport:
       case (Some(x), Some(y)) =>
         (x.keys.toSet ++ y.keys.toSet).toList.sorted.flatMap { k =>
           (x(k), y(k)) match
-            case (None, Some(v))    => List(s"$path.$k: only in the $bName: ${repr(v)}")
-            case (Some(v), None)    => List(s"$path.$k: only in the $aName: ${repr(v)}")
+            case (None, Some(v)) =>
+              List(s"$path.$k: only in the $bName: ${repr(v)}")
+            case (Some(v), None) =>
+              List(s"$path.$k: only in the $aName: ${repr(v)}")
             case (Some(u), Some(v)) => diff(u, v, s"$path.$k", aName, bName)
             case (None, None)       => Nil
         }
@@ -239,13 +247,14 @@ object DbExport:
       )
       val files = canonConfigs(fileConfigs)
       val db = canonConfigs(dbConfigs)
-      val configLines = (files.keySet ++ db.keySet).toList.sorted.flatMap { key =>
-        val label = s"config ${key._1} ${key._2}"
-        (files.get(key), db.get(key)) match
-          case (Some(f), Some(d)) => diff(f, d, label, "file", "database")
-          case (Some(_), None)    => List(s"$label: only in the files")
-          case (None, Some(_))    => List(s"$label: only in the database")
-          case (None, None)       => Nil
+      val configLines = (files.keySet ++ db.keySet).toList.sorted.flatMap {
+        key =>
+          val label = s"config ${key._1} ${key._2}"
+          (files.get(key), db.get(key)) match
+            case (Some(f), Some(d)) => diff(f, d, label, "file", "database")
+            case (Some(_), None)    => List(s"$label: only in the files")
+            case (None, Some(_))    => List(s"$label: only in the database")
+            case (None, None)       => Nil
       }
       inventoryLines ++ configLines
     }

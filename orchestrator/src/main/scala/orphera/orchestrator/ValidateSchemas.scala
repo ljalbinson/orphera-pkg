@@ -180,7 +180,9 @@ object ValidateSchemas:
   /** A plain path, or the path of a file: location; anything else is not
     * readable here.
     */
-  private[orchestrator] def localPath(location: String): Either[String, String] =
+  private[orchestrator] def localPath(
+      location: String
+  ): Either[String, String] =
     Sources.schemeOf(location) match
       case None         => Right(location)
       case Some("file") =>
