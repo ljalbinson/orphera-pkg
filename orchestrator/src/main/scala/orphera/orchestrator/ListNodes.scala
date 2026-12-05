@@ -36,7 +36,10 @@ object ListNodes:
       groups: List[Group],
       wanted: Boolean
   ): List[String] =
-    nodes.filter(n => Inventory.neverReboot(n, groups) == wanted).map(_.name).sorted
+    nodes
+      .filter(n => Inventory.neverReboot(n, groups) == wanted)
+      .map(_.name)
+      .sorted
 
   /** The lines `nodes --groups [names]` prints: every group, or only the named
     * ones in the order given. A name that is not a group is an error, as for

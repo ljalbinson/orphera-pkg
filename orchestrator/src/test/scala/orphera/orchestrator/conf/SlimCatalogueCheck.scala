@@ -34,32 +34,67 @@ object SlimCatalogueCheck:
       |}""".stripMargin
 
   def main(args: Array[String]): Unit =
-    val doc = io.circe.yaml.parser.parse(dump).toOption.getOrElse(io.circe.Json.Null)
+    val doc =
+      io.circe.yaml.parser.parse(dump).toOption.getOrElse(io.circe.Json.Null)
     val result = SlimCatalogue.slim(doc)
-    check("a dump is slimmed: 3 options in 2 sections", result.exists(r => r._2 == 3 && r._3 == 2), result.toString)
+    check(
+      "a dump is slimmed: 3 options in 2 sections",
+      result.exists(r => r._2 == 3 && r._3 == 2),
+      result.toString
+    )
     val text = result.map(_._1.noSpaces).getOrElse("")
-    check("the help text and unread keys are dropped", !text.contains("help") && !text.contains("short"), text)
-    check("name, type, default, min and max are kept",
-      text.contains("\"default\":false") && text.contains("\"max\":65535") && text.contains("\"name\":\"port\""), text)
-    check("deprecated_options is kept", text.contains("\"deprecated_options\":{\"DEFAULT\":[]}"), text)
-    check("a document without options is refused",
-      SlimCatalogue.slim(io.circe.Json.obj()).left.exists(_.contains("no \"options\" object")))
+    check(
+      "the help text and unread keys are dropped",
+      !text.contains("help") && !text.contains("short"),
+      text
+    )
+    check(
+      "name, type, default, min and max are kept",
+      text.contains("\"default\":false") && text.contains(
+        "\"max\":65535"
+      ) && text.contains("\"name\":\"port\""),
+      text
+    )
+    check(
+      "deprecated_options is kept",
+      text.contains("\"deprecated_options\":{\"DEFAULT\":[]}"),
+      text
+    )
+    check(
+      "a document without options is refused",
+      SlimCatalogue
+        .slim(io.circe.Json.obj())
+        .left
+        .exists(_.contains("no \"options\" object"))
+    )
 
     val dir = Files.createTempDirectory("slimcheck")
     val in = dir.resolve("in.json")
     val out = dir.resolve("out.json")
     Files.writeString(in, dump, UTF_8)
-    check("run writes the file and exits 0", SlimCatalogue.run(List(in.toString, out.toString)) == 0)
+    check(
+      "run writes the file and exits 0",
+      SlimCatalogue.run(List(in.toString, out.toString)) == 0
+    )
     val written = Files.readString(out, UTF_8)
     check(
       "the file has two-space indent, sorted keys and a final newline",
-      written.endsWith("}\n") && written.startsWith("{\n  \"deprecated_options\"") &&
+      written.endsWith("}\n") && written.startsWith(
+        "{\n  \"deprecated_options\""
+      ) &&
         written.indexOf("\"default\"") < written.indexOf("\"name\""),
       written
     )
-    check("the output reads back as a catalogue", OsloJson.load("t", written).isRight, OsloJson.load("t", written).toString)
+    check(
+      "the output reads back as a catalogue",
+      OsloJson.load("t", written).isRight,
+      OsloJson.load("t", written).toString
+    )
     check("wrong usage exits 2", SlimCatalogue.run(Nil) == 2)
-    check("a missing file exits 1", SlimCatalogue.run(List(dir.resolve("none").toString, out.toString)) == 1)
+    check(
+      "a missing file exits 1",
+      SlimCatalogue.run(List(dir.resolve("none").toString, out.toString)) == 1
+    )
 
     if failures > 0 then
       println(s"SlimCatalogueCheck: $failures FAILED, $passes passed")
