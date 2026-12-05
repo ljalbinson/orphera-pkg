@@ -216,10 +216,12 @@ gh-check:
 check-spdx:
 	utils/spdx.sh --check
 
-# Tests of utils/spdx.sh and utils/sync-never-reboot.sh (a scratch repository and a stand-in orphera).
+# Tests of utils/spdx.sh and utils/sync-never-reboot.sh (a scratch repository and a stand-in orphera), and of the
+# bash completion (its functions run on command lines; no bash-completion package needed).
 check-shell-tools:
 	utils/test-spdx.sh
 	utils/test-sync-never-reboot.sh
+	utils/test-completion.sh
 
 # Fails if a tracked file holds a lab password, a quoted cephx key or a private key.
 check-secrets:

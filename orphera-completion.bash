@@ -47,6 +47,24 @@ _orphera_nodes() {
   awk '/^nodes:/ {n=1; next} /^[^ #-]/ {n=0} n && /^[ ]*- name:/ {print $NF}' "$inv"
 }
 
+# The ZFS pools on this machine (for zfs-backup-sets --pool); the timeout keeps a missing or hung zfs from
+# stalling the prompt.
+_orphera_zfs_pools() {
+  command -v zfs >/dev/null 2>&1 || return 0
+  timeout 5 zfs list -H -o name -d 0 2>/dev/null
+}
+
+# What follows the last word for `orphera zfs-backup-sets` and for utils/zfs-backup-sets.py, which take the
+# same options: $1 is the word before the cursor, $2 the word being completed.
+_orphera_zfs_backup_sets_complete() {
+  case "$1" in
+    --input) _filedir ;;
+    --pool) COMPREPLY=($(compgen -W "$(_orphera_zfs_pools)" -- "$2")) ;;
+    --live-root|--keep) COMPREPLY=() ;;
+    *) COMPREPLY=($(compgen -W "--input --pool --live-root --keep -v --verbose --delete --yes --help" -- "$2")) ;;
+  esac
+}
+
 # The value of --nodes / --exclude-nodes: a comma-separated list of node names.
 # Completes the part after the last comma and keeps what came before it.
 _orphera_complete_nodelist() {
@@ -97,7 +115,8 @@ _orphera_completions() {
 
   local verbs="install remove autoremove dist-upgrade copy write-file network-apply reboot shutdown uptime thread-info run run-local
     apply playbook cluster-playbook deploy-agent bootstrap issue-certs issue-policy policy-info issue-client-cert teardown fetch facts
-    version cert-info log-summary audit-log pipeline secrets show-config nodes init-ca os10 ilo help"
+    version cert-info log-summary audit-log pipeline secrets show-config validate-schemas db slim-catalogue
+    zfs-backup-sets nodes init-ca os10 ilo help"
 
   # Flags common to most verbs that take --nodes
   local nodes_flag="--nodes"
@@ -259,7 +278,7 @@ _orphera_completions() {
       case "$prev" in
         --nodes|--exclude-nodes) COMPREPLY=($(compgen -W "$(_orphera_nodes)" -- "$cur")) ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --groups" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --groups --protected --unprotected" -- "$cur")) ;;
       esac
       ;;
 
@@ -278,6 +297,54 @@ _orphera_completions() {
           names=$(cd "$cfg" 2>/dev/null && for f in *.yaml; do [ -e "$f" ] && echo "${f%.yaml}"; done)
           COMPREPLY=($(compgen -W "$names" -- "$cur")) ;;
       esac
+      ;;
+
+    validate-schemas)
+      # [--schemas <dir>] [<config-file>...]
+      case "$prev" in
+        --schemas) _filedir -d ;;
+        *)
+          if [[ "$cur" == -* ]]; then
+            COMPREPLY=($(compgen -W "--schemas" -- "$cur"))
+          else
+            _filedir '@(yaml|yml)'
+          fi ;;
+      esac
+      ;;
+
+    db)
+      # db load [--replace] [--schemas <dir>] [<file>...]
+      # db export --from mariadb://<user>@<host>[:<port>]/<database> [--out <dir> [--force]] [--compare]
+      if [ "$cword" -eq 2 ]; then
+        COMPREPLY=($(compgen -W "load export" -- "$cur"))
+        return 0
+      fi
+      case "$prev" in
+        --schemas|--out) _filedir -d; return 0 ;;
+        --from)
+          COMPREPLY=($(compgen -W "mariadb://" -- "$cur"))
+          [[ ${#COMPREPLY[@]} -gt 0 ]] && compopt -o nospace 2>/dev/null
+          return 0 ;;
+      esac
+      case "${words[2]}" in
+        load)
+          if [[ "$cur" == -* ]]; then
+            COMPREPLY=($(compgen -W "--replace --schemas" -- "$cur"))
+          else
+            _filedir '@(yaml|yml)'
+          fi ;;
+        export) COMPREPLY=($(compgen -W "--from --out --force --compare" -- "$cur")) ;;
+        *) COMPREPLY=() ;;
+      esac
+      ;;
+
+    slim-catalogue)
+      # <dump.json> <out.json>
+      _filedir json
+      ;;
+
+    zfs-backup-sets)
+      _orphera_zfs_backup_sets_complete "$prev" "$cur"
       ;;
 
     ilo)
@@ -702,3 +769,57 @@ _galera_cold_start_completions() {
   fi
 }
 complete -F _galera_cold_start_completions $(_vm_names galera-cold-start)
+
+# utils/zfs-backup-sets.py takes the options of `orphera zfs-backup-sets`.
+_zfs_backup_sets_script_completions() {
+  local cur prev words cword
+  _init_completion || return
+  _orphera_zfs_backup_sets_complete "$prev" "$cur"
+}
+complete -F _zfs_backup_sets_script_completions zfs-backup-sets.py ./zfs-backup-sets.py utils/zfs-backup-sets.py ./utils/zfs-backup-sets.py
+
+# The control node names of the prod site file (PROD_SITE, else prod-site.env in the config directory), read
+# as text and never run: the choices of prod-startup.sh --bootstrap.
+_prod_control_nodes() {
+  local cfg="${ORPHERA_CONFIG_DIR:-config}" site
+  site="${PROD_SITE:-${cfg#file://}/prod-site.env}"
+  [ -r "$site" ] || return 0
+  awk -F'"' '/^PROD_CONTROL_NODES=/ { n = split($2, a, " "); for (i = 1; i <= n; i++) { sub(/=.*/, "", a[i]); print a[i] } }' "$site"
+}
+
+# The steps of prod-build.sh, read from the script itself ($1 is how it was typed), so a new step is offered
+# without touching this file; the list below is only for when the script cannot be found.
+_prod_build_steps() {
+  local script="$1" steps=""
+  [ -r "$script" ] || script=$(command -v "$script" 2>/dev/null)
+  [ -r "$script" ] && steps=$(sed -n 's/^ALL_STEPS=(\(.*\))$/\1/p' "$script" 2>/dev/null)
+  echo "${steps:-vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline e2e}"
+}
+
+# The scripts of utils/ that start and check the prod cloud, and the two that select nodes.
+_prod_script_completions() {
+  local cur prev words cword
+  _init_completion || return
+  local cmd="${words[0]##*/}"
+  cmd="${cmd%.sh}"
+  case "$prev" in
+    --from|--only) COMPREPLY=($(compgen -W "$(_prod_build_steps "${words[0]}")" -- "$cur")); return 0 ;;
+    --bootstrap) COMPREPLY=($(compgen -W "$(_prod_control_nodes)" -- "$cur")); return 0 ;;
+    --image|-I|--inventory) _filedir; return 0 ;;
+    --network|--count|--timeout) COMPREPLY=(); return 0 ;;
+    --nodes|--exclude-nodes) _orphera_complete_nodelist "$cur"; return 0 ;;
+    --node-groups) _vm_complete_list "$cur" $(_orphera_groups); return 0 ;;
+  esac
+  local opts=""
+  case "$cmd" in
+    prod-build) opts="--yes --from --only --list" ;;
+    prod-startup) opts="--yes --start-vms --bootstrap" ;;
+    prod-shutdown) opts="--yes --poweroff --allow-instances" ;;
+    prod-cloud-test) opts="--image --network --keep" ;;
+    sync-never-reboot) opts="--apply --prune -I --inventory" ;;
+    fping-nodes) opts="--nodes --node-groups --exclude-nodes --count --timeout --alive --unreachable --cluster-ip" ;;
+  esac
+  COMPREPLY=($(compgen -W "$opts --help" -- "$cur"))
+}
+complete -F _prod_script_completions $(_vm_names prod-build) $(_vm_names prod-startup) $(_vm_names prod-shutdown) \
+  $(_vm_names prod-cloud-test) $(_vm_names sync-never-reboot) $(_vm_names fping-nodes)

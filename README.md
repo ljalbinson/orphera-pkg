@@ -3175,6 +3175,14 @@ comma-separated list completes one name at a time). Installed by `make orpheracl
 read by every new shell; installed by the package as bash-completion's file for `orphera`, it is read the first time
 `orphera` itself is completed in a shell, and only then completes these scripts.
 
+The completion also covers `validate-schemas`, `db` (`load` and `export` with their options), `slim-catalogue`,
+`zfs-backup-sets` (the pool names come from `zfs list`; `utils/zfs-backup-sets.py` completes the same options),
+`nodes --protected` and `--unprotected`, and the prod scripts: `utils/prod-build.sh --from` and `--only` offer the
+steps read from the script itself, `utils/prod-startup.sh --bootstrap` the control nodes of `config/prod-site.env`
+(read as text, never run), and `prod-shutdown.sh`, `prod-cloud-test.sh`, `sync-never-reboot.sh` and `fping-nodes.sh`
+their options. `utils/test-completion.sh` (`make check-shell-tools`) runs the completion functions on command lines,
+and fails if a verb of the help text is not completed. It is for bash only; zsh is not covered.
+
 ## Example: parallel network throughput test (iperf3)
 
 `manifests/iperf3_test.yaml` / `manifests/iperf3_test.scala` — a
