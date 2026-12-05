@@ -134,7 +134,7 @@ check-schemas:
 # Loads the real inventory and configs as SQL (orphera db load), reads the rows back into files (orphera db export)
 # and checks they are equal; no database server is used (DbRoundTripCheck, which `make test` runs too).
 check-roundtrip:
-	sbt "orchestrator/Test/runMain orphera.orchestrator.DbRoundTripCheck"
+	sbt "orchestrator/Test/runMain orphera.orchestrator.DbRoundTripCheck" "orchestrator/Test/runMain orphera.orchestrator.ZfsBackupSetsCheck"
 
 # Checks that the shell scripts read the inventory and VM configs from ORPHERA_INVENTORY and ORPHERA_CONFIG_DIR (no lab needed).
 check-scripts:

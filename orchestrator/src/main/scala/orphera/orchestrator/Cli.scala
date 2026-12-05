@@ -1678,6 +1678,12 @@ object Cli:
       |                      writes the files as SQL on standard output, `export` reads
       |                      the database (SELECT only) and writes or compares it;
       |                      nothing is sent to a node (docs/MARIADB.md)
+      |  zfs-backup-sets   [--pool P] [--keep N] [-v] [--delete [--yes]] [--input FILE]
+      |                    — lists the KVM backup sets <pool>/kvm/<date>/<host> on this
+      |                      machine's ZFS pools and marks all but the newest N as OLDER;
+      |                      --delete shows what destroying those would do, --yes does it
+      |                      (the newest set of each host is always kept); runs zfs here,
+      |                      nothing is sent to a node
       |  slim-catalogue    <dump.json> <out.json>
       |                    — shrinks an oslo-config-generator JSON dump to what the
       |                      catalogue loader reads (drops the help text); reads and
