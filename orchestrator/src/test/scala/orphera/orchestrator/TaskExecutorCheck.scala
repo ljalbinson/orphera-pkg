@@ -276,7 +276,11 @@ object TaskExecutorCheck:
           IO.raiseError(
             _root_.io.grpc.Status.UNIMPLEMENTED.asRuntimeException()
           ),
-        perform = (_, _, e) => seen.update(_ :+ e.check).as(false),
+        // The apply task itself runs as usual; what it asks the node is recorded.
+        perform = (nt, node, e) =>
+          nt.task match
+            case _: Task.Apply => TaskExecutor.runTask(nt, node, e)
+            case _             => seen.update(_ :+ e.check).as(false),
         check = true
       )
       checkpoint <- Checkpoint.disabled
@@ -305,8 +309,8 @@ object TaskExecutorCheck:
       Task.RunCommand(List("sh", "-c", "echo a\nsecret=hunter2"))
     )
     check(
-      "check mode: a script is shown by its first line only",
-      script == "run: sh -c echo a ..." && !script.contains("hunter2"),
+      "check mode: a script is not shown, only its length",
+      script == "run a script of 2 line(s)" && !script.contains("hunter2"),
       script
     )
 

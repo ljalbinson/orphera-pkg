@@ -589,12 +589,12 @@ object TaskExecutor:
       case Task.NetworkApply(_)             => "apply the network configuration"
       case Task.Reboot(_, _, _)             => "reboot"
       case Task.RunCommand(command, _, _) =>
-        // Only the first line of a script: it can hold passwords.
-        val text = command.mkString(" ")
-        val first = text.linesIterator.nextOption().getOrElse("")
-        if text.contains("\n") || first.length > 120 then
-          s"run: ${first.take(120)} ..."
-        else s"run: $first"
+        command match
+          // A script is not shown: it can hold passwords.
+          case shell :: "-c" :: script :: Nil
+              if shell == "sh" || shell == "bash" =>
+            s"run a script of ${script.linesIterator.size} line(s)"
+          case _ => s"run: ${command.mkString(" ").take(120)}"
       case Task.WriteFile(_, dest, _, _, _) => s"write $dest"
       case Task.DistributeFile(from, path, dest, _, _, _) =>
         s"copy $path from $from to $dest"
