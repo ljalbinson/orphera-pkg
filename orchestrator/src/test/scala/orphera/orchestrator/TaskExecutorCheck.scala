@@ -179,6 +179,7 @@ object TaskExecutorCheck:
     whenChecks()
     changedChecks()
     handlerChecks()
+    checkModeChecks()
     includeChecks()
     retryChecks()
     cliRetryChecks()
@@ -189,6 +190,62 @@ object TaskExecutorCheck:
       println(s"$failures check(s) failed")
       sys.exit(1)
     else println(s"TaskExecutorCheck: all $passes checks passed")
+
+  /** A check run (Env.check) with the real executor: every task that would
+    * change a node says what it would do and succeeds. The nodes are
+    * `.invalid`, so a task that did call an agent would fail.
+    */
+  private def checkModeChecks(): Unit =
+    val tasks = List(
+      NamedTask("pkgs", Task.Install(List("chrony", "curl"), version = "1.2")),
+      NamedTask("gone", Task.Remove(List("telnet"), purge = true)),
+      NamedTask("clean", Task.AutoRemove()),
+      NamedTask("upgrade", Task.DistUpgrade()),
+      NamedTask("cfg", Task.Copy("a.conf", "/etc/a.conf", "root", "root", 420)),
+      NamedTask("net", Task.NetworkApply()),
+      NamedTask("boot", Task.Reboot()),
+      NamedTask("cmd", Task.RunCommand(List("systemctl", "stop", "x"), 60, "out")),
+      NamedTask("w", Task.WriteFile("hi", "/etc/hi")),
+      NamedTask("d", Task.DistributeFile("no-such-node", "/p", "/q")),
+      NamedTask("fact", Task.SetFact("k", "v")),
+      NamedTask("show", Task.Debug("{{k}} {{out}}"))
+    )
+    val (results, lines) = (for
+      recorded <- Ref.of[IO, Vector[String]](Vector.empty)
+      setFacts <- SetFacts.empty
+      env = TaskExecutor.Env(
+        ClusterContext(Map.empty),
+        setFacts,
+        recording(recorded),
+        templating = true,
+        check = true
+      )
+      checkpoint <- Checkpoint.disabled
+      runLog <- RunLog.disabled
+      ok <- TaskExecutor.runTasks(tasks, a, env, checkpoint, runLog)
+      seen <- recorded.get
+    yield (ok, seen)).unsafeRunSync()
+    check("check mode: every task succeeds without calling a node", results, lines.toString)
+    val expected = List(
+      "check-a|pkgs|would install chrony curl (version 1.2)",
+      "check-a|gone|would purge telnet",
+      "check-a|clean|would remove the packages nothing needs",
+      "check-a|upgrade|would upgrade all packages",
+      "check-a|cfg|would copy a.conf to /etc/a.conf",
+      "check-a|net|would apply the network configuration",
+      "check-a|boot|would reboot",
+      "check-a|cmd|would run: systemctl stop x",
+      "check-a|cmd|out is empty, as nothing was run",
+      "check-a|w|would write /etc/hi",
+      "check-a|d|would copy /p from no-such-node to /q",
+      "check-a|fact|set k = v",
+      "check-a|show|v "
+    )
+    check(
+      "check mode: each task says what it would do; set_fact and debug still run",
+      lines.toList == expected,
+      lines.toString
+    )
 
   private def retryChecks(): Unit =
     val r = Retry(3, 5)

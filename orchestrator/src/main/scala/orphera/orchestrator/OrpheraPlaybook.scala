@@ -16,10 +16,12 @@ trait OrpheraPlaybook extends IOApp.Simple:
     // cluster-playbook) was invoked with --resume — see there and
     // Checkpoint.scala for the full mechanism.
     val resume = sys.env.get("ORPHERA_RESUME").contains("true")
+    // Set by `orphera apply <file> --check`: nothing on a node is changed.
+    val check = sys.env.get("ORPHERA_CHECK").contains("true")
     IO.println(s"Running playbook '${playbook.name}'${
         if resume then " (resuming from checkpoint)" else ""
       }") >>
-      PlaybookRunner.run(playbook, resume).flatMap { ok =>
+      PlaybookRunner.run(playbook, resume, check).flatMap { ok =>
         // PlaybookRunner.run reports success/failure as a Boolean rather
         // than always completing as IO[Unit] (see PlaybookRunner).
         // IOApp.Simple's `run` must stay IO[Unit], and only exits the

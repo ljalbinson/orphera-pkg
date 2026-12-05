@@ -149,7 +149,12 @@ object TaskExecutor:
         NodeClient.applyCerts(node, specs),
       // The agent's ApplyFetch, likewise.
       applyFetch: (Node, List[FetchSpec]) => IO[Unit] = (node, specs) =>
-        NodeClient.applyFetch(node, specs)
+        NodeClient.applyFetch(node, specs),
+      // A check run (`orphera apply --check` of a playbook): a task that would
+      // change a node says what it would do and does nothing; set_fact, debug
+      // and dump_facts still run (they touch no node) and an `apply` task is
+      // observed and compared only.
+      check: Boolean = false
   )
 
   /** A direct command's Env: no facts, no templating, console output. */
@@ -557,6 +562,38 @@ object TaskExecutor:
     if apt.nonEmpty then apt.exists(identity)
     else !lines.exists(_.trim == "Nothing to do.")
 
+  /** Whether a task touches no node, so a check run still runs it: set_fact,
+    * debug and dump_facts only use this run's facts, and `apply` has a check
+    * mode of its own (observe and compare, change nothing).
+    */
+  private def touchesNoNode(task: Task): Boolean =
+    task match
+      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts | _: Task.Apply =>
+        true
+      case _ => false
+
+  /** What a check run says a task would do, after "would ". */
+  private[orchestrator] def wouldDo(task: Task): String =
+    task match
+      case Task.Install(packages, _, version) =>
+        s"install ${packages.mkString(" ")}${
+            if version.isEmpty then "" else s" (version $version)"
+          }"
+      case Task.Remove(packages, purge) =>
+        s"${if purge then "purge" else "remove"} ${packages.mkString(" ")}"
+      case Task.AutoRemove(purge) =>
+        s"${if purge then "purge" else "remove"} the packages nothing needs"
+      case Task.DistUpgrade(_)        => "upgrade all packages"
+      case Task.Copy(src, dest, _, _, _, _) => s"copy $src to $dest"
+      case Task.NetworkApply(_)       => "apply the network configuration"
+      case Task.Reboot(_, _, _)       => "reboot"
+      case Task.RunCommand(command, _, _) => s"run: ${command.mkString(" ")}"
+      case Task.WriteFile(_, dest, _, _, _) => s"write $dest"
+      case Task.DistributeFile(from, path, dest, _, _, _) =>
+        s"copy $path from $from to $dest"
+      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts | _: Task.Apply =>
+        "do nothing"
+
   private def carryOut(
       namedTask: NamedTask,
       node: Node,
@@ -582,6 +619,15 @@ object TaskExecutor:
       else IO.pure(f(identity))
 
     namedTask.task match
+
+      // A check run changes nothing: say what the task would do.
+      case task if env.check && !touchesNoNode(task) =>
+        say(s"would ${wouldDo(task)}") >> (task match
+          case Task.RunCommand(_, _, register) if register.nonEmpty =>
+            env.setFacts.set(node.name, register, "") >>
+              say(s"$register is empty, as nothing was run")
+          case _ => IO.unit
+        )
 
       case Task.Install(packages, updateCache, version) =>
         rendered(version.contains("{{"))(r => r(version)).flatMap {
@@ -690,7 +736,8 @@ object TaskExecutor:
         rendered(message.contains("{{"))(r => r(message)).flatMap(say)
 
       case Task.Apply(plan, check, stopOnFailure) =>
-        applyOn(plan, node, env, check, stopOnFailure, say).flatMap { report =>
+        applyOn(plan, node, env, check || env.check, stopOnFailure, say)
+          .flatMap { report =>
           if report.failed then
             IO.raiseError(
               new RuntimeException(

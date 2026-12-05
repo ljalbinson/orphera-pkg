@@ -58,9 +58,11 @@ changes. A `--yes` run logs to `/tmp/prod-build.<time>.log`. Needs the secret st
 the hypervisor's agent answering, the Ceph admin node, an image cache or registry reachable from the nodes, and
 for `e2e` the OpenStack client (`utils/openstack-client-setup.sh`).
 
-**Do not use `orphera apply --check` on the cluster playbooks** (Galera, haproxy and keepalived). For a cluster
-playbook it is not a dry run: it rewrote haproxy.cfg and restarted haproxy on all three nodes. The dry run of
-`prod-build.sh` therefore only reads state. Fixing `--check` is on the to-do list.
+`orphera apply --check` on a cluster playbook (Galera, haproxy and keepalived) used to be no dry run at all: it
+rewrote haproxy.cfg and restarted haproxy on all three nodes. It is now one: each task that would change a node
+prints `would ...` and does nothing, an `apply` task inside it is only observed and compared, and health checks
+are not waited for. That fix has not yet been tried on real nodes, so until it has (try it first on a test
+cluster), `prod-build.sh` keeps its dry run to reading state.
 
 ## Using it
 

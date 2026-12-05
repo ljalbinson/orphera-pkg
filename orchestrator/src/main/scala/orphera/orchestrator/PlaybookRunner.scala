@@ -12,9 +12,14 @@ import cats.syntax.all.*
 object PlaybookRunner:
 
   /** Returns whether every targeted node's task sequence completed without a
-    * failed task. `Main.scala` maps this to the process exit code.
+    * failed task. With `check`, nothing on a node is changed: each task that
+    * would change one says what it would do (TaskExecutor.Env.check). `Main.scala` maps this to the process exit code.
     */
-  def run(playbook: Playbook, resume: Boolean = false): IO[Boolean] =
+  def run(
+      playbook: Playbook,
+      resume: Boolean = false,
+      check: Boolean = false
+  ): IO[Boolean] =
     val targets = Inventory.all.filter(n => playbook.nodeNames.contains(n.name))
 
     if targets.isEmpty then
@@ -31,15 +36,21 @@ object PlaybookRunner:
         _ <- AgentToken.requireConfigured
         context <- TaskExecutor.gatherFacts(targets)
         setFacts <- SetFacts.empty
-        checkpoint <- Checkpoint.load("playbook", playbook.name, resume)
-        runLog <- RunLog.start("playbook", playbook.name)
+        // A check run records nothing, so it cannot spoil a later --resume.
+        checkpoint <-
+          if check then Checkpoint.disabled
+          else Checkpoint.load("playbook", playbook.name, resume)
+        runLog <-
+          if check then RunLog.disabled
+          else RunLog.start("playbook", playbook.name)
         env = TaskExecutor.Env(
           context,
           setFacts,
           TaskExecutor.Output.playbook(
             ". Stopping remaining tasks for this node."
           ),
-          templating = true
+          templating = true,
+          check = check
         )
         startMs <- IO.delay(System.currentTimeMillis())
         _ <- runLog.event(

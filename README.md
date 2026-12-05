@@ -1193,7 +1193,8 @@ it, and there is no check mode for scripts yet.
 A third way to change nodes, beside playbooks (steps in order) and scripts (steps chosen by results): a
 **description** of how a node should be, as resources. Orphera reads each resource on the node, compares it
 with what is wanted, and changes only what differs, so a second run changes nothing and says so. `--check`
-reads and compares only, and shows what would change, with a diff for files. Design:
+reads and compares only, and shows what would change, with a diff for files. `--check` on a `.scala` playbook or cluster playbook
+changes nothing either: each task that would change a node prints `would ...` instead. Design:
 [docs/APPLY-DESIGN.md](docs/APPLY-DESIGN.md). A walk-through of one description, `kolla_cache.scala`:
 [docs/TUTORIAL-APPLY-KOLLA-CACHE.md](docs/TUTORIAL-APPLY-KOLLA-CACHE.md).
 

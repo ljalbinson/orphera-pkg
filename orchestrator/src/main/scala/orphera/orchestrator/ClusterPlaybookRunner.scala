@@ -14,7 +14,9 @@ import cats.syntax.all.*
   */
 object ClusterPlaybookRunner:
 
-  /** Returns whether every stage completed successfully. `Main.scala` maps this
+  /** Returns whether every stage completed successfully. With `check`, nothing
+    * on a node is changed (TaskExecutor.Env.check) and health checks are not
+    * waited for. `Main.scala` maps this
     * to the process exit code — previously it never did: `run` always completed
     * as `IO[Unit]` regardless of whether a stage failed or a health check timed
     * out (`runStages`'s failure branch only ever printed "... aborting
@@ -23,7 +25,11 @@ object ClusterPlaybookRunner:
     * failed — the exact behavior `test_ceph_lifecycle.sh` had to work around by
     * grepping output for that message instead of trusting the exit code.
     */
-  def run(playbook: ClusterPlaybook, resume: Boolean = false): IO[Boolean] =
+  def run(
+      playbook: ClusterPlaybook,
+      resume: Boolean = false,
+      check: Boolean = false
+  ): IO[Boolean] =
     val allNodeNames = playbook.stages.flatMap(_.nodeNames).distinct
     val allNodes = Inventory.all.filter(n => allNodeNames.contains(n.name))
 
@@ -44,13 +50,19 @@ object ClusterPlaybookRunner:
         _ <- AgentToken.requireConfigured
         context <- TaskExecutor.gatherFacts(allNodes)
         setFacts <- SetFacts.empty
-        checkpoint <- Checkpoint.load("cluster", playbook.name, resume)
-        runLog <- RunLog.start("cluster", playbook.name)
+        // A check run records nothing, so it cannot spoil a later --resume.
+        checkpoint <-
+          if check then Checkpoint.disabled
+          else Checkpoint.load("cluster", playbook.name, resume)
+        runLog <-
+          if check then RunLog.disabled
+          else RunLog.start("cluster", playbook.name)
         env = TaskExecutor.Env(
           context,
           setFacts,
           TaskExecutor.Output.playbook(),
-          templating = true
+          templating = true,
+          check = check
         )
         startMs <- IO.delay(System.currentTimeMillis())
         _ <- runLog.event(
@@ -59,7 +71,9 @@ object ClusterPlaybookRunner:
           "stage_count" -> playbook.stages.length
         )
         _ <- IO.println(
-          s"[${playbook.name}] Starting — ${playbook.stages.length} stage(s)"
+          s"[${playbook.name}] Starting — ${playbook.stages.length} stage(s)${
+              if check then " (check: nothing will be changed)" else ""
+            }"
         )
         ok <- runStages(playbook.stages, env, checkpoint, runLog)
         endMs <- IO.delay(System.currentTimeMillis())
@@ -122,6 +136,11 @@ object ClusterPlaybookRunner:
         .pure(false)
     else
       stage.waitFor match
+        // A check run does not wait: nothing before it has changed anything.
+        case Some(_) if env.check =>
+          IO.println(
+            s"[${stage.name}] would wait for the stage's health check"
+          ) >> runStageTasks(stage, targets, env, checkpoint, runLog)
         case Some(check) =>
           waitForHealthy(stage.name, check).flatMap {
             case false => IO.pure(false)

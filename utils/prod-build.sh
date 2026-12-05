@@ -36,7 +36,8 @@
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
 # half-built or fully built cloud (a built cloud shows changes of none). The dry run does not use
-# `orphera apply --check`, because that changes a cluster playbook's nodes; it only reads.
+# `orphera apply --check`: that used to change a cluster playbook's nodes, and the fix (it now only says
+# what it would do) has not been tried on real nodes yet, so the dry run still only reads.
 #
 # Needs: the secret store (`orphera secrets init`), the hypervisor's agent answering, the Ceph cluster (the
 # admin node of the site file), an image cache or registry reachable from the nodes, and for e2e the OpenStack
