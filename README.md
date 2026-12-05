@@ -270,6 +270,8 @@ Pushing a tag `vX.Y.Z` (as above) starts `.github/workflows/release.yml`, which 
 | `orphera_<version>_all.deb`, `orphera-<version>-1.noarch.rpm`, `orphera-<version>.tar.gz` | the `orphera` command line (see [Installing the command line](#installing-the-command-line)) |
 
 None contains a certificate, so the same files serve every site; each node gets its own certificate from `orphera bootstrap`.
+The prod OpenStack cloud (build, shutdown, cold start) is described in [docs/PROD-CLOUD.md](docs/PROD-CLOUD.md).
+
 A cold start on a new control host:
 
 ```sh

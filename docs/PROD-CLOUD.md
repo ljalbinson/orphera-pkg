@@ -1,0 +1,151 @@
+# The prod OpenStack cloud
+
+The prod cloud is an OpenStack cloud built with Orphera on five VMs on the hypervisor gs9: three control nodes
+(prod0, prod1, prod2) and two compute nodes (prod3, prod4). Cinder and Glance use pools on the lab Ceph
+cluster. This page says where its configuration lives, how it is built, how to stop it, and how to start it
+again from cold.
+
+Status: the build, shutdown and startup scripts are written to the site file below. Horizon and Skyline have
+not yet been applied on the real nodes, and the shutdown and post-shutdown startup path has not been tested end
+to end. Treat the first run of each as a test.
+
+## One site file
+
+Every name, address and port is in `config/prod-site.env` (plain `KEY=VALUE`, `#` comments, no `$` or backticks):
+
+- the VIP, its DNS name and prefix; the control and compute nodes with their addresses; the one-writer node
+  (`PROD_INIT_NODE`, prod0) that runs database syncs, registrations and migrations;
+- the provider network (NIC, bridge, physnet, CIDR, gateway, pool), DNS servers and zone secondaries;
+- the Kolla registry and cache, every service port (`PROD_PORT_*`), Ceph monitors, pools, users and the RBD
+  secret UUID.
+
+Three kinds of reader use it: the manifests (`manifests/prod_*.scala`, each with a small private `ProdSite`
+object over the generic `SiteFile` reader; a missing file or key stops the run naming both), the shell scripts
+(`utils/prod-site.sh`, sourced), and the checker. `inventory.yaml` (`cluster_ip`) and `config/<node>.yaml`
+(`nic0` address) still describe the same nodes for the other tools, so after any change run:
+
+    utils/prod-site-check.sh
+
+It compares the three, checks that the init node is a control node, that no address is used twice, that the VIP
+is not a node address, and that every `PROD_*` key a manifest names is in the file. `make check-manifests` only
+compiles, so a missing key would otherwise show at apply time.
+
+## Building
+
+    utils/prod-build.sh                 # dry run: only reads (which VMs answer, which secrets exist)
+    utils/prod-build.sh --yes           # build; stops at the first failure and prints the resume command
+    utils/prod-build.sh --yes --from nova
+    utils/prod-build.sh --yes --only horizon
+    utils/prod-build.sh --list
+
+`--from` and `--only` cannot be combined. The steps, in order:
+
+| Step | What it does |
+|---|---|
+| `vms` | creates the VMs whose agent does not answer (`manifests/mk-new-and-empty.sh`); an existing VM that does not answer is never replaced |
+| `secrets` | every secret the manifests read that does not exist yet: random passwords, the Keystone CA, certificate and keys, the Designate secrets, the two cephx keys. Existing secrets are left alone |
+| `ceph` | pools and users for Cinder and Glance |
+| `galera` | MariaDB Galera, then haproxy and keepalived (the VIP) |
+| `messaging` | etcd, memcached, RabbitMQ |
+| `keystone`, `placement`, `glance`, `cinder`, `designate`, `neutron`, `nova` | database, then service on the control nodes; API ports checked on every node and on the VIP |
+| `compute` | nova-compute and the Open vSwitch agent on prod3 and prod4, then host discovery |
+| `horizon` | dashboard with Apache and TLS on each control node, sessions in memcached |
+| `skyline` | its database, then the console with nginx and TLS on each control node |
+| `e2e` | `utils/prod-cloud-test.sh` |
+
+It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
+changes. A `--yes` run logs to `/tmp/prod-build.<time>.log`. Needs the secret store (`orphera secrets init`),
+the hypervisor's agent answering, the Ceph admin node, an image cache or registry reachable from the nodes, and
+for `e2e` the OpenStack client (`utils/openstack-client-setup.sh`).
+
+**Do not use `orphera apply --check` on the cluster playbooks** (Galera, haproxy and keepalived). For a cluster
+playbook it is not a dry run: it rewrote haproxy.cfg and restarted haproxy on all three nodes. The dry run of
+`prod-build.sh` therefore only reads state. Fixing `--check` is on the to-do list.
+
+## Using it
+
+- Horizon: `https://prod.ljalbinson.com/` (port 443 through the VIP).
+- Skyline: `https://prod.ljalbinson.com:9999/`.
+- Sign in as `admin`, domain `Default`, with the secret `prod/keystone/admin`
+  (`orphera secrets get prod/keystone/admin`).
+- The certificate is made by the Keystone CA (`orphera secrets get prod/keystone/ca-crt`); import it into the
+  browser or accept the warning.
+- Command line: `utils/prod-cloud-test.sh` shows the environment (`OS_AUTH_URL=https://<VIP name>:5000/v3`,
+  `OS_CACERT` the CA above).
+
+## Stopping the cloud
+
+    utils/prod-shutdown.sh                 # dry run
+    utils/prod-shutdown.sh --yes           # stop the services, stage by stage
+    utils/prod-shutdown.sh --yes --poweroff  # then power the five VMs off
+
+It refuses while a compute node runs guests (stop or shelve them first, or `--allow-instances` to kill them with
+the node). The order is the reverse of the build:
+
+1. check that no guests run on prod3 and prod4;
+2. Skyline and Horizon;
+3. compute: nova-compute, then the Open vSwitch agent;
+4. Nova (api, novncproxy, scheduler, conductor);
+5. Neutron (server, then l3, dhcp, Open vSwitch agents);
+6. Cinder (volume goes before etcd, which holds its locks);
+7. Designate;
+8. Glance, Placement, Keystone;
+9. etcd, memcached, RabbitMQ;
+10. haproxy and keepalived, so the VIP is gone before the database;
+11. Galera one node at a time: prod2, prod1, then prod0. prod0 stops last, holds the newest data, and its
+    `grastate.dat` then says `safe_to_bootstrap: 1`; the script prints it.
+
+The lab, the Ceph pools and gs9 are not touched. With `--poweroff` the VMs stay defined on gs9 (compute first,
+then prod2, prod1, prod0).
+
+## Cold start
+
+After a shutdown (or a power loss), from scala0:
+
+    utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4   # only if the VMs are off
+    utils/prod-startup.sh                                        # dry run
+    utils/prod-startup.sh --yes [--start-vms] [--bootstrap <node>]
+
+`--start-vms` does the first command for you and waits for the agents. The stages, stopping at the first that
+fails:
+
+1. VMs started and the agent answering on each.
+2. **Galera.** The bootstrap node is the one whose `grastate.dat` says `safe_to_bootstrap: 1` (prod0 after
+   `prod-shutdown.sh`). The script refuses to guess when no node or several say so: then choose with
+   `--bootstrap <node>`, the node with the newest data (highest `seqno`). A node that is up but in no cluster is
+   stopped first. The bootstrap node runs `galera_new_cluster`, the others join; it waits for
+   `wsrep_cluster_size` 3. A cluster that is already running is left alone and only missing nodes are started.
+3. haproxy and keepalived (the VIP).
+4. etcd, memcached, RabbitMQ (all three together; each waits for the others).
+5. Keystone, Placement, Glance.
+6. Cinder (api, scheduler, volume).
+7. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
+8. Nova (conductor, scheduler, api, novncproxy).
+9. Designate.
+10. Horizon and Skyline.
+11. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
+12. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
+    nodes) and the compute nodes' own report.
+
+Units that already run are left alone; a unit that failed during boot (its database was not up) is reset and
+started again; a unit that does not exist on a node is skipped.
+
+If a stage fails, fix the cause and run the same command again: finished stages are no-ops.
+
+Known trouble spots:
+
+- **RabbitMQ**: if a node was the last to stop and the others cannot start it, run `rabbitmqctl force_boot` on
+  it; the stage fails and says so.
+- **Galera, all nodes crashed** (no node says `safe_to_bootstrap: 1`): compare `seqno` in
+  `/var/lib/mysql/grastate.dat` (or `mysqld --wsrep-recover`), then use `--bootstrap` with the node that has the
+  highest. `manifests/galera_cold_start.scala` and `utils/galera-cold-start.sh` are the lab's equivalent.
+- **VIP not answering**: check keepalived on the control nodes (first node MASTER 101, then 100, 99).
+
+When it has finished, `utils/prod-cloud-test.sh` runs the full check (token, image, instance on the provider
+network, Ceph-backed volume, cleanup).
+
+## Things to do on your side
+
+- Secondaries 192.168.1.70 and .71 for `prod.ljalbinson.com` (masters are the three control nodes), then remove
+  the old `prod` A record.
+- Test the shutdown and startup path, and apply Horizon and Skyline, on the real nodes.
