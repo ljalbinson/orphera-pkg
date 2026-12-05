@@ -33,7 +33,9 @@ import orphera.orchestrator.kolla.*
 //     the three nodes do the same and no node is special.
 //   - The last step signs in as admin like a browser would, against this node's own address.
 object prod_horizon_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -45,7 +47,10 @@ object prod_horizon_cluster extends OrpheraApply:
     def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
   import Resources.*
 
@@ -73,9 +78,12 @@ object prod_horizon_cluster extends OrpheraApply:
       s"secret $name is not what utils/prod-keystone-secrets.sh stores: run it first"
     )
     Secret(text)
-  private val caCrt = stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverCrt = stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverKey = stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
+  private val caCrt =
+    stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverCrt =
+    stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverKey =
+    stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
 
   private val webDir = "/etc/kolla/horizon-web"
   private val logDir = "/var/log/kolla/horizon"
@@ -388,8 +396,10 @@ if __name__ == '__main__':
       owner = "root",
       group = "root"
     ).after(web).notifies(unitService)
-    val ca = file(caCert, caCrt.reveal, mode = "0644", owner = "root", group = "root")
-      .after(web).notifies(unitService)
+    val ca =
+      file(caCert, caCrt.reveal, mode = "0644", owner = "root", group = "root")
+        .after(web)
+        .notifies(unitService)
     val chain = file(
       s"$webDir/server-chain.crt",
       serverCrt.reveal + caCrt.reveal,
@@ -427,7 +437,15 @@ if __name__ == '__main__':
     )
 
     val running =
-      unitService.after(settings, ca, chain, key, vhost, unitFile, memcachedClient)
+      unitService.after(
+        settings,
+        ca,
+        chain,
+        key,
+        vhost,
+        unitFile,
+        memcachedClient
+      )
     // The login page answers 200 (the root redirects to it).
     val answering = waitForHttp(
       "horizon answers on its port",
@@ -444,6 +462,20 @@ if __name__ == '__main__':
     ).after(answering, helperFile)
 
     tools ++ List(
-      mirrorDir, mirror, pulled, memcachedClient, logDirectory, web, settings, ca, chain, key,
-      vhost, unitFile, helperFile, running, answering, login
+      mirrorDir,
+      mirror,
+      pulled,
+      memcachedClient,
+      logDirectory,
+      web,
+      settings,
+      ca,
+      chain,
+      key,
+      vhost,
+      unitFile,
+      helperFile,
+      running,
+      answering,
+      login
     )

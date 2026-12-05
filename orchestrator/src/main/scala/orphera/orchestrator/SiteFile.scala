@@ -16,7 +16,10 @@ package orphera.orchestrator
   * A missing file or key, or a value of the wrong kind, stops the run at the
   * place it is asked for, with a message that names the file and the key.
   */
-final class SiteFile private (val location: String, values: Map[String, String]):
+final class SiteFile private (
+    val location: String,
+    values: Map[String, String]
+):
 
   private def fail(message: String): Nothing =
     throw new IllegalStateException(s"site file $location: $message")
@@ -83,7 +86,8 @@ object SiteFile:
                   else raw
                 if value.contains("$") || value.contains("`") then
                   Left(s"line $n: $key has a $$ or a backtick in its value")
-                else if m.contains(key) then Left(s"line $n: $key is given twice")
+                else if m.contains(key) then
+                  Left(s"line $n: $key is given twice")
                 else Right(m + (key -> value.trim))
               case _ =>
                 Left(s"line $n is not KEY=VALUE: $line")

@@ -15,7 +15,9 @@ import orphera.orchestrator.*
 // Run it before prod_cinder_cluster.scala. See cinder_ceph.scala for how the check works and
 // for the cipher rule that applies to the key from the secret store.
 object prod_cinder_ceph extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def cephAdminNode: String = site.str("PROD_CEPH_ADMIN_NODE")

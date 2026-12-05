@@ -34,7 +34,9 @@ import orphera.orchestrator.conf.*
 //   - The Ceph pool is `prod-images` and the cephx user `client.prod-glance`, so the lab's
 //     own Glance and this one cannot touch each other's images.
 object prod_glance_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -51,10 +53,16 @@ object prod_glance_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -206,7 +214,8 @@ object prod_glance_cluster extends OrpheraApply:
     s"""set -e
        |$glanceManage db_sync
        |echo "glance database synced"""".stripMargin
-  private val dbStamp = Resource.sha256(dbSyncScript + glanceApiConfText(members.head._2))
+  private val dbStamp =
+    Resource.sha256(dbSyncScript + glanceApiConfText(members.head._2))
   // Current when the stamp matches AND the database schema is current, so a
   // database dropped or replaced since the stamp was written is synced again.
   private val dbCurrent =
@@ -261,8 +270,10 @@ object prod_glance_cluster extends OrpheraApply:
       owner = "root",
       group = "root"
     ).after(apiDirectory).notifies(unitService)
-    val kollaCa = file(caCert, caPem.reveal, mode = "0644", owner = "root", group = "root")
-      .after(apiDirectory).notifies(unitService)
+    val kollaCa =
+      file(caCert, caPem.reveal, mode = "0644", owner = "root", group = "root")
+        .after(apiDirectory)
+        .notifies(unitService)
     val cephConfFile = file(
       s"$apiDir/ceph.conf",
       cephConf,
@@ -301,7 +312,14 @@ object prod_glance_cluster extends OrpheraApply:
     ).notifies(unitService)
     val syncStep = if target.name == initNode then List(dbSync) else Nil
     val running = unitService.after(
-      List(unitFile, conf, kollaCa, cephConfFile, keyring, configFile) ++ syncStep*
+      List(
+        unitFile,
+        conf,
+        kollaCa,
+        cephConfFile,
+        keyring,
+        configFile
+      ) ++ syncStep*
     )
 
     val helperFile = secretFile(
@@ -341,6 +359,20 @@ object prod_glance_cluster extends OrpheraApply:
       else Nil
 
     tools ++ List(
-      mirrorDir, mirror, pulled, apiDirectory, logDirectory, stateDirectory,
-      conf, kollaCa, cephConfFile, keyring, configFile
-    ) ++ syncStep ++ List(unitFile, running, helperFile, answering) ++ registration
+      mirrorDir,
+      mirror,
+      pulled,
+      apiDirectory,
+      logDirectory,
+      stateDirectory,
+      conf,
+      kollaCa,
+      cephConfFile,
+      keyring,
+      configFile
+    ) ++ syncStep ++ List(
+      unitFile,
+      running,
+      helperFile,
+      answering
+    ) ++ registration

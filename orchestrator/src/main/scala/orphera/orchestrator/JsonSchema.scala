@@ -83,8 +83,8 @@ object JsonSchema:
   /** The formats that are checked. */
   val Formats: Set[String] = Set("hostname", "ipv4", "ipv6")
 
-  /** Parses JSON text (with the YAML parser the project already has, as JSON
-    * is YAML).
+  /** Parses JSON text (with the YAML parser the project already has, as JSON is
+    * YAML).
     */
   def parse(text: String): Either[String, Json] =
     parser.parse(text).left.map(_.getMessage)
@@ -160,7 +160,7 @@ object JsonSchema:
           if ok then Nil else List(s"$where: must map names to lists of names")
         case "enum" =>
           if value.isArray then Nil else List(s"$where: must be a list")
-        case "const" => Nil
+        case "const"   => Nil
         case "pattern" =>
           value.asString match
             case Some(p) => regexProblem(p, where)
@@ -172,7 +172,8 @@ object JsonSchema:
               s"$where: format not supported here (only ${Formats.toList.sorted.mkString(", ")})"
             )
         case "uniqueItems" =>
-          if value.isBoolean then Nil else List(s"$where: must be true or false")
+          if value.isBoolean then Nil
+          else List(s"$where: must be true or false")
         case other =>
           List(s"$where: the keyword '$other' is not supported")
 
@@ -236,12 +237,12 @@ object JsonSchema:
       List(SchemaViolation(path, "the schema refers to itself without end"))
     else
       schema.asBoolean match
-        case Some(true) => Nil
+        case Some(true)  => Nil
         case Some(false) =>
           List(SchemaViolation(path, s"${show(doc)} is not allowed here"))
         case None =>
           schema.asObject match
-            case None => Nil
+            case None      => Nil
             case Some(obj) =>
               obj.toList.flatMap((key, value) =>
                 keyword(root, obj, key, value, doc, path, depth)
@@ -317,7 +318,7 @@ object JsonSchema:
 
       case "additionalProperties" =>
         doc.asObject match
-          case None => Nil
+          case None    => Nil
           case Some(d) =>
             val declared =
               siblings("properties").flatMap(_.asObject).toList.flatMap(_.keys)
@@ -363,7 +364,9 @@ object JsonSchema:
         else
           val why =
             results.flatten.map(_.message).distinct.sorted.mkString("; ")
-          bad(s"${show(doc)} is not valid under any of the given schemas ($why)")
+          bad(
+            s"${show(doc)} is not valid under any of the given schemas ($why)"
+          )
 
       case "allOf" =>
         value.asArray.toList.flatMap(_.toList.flatMap(s => sub(s, doc, path)))
@@ -374,7 +377,8 @@ object JsonSchema:
         if count == 1 then Nil
         else if count == 0 then
           bad(s"${show(doc)} is not valid under any of the given schemas")
-        else bad(s"${show(doc)} is valid under more than one of the given schemas")
+        else
+          bad(s"${show(doc)} is valid under more than one of the given schemas")
 
       case "not" =>
         if valid(root, value, doc, path, depth) then
@@ -413,7 +417,10 @@ object JsonSchema:
       case "enum" =>
         val options = value.asArray.toList.flatMap(_.toList)
         if options.contains(doc) then Nil
-        else bad(s"${show(doc)} is not one of [${options.map(show).mkString(", ")}]")
+        else
+          bad(
+            s"${show(doc)} is not one of [${options.map(show).mkString(", ")}]"
+          )
 
       case "pattern" =>
         (doc.asString, value.asString) match
@@ -430,7 +437,11 @@ object JsonSchema:
       case "minimum" =>
         bound(doc, value)((d, b) => d < b, "is less than the minimum of", bad)
       case "maximum" =>
-        bound(doc, value)((d, b) => d > b, "is greater than the maximum of", bad)
+        bound(doc, value)(
+          (d, b) => d > b,
+          "is greater than the maximum of",
+          bad
+        )
       case "exclusiveMinimum" =>
         bound(doc, value)(
           (d, b) => d <= b,
@@ -522,8 +533,8 @@ object JsonSchema:
       Try(InetAddress.getByName(s)).isSuccess
 
   /** Dot-separated labels of letters, digits and hyphens, none starting or
-    * ending with a hyphen, each up to 63 characters, 253 in all; a final dot
-    * is allowed.
+    * ending with a hyphen, each up to 63 characters, 253 in all; a final dot is
+    * allowed.
     */
   def isHostname(s: String): Boolean =
     val name = if s.endsWith(".") then s.dropRight(1) else s

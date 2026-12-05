@@ -19,7 +19,9 @@ import orphera.orchestrator.kolla.*
 //   /etc/kolla/memcached/config.json   the command Kolla's start script runs
 //   /etc/systemd/system/orphera-memcached.service
 object prod_memcached_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def kollaRegistry: String = site.str("PROD_KOLLA_REGISTRY")
@@ -79,7 +81,8 @@ object prod_memcached_cluster extends OrpheraApply:
     val pulled = pullImages(
       "pull the Kolla memcached image",
       List(memcachedContainer.image.ref),
-      hint = "the Image(...) in memcachedContainer in prod_memcached_cluster.scala",
+      hint =
+        "the Image(...) in memcachedContainer in prod_memcached_cluster.scala",
       timeout = 1200
     ).after(podman, mirror)
     val confDirectory = directory(confDir, mode = "0755")
@@ -102,4 +105,14 @@ object prod_memcached_cluster extends OrpheraApply:
       interval = 2,
       hint = "see 'journalctl -xeu orphera-memcached'"
     ).after(running)
-    List(podman, mirrorDir, mirror, pulled, confDirectory, config, unitFile, running, answering)
+    List(
+      podman,
+      mirrorDir,
+      mirror,
+      pulled,
+      confDirectory,
+      config,
+      unitFile,
+      running,
+      answering
+    )

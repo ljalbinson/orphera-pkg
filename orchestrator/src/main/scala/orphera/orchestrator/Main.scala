@@ -657,9 +657,13 @@ object Main extends IOApp:
           ) =>
         val targets = selectTargets(nodeNames)
         val unknown =
-          nodeNames.getOrElse(Nil).filterNot(n => Inventory.all.exists(_.name == n))
+          nodeNames
+            .getOrElse(Nil)
+            .filterNot(n => Inventory.all.exists(_.name == n))
         if unknown.nonEmpty then
-          IO.println(s"Error: not in inventory.yaml: ${unknown.mkString(", ")}") >>
+          IO.println(
+            s"Error: not in inventory.yaml: ${unknown.mkString(", ")}"
+          ) >>
             IO.pure(ExitCode.Error)
         else if targets.isEmpty then noMatchingNodes
         else

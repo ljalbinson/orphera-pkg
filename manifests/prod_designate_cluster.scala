@@ -51,7 +51,9 @@ import orphera.orchestrator.kolla.*
 //   - The producers coordinate through etcd on the VIP (tooz), so periodic tasks are shared.
 //   - The rndc key is one secret (prod/designate/rndc-key) on all nodes, not made on the node.
 object prod_designate_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -72,14 +74,21 @@ object prod_designate_cluster extends OrpheraApply:
     def mdnsPort: Int = port("PROD_PORT_MDNS")
     def rndcPort: Int = port("PROD_PORT_RNDC")
     private def port(key: String): Int = site.int(key, 1, 65535)
+
     /** The cloud's DNS zone, with the final dot. */
     def zone: String = s"$vipName."
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -207,7 +216,9 @@ object prod_designate_cluster extends OrpheraApply:
     members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
+      .map((_, ip) =>
+        s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}"
+      )
       .mkString(",") + "/"
 
   // designate.conf, plain text (there is no catalogue of Designate's options). The same file goes
@@ -855,7 +866,9 @@ if __name__ == '__main__':
       val dirRes = directory(dir, mode = "0755")
       val conf = secretFile(
         s"$dir/designate.conf",
-        Secret(confText), // it holds the database, message bus and service passwords
+        Secret(
+          confText
+        ), // it holds the database, message bus and service passwords
         mode = "0640",
         owner = "root",
         group = "root"
@@ -1067,4 +1080,9 @@ if __name__ == '__main__':
       stateDirectory
     ) ++ bindResources ++ svcs.flatMap(_.resources) ++ writer ++ List(
       pool
-    ) ++ running ++ List(helperFile, apiAnswers, bindAnswers, authenticating) ++ zone
+    ) ++ running ++ List(
+      helperFile,
+      apiAnswers,
+      bindAnswers,
+      authenticating
+    ) ++ zone

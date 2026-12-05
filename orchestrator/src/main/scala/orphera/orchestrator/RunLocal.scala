@@ -9,10 +9,10 @@ import cats.effect.std.Semaphore
 import cats.syntax.all.*
 
 /** `orphera run-local`: runs a command on this machine (the orchestrator) once
-  * for each selected node, with the node put into the command. It is for
-  * things that must be done from here about a node: a ping, an `ssh` or `curl`
-  * to its address, a script that talks to its management interface, a call to
-  * another `orphera` verb.
+  * for each selected node, with the node put into the command. It is for things
+  * that must be done from here about a node: a ping, an `ssh` or `curl` to its
+  * address, a script that talks to its management interface, a call to another
+  * `orphera` verb.
   *
   * What a node puts in:
   *   - `{node}`, `{host}` and `{ip}` in any argument are replaced by the node's
@@ -20,19 +20,19 @@ import cats.syntax.all.*
   *     resolves to (the host itself when it is an address already). Any other
   *     brace text (`{1..3}`, `${HOME}`) is left alone.
   *   - the same three are in the environment as ORPHERA_NODE, ORPHERA_HOST and
-  *     ORPHERA_IP, which is the way for a script (and for `sh -c '...'`
-  *     without quoting trouble).
+  *     ORPHERA_IP, which is the way for a script (and for `sh -c '...'` without
+  *     quoting trouble).
   *
   * The command is run as given, as a list of words, not through a shell; use
   * `sh -c '...'` for pipes and the like. Its output (standard output and error
   * together) is printed line by line with a `[node] ` in front; the exit code
-  * of `orphera` is 1 when the command failed, timed out or could not start
-  * for any node, and a summary table says which.
+  * of `orphera` is 1 when the command failed, timed out or could not start for
+  * any node, and a summary table says which.
   *
   * Order: one node after another in the order given (the default), or
-  * `parallel` at a time. A failure stops the run (the nodes not yet started
-  * are shown as skipped) unless `continueOnError`; with several at a time the
-  * ones already running finish.
+  * `parallel` at a time. A failure stops the run (the nodes not yet started are
+  * shown as skipped) unless `continueOnError`; with several at a time the ones
+  * already running finish.
   */
 object RunLocal:
 
@@ -50,11 +50,11 @@ object RunLocal:
     def ok: Boolean = this == Succeeded
 
     def text: String = this match
-      case Succeeded => "ok"
-      case Failed(code) => s"FAILED (exit $code)"
-      case TimedOut(s) => s"FAILED (timed out after ${s}s)"
+      case Succeeded       => "ok"
+      case Failed(code)    => s"FAILED (exit $code)"
+      case TimedOut(s)     => s"FAILED (timed out after ${s}s)"
       case NotStarted(why) => s"FAILED ($why)"
-      case Skipped => "skipped (an earlier node failed)"
+      case Skipped         => "skipped (an earlier node failed)"
 
   final case class Result(node: String, ended: Ended, seconds: Long)
 
@@ -109,9 +109,8 @@ object RunLocal:
         val words =
           command.map(substitute(_, target.name, target.host, ip))
         val builder = new ProcessBuilder(words*)
-        environment(target.name, target.host, ip).foreach((k, v) =>
-          builder.environment().put(k, v)
-        )
+        environment(target.name, target.host, ip)
+          .foreach((k, v) => builder.environment().put(k, v))
         builder.redirectErrorStream(true)
         val run: IO[Ended] =
           Resource
@@ -131,8 +130,7 @@ object RunLocal:
                 reading <- pump.start
                 exit <- IO.interruptible(process.waitFor())
                 _ <- reading.joinWithNever
-              yield
-                if exit == 0 then Ended.Succeeded else Ended.Failed(exit)
+              yield if exit == 0 then Ended.Succeeded else Ended.Failed(exit)
             }
         run
           .timeout(timeoutSeconds.seconds)

@@ -38,7 +38,9 @@ import orphera.orchestrator.kolla.*
 //   - Each node's nginx.conf is written from the catalog when the container starts; the description restarts the
 //     container whenever the catalog's public endpoints have changed since the last run.
 object prod_skyline_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -48,10 +50,16 @@ object prod_skyline_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
   import Resources.*
 
@@ -85,9 +93,12 @@ object prod_skyline_cluster extends OrpheraApply:
       s"secret $name is not what utils/prod-keystone-secrets.sh stores: run it first"
     )
     Secret(text)
-  private val caCrt = stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverCrt = stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverKey = stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
+  private val caCrt =
+    stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverCrt =
+    stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverKey =
+    stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
 
   private val confDir = "/etc/skyline"
   private val caDir = "/etc/skyline/ca"
@@ -336,7 +347,8 @@ if __name__ == '__main__':
       vip,
       ProdSite.keystonePort,
       caCert,
-      hint = "apply prod_keystone_cluster.scala and prod_mariadb_haproxy_keepalived.scala (the VIP's port 5000)"
+      hint =
+        "apply prod_keystone_cluster.scala and prod_mariadb_haproxy_keepalived.scala (the VIP's port 5000)"
     ).after(caDirectory, tools(1)).notifies(unitService)
     val chain = file(
       s"$tlsDir/server-chain.crt",
@@ -430,7 +442,15 @@ if __name__ == '__main__':
 
     val running = unitService.after(
       List(
-        pulled, config, ca, tlsCopy, driver, unitFile, logDirectory, socket, pylib
+        pulled,
+        config,
+        ca,
+        tlsCopy,
+        driver,
+        unitFile,
+        logDirectory,
+        socket,
+        pylib
       ) ++ writer*
     )
     val catalogRestart = command(
@@ -454,6 +474,20 @@ if __name__ == '__main__':
     ).after(answering, helperFile)
 
     tools ++ List(
-      pulled, confDirectory, caDirectory, logDirectory, state, pylib, socket, tlsDirectory,
-      ca, chain, key, tlsCopy, helperFile, driver, config, unitFile
+      pulled,
+      confDirectory,
+      caDirectory,
+      logDirectory,
+      state,
+      pylib,
+      socket,
+      tlsDirectory,
+      ca,
+      chain,
+      key,
+      tlsCopy,
+      helperFile,
+      driver,
+      config,
+      unitFile
     ) ++ writer ++ List(running, catalogRestart, answering, login)

@@ -14,15 +14,14 @@ import scala.jdk.CollectionConverters.*
 import scala.util.{Try, Using}
 
 /** `orphera validate-schemas`: checks the inventory and the config files
-  * against their JSON schemas (`schemas/`), and then against the rules a
-  * schema cannot state: names are unique, group members exist, a VM's
-  * hypervisor is in the inventory, addresses agree. It reads files only and
-  * contacts no node.
+  * against their JSON schemas (`schemas/`), and then against the rules a schema
+  * cannot state: names are unique, group members exist, a VM's hypervisor is in
+  * the inventory, addresses agree. It reads files only and contacts no node.
   *
   * Which schema a config file is checked against follows from its content:
   * `params.is_hypervisor` makes it a hypervisor config, `params.hypervisor` a
-  * VM config, `params.dns_servers` a DNS config. Anything else is reported
-  * and skipped.
+  * VM config, `params.dns_servers` a DNS config. Anything else is reported and
+  * skipped.
   */
 object ValidateSchemas:
 
@@ -76,7 +75,9 @@ object ValidateSchemas:
           2
       case Right((schemasOpt, files)) =>
         val schemas = schemasOpt
-          .orElse(sys.env.get("ORPHERA_SCHEMAS_DIR").map(_.trim).filter(_.nonEmpty))
+          .orElse(
+            sys.env.get("ORPHERA_SCHEMAS_DIR").map(_.trim).filter(_.nonEmpty)
+          )
           .getOrElse("schemas")
         check(schemas, Locations.inventory, Locations.configDir, files) match
           case Left(why) =>
@@ -100,10 +101,10 @@ object ValidateSchemas:
         files: List[String]
     ): Either[String, (Option[String], List[String])] =
       rest match
-        case Nil                          => Right((schemas, files.reverse))
-        case ("-h" | "--help") :: _       => Left("")
-        case "--schemas" :: dir :: tail   => go(tail, Some(dir), files)
-        case "--schemas" :: Nil           => Left("--schemas needs a directory")
+        case Nil                        => Right((schemas, files.reverse))
+        case ("-h" | "--help") :: _     => Left("")
+        case "--schemas" :: dir :: tail => go(tail, Some(dir), files)
+        case "--schemas" :: Nil         => Left("--schemas needs a directory")
         case option :: _ if option.startsWith("-") =>
           Left(s"unknown option: $option")
         case file :: tail => go(tail, schemas, file :: files)
@@ -191,7 +192,10 @@ object ValidateSchemas:
           s"$location: this command reads files only (scheme '$scheme')"
         )
 
-  private def loadSchema(dir: String, name: String): Either[String, JsonSchema] =
+  private def loadSchema(
+      dir: String,
+      name: String
+  ): Either[String, JsonSchema] =
     val file = Paths.get(dir, name)
     Try(Files.readString(file, UTF_8)).toEither.left
       .map(e => s"cannot read the schema $file: ${message(e)}")
@@ -273,7 +277,10 @@ object ValidateSchemas:
     field(j, key).flatMap(_.asString).filter(_.nonEmpty)
 
   private def strings(j: Json, key: String): List[String] =
-    field(j, key).flatMap(_.asArray).toList.flatMap(_.toList.flatMap(_.asString))
+    field(j, key)
+      .flatMap(_.asArray)
+      .toList
+      .flatMap(_.toList.flatMap(_.asString))
 
   private def items(j: Json, key: String): List[Json] =
     field(j, key).flatMap(_.asArray).toList.flatMap(_.toList)
@@ -326,7 +333,8 @@ object ValidateSchemas:
 
   // ---- IPv4 networks ----
 
-  /** A network: the address with the host bits cleared, and the prefix length. */
+  /** A network: the address with the host bits cleared, and the prefix length.
+    */
   private final case class Net(addr: Long, prefix: Int):
     def contains(ip: Long): Boolean = (ip & maskOf(prefix)) == addr
     override def toString: String = s"${dotted(addr)}/$prefix"
@@ -362,7 +370,10 @@ object ValidateSchemas:
   private def parseCidr(cidr: String): Either[String, Net] =
     cidr.split("/", -1).toList match
       case address :: length :: Nil =>
-        (parseV4(address), length.toIntOption.filter(n => n >= 0 && n <= 32)) match
+        (
+          parseV4(address),
+          length.toIntOption.filter(n => n >= 0 && n <= 32)
+        ) match
           case (Some(a), Some(p)) =>
             if (a & ~maskOf(p) & 0xffffffffL) == 0 then Right(Net(a, p))
             else Left("has host bits set")
@@ -445,8 +456,7 @@ object ValidateSchemas:
     val host = string(params, "hostname").getOrElse("")
     val hypervisor = string(params, "hypervisor").getOrElse("")
     checkHostname(report, path, host, seen)
-    if hypervisor == host then
-      report.error(path, "hypervisor is the VM itself")
+    if hypervisor == host then report.error(path, "hypervisor is the VM itself")
     inventoryNames.foreach { names =>
       if !names.contains(hypervisor) then
         report.error(

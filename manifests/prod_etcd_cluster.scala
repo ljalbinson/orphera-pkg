@@ -24,7 +24,9 @@ import orphera.orchestrator.kolla.*
 // Check the members afterwards:
 //   orphera run podman exec etcd etcdctl member list -w table --nodes prod0
 object prod_etcd_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")

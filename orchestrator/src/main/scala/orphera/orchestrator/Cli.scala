@@ -478,7 +478,7 @@ object Cli:
       case "pipeline" :: rest                => parsePipeline(rest)
       case "audit-log" :: rest               => parseAuditLog(rest, 20, false)
       case "help" :: _ | "--help" :: _ | Nil => Right(Command.Help)
-      case "run" :: rest => parseRunCommand(rest, Nil, None, 60, false)
+      case "run" :: rest       => parseRunCommand(rest, Nil, None, 60, false)
       case "run-local" :: rest =>
         takeNodes(rest, Nil, None).flatMap { (others, nodes) =>
           parseRunLocal(others, Command.RunLocal(Nil, nodes), false)
@@ -1439,8 +1439,8 @@ object Cli:
         parseRunCommand(rest, command :+ arg, nodes, timeoutSeconds, quiet)
 
   /** Takes every `--nodes <list>` out of `args`, wherever it is (the node
-    * selection puts its result at the end, after the command), and returns
-    * the other arguments and the nodes (None when there was none).
+    * selection puts its result at the end, after the command), and returns the
+    * other arguments and the nodes (None when there was none).
     */
   @scala.annotation.tailrec
   private def takeNodes(
@@ -1449,8 +1449,8 @@ object Cli:
       nodes: Option[List[String]]
   ): Either[String, (List[String], Option[List[String]])] =
     args match
-      case Nil              => Right((kept, nodes))
-      case "--nodes" :: Nil => Left("--nodes needs a value")
+      case Nil                    => Right((kept, nodes))
+      case "--nodes" :: Nil       => Left("--nodes needs a value")
       case "--nodes" :: v :: rest =>
         val names = v.split(",").toList.map(_.trim).filter(_.nonEmpty)
         takeNodes(rest, kept, Some(nodes.getOrElse(Nil) ++ names))
@@ -1498,7 +1498,11 @@ object Cli:
       case flag :: Nil if flag == "--parallel" || flag == "--timeout" =>
         Left(s"$flag needs a value")
       case word :: rest =>
-        parseRunLocal(Nil, acc.copy(command = acc.command ++ (word :: rest)), true)
+        parseRunLocal(
+          Nil,
+          acc.copy(command = acc.command ++ (word :: rest)),
+          true
+        )
 
   val usage: String =
     """orphera-orchestrator - test CLI for the Orphera agent protocol

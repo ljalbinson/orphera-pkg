@@ -27,7 +27,9 @@ import orphera.orchestrator.kolla.*
 //   orphera run podman exec rabbitmq rabbitmqctl cluster_status --nodes prod0
 // lists the three nodes as running.
 object prod_rabbitmq_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def domain: String = site.str("PROD_DOMAIN")
@@ -75,7 +77,8 @@ object prod_rabbitmq_cluster extends OrpheraApply:
       "RABBITMQ_NODENAME" -> nodeName(host),
       "RABBITMQ_USE_LONGNAME" -> "true"
     ),
-    description = Some("RabbitMQ cluster member for OpenStack managed by Orphera"),
+    description =
+      Some("RabbitMQ cluster member for OpenStack managed by Orphera"),
     settleSeconds = 3
   )
 
@@ -85,13 +88,15 @@ object prod_rabbitmq_cluster extends OrpheraApply:
     val pulled = pullImages(
       "pull the RabbitMQ image",
       List(container.image.ref),
-      hint = "the ExternalImage in rabbitContainer in prod_rabbitmq_cluster.scala",
+      hint =
+        "the ExternalImage in rabbitContainer in prod_rabbitmq_cluster.scala",
       timeout = 1200
     ).after(podman)
     val data = directory(dataDir).after(podman)
     val confDirectory = directory(confDir)
-    val conf = file(confFile, config, mode = "0644", owner = "root", group = "root")
-      .after(confDirectory)
+    val conf =
+      file(confFile, config, mode = "0644", owner = "root", group = "root")
+        .after(confDirectory)
     val unitService = service(container.unitName)
     val unitFile = secretFile(
       container.unitPath,
@@ -108,7 +113,16 @@ object prod_rabbitmq_cluster extends OrpheraApply:
       interval = 3,
       hint = "see 'journalctl -xeu orphera-rabbitmq'"
     ).after(running)
-    val base = List(podman, pulled, data, confDirectory, conf, unitFile, running, answering)
+    val base = List(
+      podman,
+      pulled,
+      data,
+      confDirectory,
+      conf,
+      unitFile,
+      running,
+      answering
+    )
     // One node makes the user; the cluster carries it to the others.
     if target.name == members.head then
       base :+ rabbitAccount(

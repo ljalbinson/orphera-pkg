@@ -23,14 +23,15 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // instead of tearing down into a half-cleaned state that would behave
 // differently from a true first run.
 object prod_mariadb_galera_teardown extends OrpheraClusterPlaybook:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
     def vipPrefix: Int = site.int("PROD_VIP_PREFIX", 1, 32)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
-
 
   // Purge removes the packages and their own conffiles (including
   // /etc/haproxy/haproxy.cfg and /etc/keepalived/keepalived.conf — both

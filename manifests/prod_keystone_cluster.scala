@@ -46,7 +46,9 @@ import orphera.orchestrator.conf.*
 //   /etc/systemd/system/orphera-keystone.service
 //   /usr/local/sbin/prod-keystone-admin-token
 object prod_keystone_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -59,9 +61,12 @@ object prod_keystone_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
 
   import Resources.*
 
@@ -91,9 +96,12 @@ object prod_keystone_cluster extends OrpheraApply:
       s"secret $name is not what utils/prod-keystone-secrets.sh stores: run it first"
     )
     Secret(text)
-  private val caCrt = stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverCrt = stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
-  private val serverKey = stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
+  private val caCrt =
+    stored("prod/keystone/ca-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverCrt =
+    stored("prod/keystone/server-crt", "-----BEGIN CERTIFICATE-----")
+  private val serverKey =
+    stored("prod/keystone/server-key", "-----BEGIN PRIVATE KEY-----")
   private def fernetKey(name: String): Secret =
     val text = Secrets.get(name).trim
     require(
@@ -130,7 +138,8 @@ object prod_keystone_cluster extends OrpheraApply:
   private val keystoneCatalogue: Catalogue =
     Catalogues.load("keystone", Set.empty[String])
 
-  private val memcachedServers = members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
+  private val memcachedServers =
+    members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
 
   private val keystoneConf: ConfFile =
     ConfFile.text(s"$confDir/keystone.conf", keystoneCatalogue)(
@@ -273,18 +282,23 @@ object prod_keystone_cluster extends OrpheraApply:
     val pulled = pullImages(
       "pull the Kolla keystone image",
       List(image),
-      hint = "the Image(...) in keystoneContainer in prod_keystone_cluster.scala",
+      hint =
+        "the Image(...) in keystoneContainer in prod_keystone_cluster.scala",
       timeout = 1200
     ).after(podman, mirror)
 
     val confDirectory = directory(confDir, mode = "0755")
     val sslDirectory = directory(sslDir, mode = "0755").after(confDirectory)
-    val fernetDirectory = directory(fernetDir, mode = "0700").after(confDirectory)
-    val credentialDirectory = directory(credentialDir, mode = "0700").after(confDirectory)
+    val fernetDirectory =
+      directory(fernetDir, mode = "0700").after(confDirectory)
+    val credentialDirectory =
+      directory(credentialDir, mode = "0700").after(confDirectory)
     val logDirectory = directory(logDir, mode = "0755")
 
-    val ca = file(caFile, caCrt.reveal, mode = "0644", owner = "root", group = "root")
-      .after(sslDirectory).notifies(unitService)
+    val ca =
+      file(caFile, caCrt.reveal, mode = "0644", owner = "root", group = "root")
+        .after(sslDirectory)
+        .notifies(unitService)
     val chain = file(
       s"$sslDir/server-chain.crt",
       serverCrt.reveal + caCrt.reveal,
@@ -313,7 +327,11 @@ object prod_keystone_cluster extends OrpheraApply:
       owner = "root",
       group = "root"
     ).after(credentialDirectory).notifies(unitService)
-    val trust = trustedCa("add the prod Keystone CA to the system trust store", caFile, "orphera-prod-ca")
+    val trust = trustedCa(
+      "add the prod Keystone CA to the system trust store",
+      caFile,
+      "orphera-prod-ca"
+    )
       .after(ca)
 
     val conf = secretFile(
@@ -354,7 +372,16 @@ object prod_keystone_cluster extends OrpheraApply:
       else Nil
 
     val running = unitService.after(
-      List(unitFile, kollaFiles, ca, chain, key, fernetFile, credentialFile, conf) ++ init.lastOption.toList*
+      List(
+        unitFile,
+        kollaFiles,
+        ca,
+        chain,
+        key,
+        fernetFile,
+        credentialFile,
+        conf
+      ) ++ init.lastOption.toList*
     )
     val tokenHelperFile = secretFile(
       tokenHelperPath,
@@ -384,7 +411,25 @@ object prod_keystone_cluster extends OrpheraApply:
       else Nil
 
     tools ++ List(
-      mirrorDir, mirror, pulled, confDirectory, sslDirectory, fernetDirectory,
-      credentialDirectory, logDirectory, ca, chain, key, fernetFile, credentialFile, trust,
-      conf, kollaFiles
-    ) ++ init ++ List(unitFile, running, tokenHelperFile, answering) ++ authenticating
+      mirrorDir,
+      mirror,
+      pulled,
+      confDirectory,
+      sslDirectory,
+      fernetDirectory,
+      credentialDirectory,
+      logDirectory,
+      ca,
+      chain,
+      key,
+      fernetFile,
+      credentialFile,
+      trust,
+      conf,
+      kollaFiles
+    ) ++ init ++ List(
+      unitFile,
+      running,
+      tokenHelperFile,
+      answering
+    ) ++ authenticating

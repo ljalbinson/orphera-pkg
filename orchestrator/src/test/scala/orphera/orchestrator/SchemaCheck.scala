@@ -5,10 +5,10 @@ package orphera.orchestrator
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 
-/** Checks for `orphera validate-schemas`: the JSON Schema checker (`JsonSchema`)
-  * on small schemas, and the whole command (`ValidateSchemas.check`) on the real
-  * inventory and config files and on files made here with one thing wrong each.
-  * Run from the repository root with
+/** Checks for `orphera validate-schemas`: the JSON Schema checker
+  * (`JsonSchema`) on small schemas, and the whole command
+  * (`ValidateSchemas.check`) on the real inventory and config files and on
+  * files made here with one thing wrong each. Run from the repository root with
   * `sbt "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck"`.
   */
 object SchemaCheck:
@@ -112,7 +112,10 @@ object SchemaCheck:
     )
     check(
       "hostname format",
-      violations(basic, """{"name":"a","host":"-bad.example.com"}""").sizeIs == 1
+      violations(
+        basic,
+        """{"name":"a","host":"-bad.example.com"}"""
+      ).sizeIs == 1
     )
     check(
       "uniqueItems and maxItems",
@@ -144,22 +147,34 @@ object SchemaCheck:
         |  "dependentSchemas": { "ip": { "anyOf": [{ "required": ["cidr"] }, { "required": ["netmask"] }] } }
         |}""".stripMargin
     )
-    check("anyOf accepts either", violations(more, """{"v":3}""").isEmpty && violations(more, """{"v":"ab"}""").isEmpty)
+    check(
+      "anyOf accepts either",
+      violations(more, """{"v":3}""").isEmpty && violations(
+        more,
+        """{"v":"ab"}"""
+      ).isEmpty
+    )
     val why = violations(more, """{"v":"a"}""").mkString("|")
     check(
       "anyOf says why nothing matched",
       why.startsWith("v: 'a' is not valid under any of the given schemas (") &&
-        why.contains("is too short") && why.contains("is not of type 'integer'"),
+        why.contains("is too short") && why.contains(
+          "is not of type 'integer'"
+        ),
       why
     )
     check(
       "if/then applies when the if holds only",
-      violations(more, """{"rr":true,"servers":["a"]}""") == List("""servers: ["a"] is too short""") &&
+      violations(more, """{"rr":true,"servers":["a"]}""") == List(
+        """servers: ["a"] is too short"""
+      ) &&
         violations(more, """{"rr":false,"servers":["a"]}""").isEmpty
     )
     check(
       "propertyNames",
-      violations(more, """{"Bad":1}""") == List(": 'Bad' does not match '^[a-z_]+$'")
+      violations(more, """{"Bad":1}""") == List(
+        ": 'Bad' does not match '^[a-z_]+$'"
+      )
     )
     check(
       "dependentSchemas",
@@ -167,17 +182,42 @@ object SchemaCheck:
         violations(more, """{"ip":"1","cidr":"c"}""").isEmpty
     )
 
-    check("a keyword it does not know is refused", loadFails("""{"contains":{}}""", "'contains' is not supported"))
-    check("an unknown format is refused", loadFails("""{"format":"uri"}""", "format not supported"))
-    check("a $ref it cannot find is refused", loadFails("""{"$ref":"#/$defs/none"}""", "cannot find"))
-    check("a bad pattern is refused", loadFails("""{"pattern":"("}""", "not a regular expression"))
+    check(
+      "a keyword it does not know is refused",
+      loadFails("""{"contains":{}}""", "'contains' is not supported")
+    )
+    check(
+      "an unknown format is refused",
+      loadFails("""{"format":"uri"}""", "format not supported")
+    )
+    check(
+      "a $ref it cannot find is refused",
+      loadFails("""{"$ref":"#/$defs/none"}""", "cannot find")
+    )
+    check(
+      "a bad pattern is refused",
+      loadFails("""{"pattern":"("}""", "not a regular expression")
+    )
     check(
       "a schema that refers to itself ends",
       schemaOf("""{"$ref":"#"}""").validate(io.circe.Json.fromInt(1)).nonEmpty
     )
 
-    check("hostnames", JsonSchema.isHostname("tst0.ljalbinson.com") && JsonSchema.isHostname("a-b.c.") && !JsonSchema.isHostname("a_b") && !JsonSchema.isHostname("-a") && !JsonSchema.isHostname(""))
-    check("ipv6", JsonSchema.isIpv6("fe80::1") && JsonSchema.isIpv6("::1") && !JsonSchema.isIpv6("1.2.3.4") && !JsonSchema.isIpv6("[::1]") && !JsonSchema.isIpv6("a:b"))
+    check(
+      "hostnames",
+      JsonSchema.isHostname("tst0.ljalbinson.com") && JsonSchema.isHostname(
+        "a-b.c."
+      ) && !JsonSchema.isHostname("a_b") && !JsonSchema.isHostname(
+        "-a"
+      ) && !JsonSchema.isHostname("")
+    )
+    check(
+      "ipv6",
+      JsonSchema.isIpv6("fe80::1") && JsonSchema.isIpv6("::1") && !JsonSchema
+        .isIpv6("1.2.3.4") && !JsonSchema.isIpv6("[::1]") && !JsonSchema.isIpv6(
+        "a:b"
+      )
+    )
 
   // ---- the whole command ----
 
@@ -195,57 +235,165 @@ object SchemaCheck:
     Files.writeString(dir.resolve(name), text, UTF_8): Unit
 
   /** Runs the command on an inventory and config files made here. */
-  private def run(inv: String, configs: Map[String, String]): Either[String, ValidateSchemas.Outcome] =
+  private def run(
+      inv: String,
+      configs: Map[String, String]
+  ): Either[String, ValidateSchemas.Outcome] =
     val dir = Files.createTempDirectory("schemacheck")
     val cfg = Files.createDirectory(dir.resolve("config"))
     write(dir, "inventory.yaml", inv)
     configs.foreach((name, text) => write(cfg, name, text))
-    ValidateSchemas.check("schemas", dir.resolve("inventory.yaml").toString, cfg.toString, Nil)
+    ValidateSchemas.check(
+      "schemas",
+      dir.resolve("inventory.yaml").toString,
+      cfg.toString,
+      Nil
+    )
 
-  private def has(r: Either[String, ValidateSchemas.Outcome], part: String): Boolean =
+  private def has(
+      r: Either[String, ValidateSchemas.Outcome],
+      part: String
+  ): Boolean =
     r.exists(_.lines.exists(_.contains(part)))
 
   private def commandTests(): Unit =
-    val real = Files.readString(java.nio.file.Paths.get("config/prod0.yaml"), UTF_8)
+    val real =
+      Files.readString(java.nio.file.Paths.get("config/prod0.yaml"), UTF_8)
     val ok = run(inventory, Map("prod0.yaml" -> real))
-    check("a good inventory and config: no error, no warning, one file checked",
-      ok.exists(o => o.errors == 0 && o.warnings == 0 && o.checked == 1), ok.toString)
+    check(
+      "a good inventory and config: no error, no warning, one file checked",
+      ok.exists(o => o.errors == 0 && o.warnings == 0 && o.checked == 1),
+      ok.toString
+    )
 
-    val twin = run(inventory, Map("prod0.yaml" -> real, "prod1.yaml" -> real.replace("hostname: prod0", "hostname: prod1")))
-    check("the same nic0 address in two configs", has(twin, "nic0 ipaddress 10.10.1.20 is also used by"), twin.toString)
+    val twin = run(
+      inventory,
+      Map(
+        "prod0.yaml" -> real,
+        "prod1.yaml" -> real.replace("hostname: prod0", "hostname: prod1")
+      )
+    )
+    check(
+      "the same nic0 address in two configs",
+      has(twin, "nic0 ipaddress 10.10.1.20 is also used by"),
+      twin.toString
+    )
 
-    val gw = run(inventory, Map("prod0.yaml" -> real.replace("gateway: '10.10.1.1'", "gateway: '10.10.2.1'")))
-    check("a gateway outside the network", has(gw, "nic0: gateway 10.10.2.1 is not in 10.10.1.0/24"), gw.toString)
+    val gw = run(
+      inventory,
+      Map(
+        "prod0.yaml" -> real.replace(
+          "gateway: '10.10.1.1'",
+          "gateway: '10.10.2.1'"
+        )
+      )
+    )
+    check(
+      "a gateway outside the network",
+      has(gw, "nic0: gateway 10.10.2.1 is not in 10.10.1.0/24"),
+      gw.toString
+    )
 
-    val cidr = run(inventory, Map("prod0.yaml" -> real.replace("cidr: '10.10.1.0/24'", "cidr: '10.10.2.0/24'")))
-    check("a cidr that disagrees with the address and the netmask",
+    val cidr = run(
+      inventory,
+      Map(
+        "prod0.yaml" -> real.replace(
+          "cidr: '10.10.1.0/24'",
+          "cidr: '10.10.2.0/24'"
+        )
+      )
+    )
+    check(
+      "a cidr that disagrees with the address and the netmask",
       has(cidr, "ipaddress 10.10.1.20 is not in cidr 10.10.2.0/24") &&
-        has(cidr, "netmask 255.255.255.0 does not agree with cidr 10.10.2.0/24"), cidr.toString)
+        has(
+          cidr,
+          "netmask 255.255.255.0 does not agree with cidr 10.10.2.0/24"
+        ),
+      cidr.toString
+    )
 
-    val hostBits = run(inventory, Map("prod0.yaml" -> real.replace("cidr: '10.10.1.0/24'", "cidr: '10.10.1.5/24'")))
-    check("a cidr with host bits set", has(hostBits, "cidr 10.10.1.5/24 has host bits set"), hostBits.toString)
+    val hostBits = run(
+      inventory,
+      Map(
+        "prod0.yaml" -> real.replace(
+          "cidr: '10.10.1.0/24'",
+          "cidr: '10.10.1.5/24'"
+        )
+      )
+    )
+    check(
+      "a cidr with host bits set",
+      has(hostBits, "cidr 10.10.1.5/24 has host bits set"),
+      hostBits.toString
+    )
 
-    val noHv = run(inventory.replace("  - name: gs9\n    host: gs9.example.com\n", ""), Map("prod0.yaml" -> real))
-    check("a hypervisor that is not in the inventory", has(noHv, "hypervisor 'gs9' is not a node of the inventory"), noHv.toString)
+    val noHv = run(
+      inventory.replace("  - name: gs9\n    host: gs9.example.com\n", ""),
+      Map("prod0.yaml" -> real)
+    )
+    check(
+      "a hypervisor that is not in the inventory",
+      has(noHv, "hypervisor 'gs9' is not a node of the inventory"),
+      noHv.toString
+    )
 
-    val self = run(inventory, Map("prod0.yaml" -> real.replace("hypervisor: gs9", "hypervisor: prod0")))
-    check("a VM that is its own hypervisor", has(self, "hypervisor is the VM itself"), self.toString)
+    val self = run(
+      inventory,
+      Map("prod0.yaml" -> real.replace("hypervisor: gs9", "hypervisor: prod0"))
+    )
+    check(
+      "a VM that is its own hypervisor",
+      has(self, "hypervisor is the VM itself"),
+      self.toString
+    )
 
     val misnamed = run(inventory, Map("other.yaml" -> real))
-    check("a file name that is not the hostname is a warning only",
-      misnamed.exists(o => o.errors == 0 && o.warnings == 1) && has(misnamed, "file name does not match hostname 'prod0'"), misnamed.toString)
+    check(
+      "a file name that is not the hostname is a warning only",
+      misnamed.exists(o => o.errors == 0 && o.warnings == 1) && has(
+        misnamed,
+        "file name does not match hostname 'prod0'"
+      ),
+      misnamed.toString
+    )
 
-    val schema = run(inventory, Map("prod0.yaml" -> real.replace("  hostname: prod0\n", "")))
-    check("a schema violation names the file and the missing key", has(schema, "prod0.yaml: error: (top level)") || has(schema, "'hostname' is a required property"), schema.toString)
+    val schema = run(
+      inventory,
+      Map("prod0.yaml" -> real.replace("  hostname: prod0\n", ""))
+    )
+    check(
+      "a schema violation names the file and the missing key",
+      has(schema, "prod0.yaml: error: (top level)") || has(
+        schema,
+        "'hostname' is a required property"
+      ),
+      schema.toString
+    )
 
-    val notConfig = run(inventory, Map("prod0.yaml" -> real, "x.yaml" -> "params:\n  something: 1\n"))
-    check("a config of no known kind is skipped with a warning", has(notConfig, "not checked") && notConfig.exists(_.errors == 0), notConfig.toString)
+    val notConfig = run(
+      inventory,
+      Map("prod0.yaml" -> real, "x.yaml" -> "params:\n  something: 1\n")
+    )
+    check(
+      "a config of no known kind is skipped with a warning",
+      has(notConfig, "not checked") && notConfig.exists(_.errors == 0),
+      notConfig.toString
+    )
 
     val noParams = run(inventory, Map("x.yaml" -> "a: 1\n"))
-    check("a config without params is an error", has(noParams, "no top-level params: map"), noParams.toString)
+    check(
+      "a config without params is an error",
+      has(noParams, "no top-level params: map"),
+      noParams.toString
+    )
 
     val empty = run(inventory, Map("x.yaml" -> ""))
-    check("an empty config is an error", has(empty, "cannot read"), empty.toString)
+    check(
+      "an empty config is an error",
+      has(empty, "cannot read"),
+      empty.toString
+    )
 
     val badInv = run(
       """nodes:
@@ -267,21 +415,54 @@ object SchemaCheck:
         |""".stripMargin,
       Map.empty
     )
-    check("duplicate node and group names, a shared cluster_ip, a member that is not a node",
-      has(badInv, "node name 'a' is used twice") && has(badInv, "cluster_ip 10.1.1.5 is on both 'a' and 'b'") &&
-        has(badInv, "group name 'g' is used twice") && has(badInv, "group 'g' has member 'zzz', which is not a node"), badInv.toString)
+    check(
+      "duplicate node and group names, a shared cluster_ip, a member that is not a node",
+      has(badInv, "node name 'a' is used twice") && has(
+        badInv,
+        "cluster_ip 10.1.1.5 is on both 'a' and 'b'"
+      ) &&
+        has(badInv, "group name 'g' is used twice") && has(
+          badInv,
+          "group 'g' has member 'zzz', which is not a node"
+        ),
+      badInv.toString
+    )
 
-    val noDir = ValidateSchemas.check("schemas", "inventory.yaml", "no-such-directory", Nil)
-    check("a config directory that is not there is an error", has(noDir, "cannot list the config directory"), noDir.toString)
-    check("a location that is not a file cannot be read",
-      ValidateSchemas.check("schemas", "https://example.com/inventory.yaml", "config", Nil).left.exists(_.contains("files only")))
-    check("a missing schema directory cannot run",
-      ValidateSchemas.check("no-schemas", "inventory.yaml", "config", Nil).isLeft)
+    val noDir = ValidateSchemas.check(
+      "schemas",
+      "inventory.yaml",
+      "no-such-directory",
+      Nil
+    )
+    check(
+      "a config directory that is not there is an error",
+      has(noDir, "cannot list the config directory"),
+      noDir.toString
+    )
+    check(
+      "a location that is not a file cannot be read",
+      ValidateSchemas
+        .check("schemas", "https://example.com/inventory.yaml", "config", Nil)
+        .left
+        .exists(_.contains("files only"))
+    )
+    check(
+      "a missing schema directory cannot run",
+      ValidateSchemas
+        .check("no-schemas", "inventory.yaml", "config", Nil)
+        .isLeft
+    )
 
-    if Files.exists(java.nio.file.Paths.get("inventory.yaml")) && Files.isDirectory(java.nio.file.Paths.get("config")) then
-      val repo = ValidateSchemas.check("schemas", "inventory.yaml", "config", Nil)
-      check("the repository's own inventory and configs are clean",
-        repo.exists(o => o.errors == 0 && o.warnings == 0 && o.checked > 0), repo.map(_.lines).toString)
+    if Files.exists(java.nio.file.Paths.get("inventory.yaml")) && Files
+        .isDirectory(java.nio.file.Paths.get("config"))
+    then
+      val repo =
+        ValidateSchemas.check("schemas", "inventory.yaml", "config", Nil)
+      check(
+        "the repository's own inventory and configs are clean",
+        repo.exists(o => o.errors == 0 && o.warnings == 0 && o.checked > 0),
+        repo.map(_.lines).toString
+      )
 
   def main(args: Array[String]): Unit =
     schemaTests()

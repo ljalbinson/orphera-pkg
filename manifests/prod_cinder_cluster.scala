@@ -37,7 +37,9 @@ import orphera.orchestrator.conf.*
 //   - The Ceph pool is `prod-volumes` and the cephx user `client.prod-cinder`, so the lab's own
 //     Cinder and this one cannot touch each other's volumes.
 object prod_cinder_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -58,10 +60,16 @@ object prod_cinder_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -129,7 +137,8 @@ object prod_cinder_cluster extends OrpheraApply:
       ),
       env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
       capabilities = capabilities,
-      description = Some(s"Cinder ($service) for the prod cloud managed by Orphera"),
+      description =
+        Some(s"Cinder ($service) for the prod cloud managed by Orphera"),
       after = List("orphera-rabbitmq.service", "orphera-etcd.service")
     )
   private val serviceNames =
@@ -157,7 +166,9 @@ object prod_cinder_cluster extends OrpheraApply:
     members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
+      .map((_, ip) =>
+        s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}"
+      )
       .mkString(",") + "/"
 
   private def cinderConf(ip: String): ConfFile =
@@ -187,7 +198,11 @@ object prod_cinder_cluster extends OrpheraApply:
       ("keystone_authtoken", "memcached_servers", memcachedServers),
       ("oslo_concurrency", "lock_path", "/var/lib/cinder/tmp"),
       ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
-      ("coordination", "backend_url", s"etcd3+http://$vip:${ProdSite.etcdClientPort}"),
+      (
+        "coordination",
+        "backend_url",
+        s"etcd3+http://$vip:${ProdSite.etcdClientPort}"
+      ),
       ("ceph", "volume_driver", "cinder.volume.drivers.rbd.RBDDriver"),
       ("ceph", "volume_backend_name", "ceph"),
       ("ceph", "rbd_pool", cephPool),
@@ -295,7 +310,9 @@ object prod_cinder_cluster extends OrpheraApply:
        |$cinderManage db sync
        |echo "cinder database synced"""".stripMargin
   private val dbStamp =
-    Resource.sha256(dbSyncScript + cinderConfText(members.toMap.apply(initNode)))
+    Resource.sha256(
+      dbSyncScript + cinderConfText(members.toMap.apply(initNode))
+    )
 
   // True when the cinder database, queried as the cinder user through the VIP, has the
   // `volumes` table (the image's own Python, which has pymysql).
@@ -413,7 +430,9 @@ object prod_cinder_cluster extends OrpheraApply:
       val dirRes = directory(dir, mode = "0755")
       val conf = secretFile(
         s"$dir/cinder.conf",
-        Secret(confText), // it holds the database, message bus and service passwords
+        Secret(
+          confText
+        ), // it holds the database, message bus and service passwords
         mode = "0640",
         owner = "root",
         group = "root"

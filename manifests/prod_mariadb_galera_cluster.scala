@@ -61,17 +61,21 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // and by explicitly stopping mariadb before writing config and
 // (re)starting it either way.
 object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def galeraCluster: String = site.str("PROD_GALERA_CLUSTER")
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
     def controlIps: List[String] = controlNodes.map(_._2)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
 
   // Test-only hardcoded credential for Galera's own cross-node SST
   // (State Snapshot Transfer) connection — this project has no secrets
@@ -261,8 +265,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
     """SIZE=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" 2>/dev/null | awk '{print $2}')
       |STATUS=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_cluster_status'" 2>/dev/null | awk '{print $2}')
       |READY=$(mariadb -N -e "SHOW STATUS LIKE 'wsrep_ready'" 2>/dev/null | awk '{print $2}')
-      |[ "$SIZE" = "@@N@@" ] && [ "$STATUS" = "Primary" ] && [ "$READY" = "ON" ]"""
-      .stripMargin
+      |[ "$SIZE" = "@@N@@" ] && [ "$STATUS" = "Primary" ] && [ "$READY" = "ON" ]""".stripMargin
       .replace("@@N@@", nodeNames.size.toString)
 
   private val printClusterStatusScript =

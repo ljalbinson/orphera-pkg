@@ -35,7 +35,9 @@ import orphera.orchestrator.conf.*
 //     the secret store; tokens and Nova's own cache use the three memcached servers.
 //   - No metadata API: instances use a config drive.
 object prod_nova_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -52,10 +54,16 @@ object prod_nova_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -110,7 +118,8 @@ object prod_nova_cluster extends OrpheraApply:
         Mount(stateDir, "/var/lib/nova", Access.ReadWrite)
       ),
       env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
-      description = Some(s"Nova ($service) for the prod cloud managed by Orphera"),
+      description =
+        Some(s"Nova ($service) for the prod cloud managed by Orphera"),
       after = List("orphera-rabbitmq.service")
     )
   private val serviceNames =
@@ -130,7 +139,9 @@ object prod_nova_cluster extends OrpheraApply:
     members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
+      .map((_, ip) =>
+        s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}"
+      )
       .mkString(",") + "/"
 
   private def novaConf(ip: String): ConfFile =
@@ -409,7 +420,9 @@ object prod_nova_cluster extends OrpheraApply:
       val dirRes = directory(dir, mode = "0755")
       val conf = secretFile(
         s"$dir/nova.conf",
-        Secret(novaConfText), // it holds the database, message bus and service passwords
+        Secret(
+          novaConfText
+        ), // it holds the database, message bus and service passwords
         mode = "0640",
         owner = "root",
         group = "root"

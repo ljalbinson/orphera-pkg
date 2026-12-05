@@ -36,7 +36,9 @@ import orphera.orchestrator.conf.*
 //   /usr/local/sbin/orphera-compute-api report      this node's nova-compute is up and its OVS agent alive
 //   /usr/local/sbin/orphera-compute-api hypervisors  every hypervisor Nova knows
 object prod_nova_compute extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -54,7 +56,10 @@ object prod_nova_compute extends OrpheraApply:
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def computeNodes: List[(String, String)] = site.nodes("PROD_COMPUTE_NODES")
     def controlIps: List[String] = controlNodes.map(_._2)
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -123,7 +128,8 @@ object prod_nova_compute extends OrpheraApply:
     env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
     privileged = true,
     hostPid = true,
-    description = Some("Nova (nova-compute) for the prod cloud managed by Orphera"),
+    description =
+      Some("Nova (nova-compute) for the prod cloud managed by Orphera"),
     after = List("openvswitch-switch.service", "libvirtd.service"),
     wants = List("libvirtd.service"),
     stopGraceSeconds = 60,
@@ -149,8 +155,9 @@ object prod_nova_compute extends OrpheraApply:
     env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
     privileged = true,
     hostPid = true,
-    description =
-      Some("Neutron (neutron-openvswitch-agent) for the prod cloud managed by Orphera"),
+    description = Some(
+      "Neutron (neutron-openvswitch-agent) for the prod cloud managed by Orphera"
+    ),
     after = List("openvswitch-switch.service"),
     preStart = List(
       "/bin/sh -c 'mkdir -p /run/netns && (mountpoint -q /run/netns || mount --bind /run/netns /run/netns) && mount --make-rshared /run/netns'"
@@ -235,7 +242,9 @@ object prod_nova_compute extends OrpheraApply:
 
   private val transportUrl =
     "rabbit://" + rabbitHosts
-      .map(ip => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
+      .map(ip =>
+        s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}"
+      )
       .mkString(",") + "/"
 
   // The host name is what Nova and Neutron both use as the binding host, so it is set explicitly and

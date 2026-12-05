@@ -41,7 +41,9 @@ import orphera.orchestrator.conf.*
 //     [designate] section (the `neutron` service user, through the VIP's port 9001). Apply
 //     Designate first; this file restarts Neutron when it changes.
 object prod_neutron_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -60,14 +62,21 @@ object prod_neutron_cluster extends OrpheraApply:
     def memcachedPort: Int = port("PROD_PORT_MEMCACHED")
     def rabbitPort: Int = port("PROD_PORT_RABBIT")
     private def port(key: String): Int = site.int(key, 1, 65535)
+
     /** The cloud's DNS zone, with the final dot. */
     def zone: String = s"$vipName."
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -139,7 +148,8 @@ object prod_neutron_cluster extends OrpheraApply:
       env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
       privileged = agent,
       hostPid = agent,
-      description = Some(s"Neutron ($service) for the prod cloud managed by Orphera"),
+      description =
+        Some(s"Neutron ($service) for the prod cloud managed by Orphera"),
       after = List("openvswitch-switch.service", "orphera-rabbitmq.service"),
       preStart =
         if agent then
@@ -190,7 +200,9 @@ object prod_neutron_cluster extends OrpheraApply:
     members.map((_, ip) => s"$ip:${ProdSite.memcachedPort}").mkString(",")
   private val transportUrl =
     "rabbit://" + members
-      .map((_, ip) => s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}")
+      .map((_, ip) =>
+        s"${ProdSite.rabbitUser}:${rabbitPassword.reveal}@$ip:${ProdSite.rabbitPort}"
+      )
       .mkString(",") + "/"
 
   private def neutronConf(ip: String): ConfFile =
@@ -539,7 +551,9 @@ object prod_neutron_cluster extends OrpheraApply:
       val dirRes = directory(dir, mode = "0755")
       val conf = secretFile(
         s"$dir/neutron.conf",
-        Secret(neutronConfText), // it holds the database, message bus and service passwords
+        Secret(
+          neutronConfText
+        ), // it holds the database, message bus and service passwords
         mode = "0640",
         owner = "root",
         group = "root"

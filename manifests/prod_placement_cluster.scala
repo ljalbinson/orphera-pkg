@@ -30,7 +30,9 @@ import orphera.orchestrator.conf.*
 //     names that address, with the prod CA from the secret store (no fetch from the network).
 //   - keystonemiddleware caches tokens in the three memcached servers.
 object prod_placement_cluster extends OrpheraApply:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -44,10 +46,16 @@ object prod_placement_cluster extends OrpheraApply:
     private def port(key: String): Int = site.int(key, 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-    /** Keystone as the services reach it: the VIP, with the TLS the prod CA signs. */
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
+
+    /** Keystone as the services reach it: the VIP, with the TLS the prod CA
+      * signs.
+      */
     def keystoneUrl: String = s"https://$vip:$keystonePort"
 
   import Resources.*
@@ -98,7 +106,8 @@ object prod_placement_cluster extends OrpheraApply:
   )
   private val apiImage = placementApi.image.ref
 
-  private val hostPackages = List("podman", "curl", "ca-certificates", "python3")
+  private val hostPackages =
+    List("podman", "curl", "ca-certificates", "python3")
 
   private val placementCatalogue: Catalogue =
     Catalogues.load("placement-api", Set("keystone_authtoken"))
@@ -127,7 +136,11 @@ object prod_placement_cluster extends OrpheraApply:
         ("keystone_authtoken", "project_name", Value.Str("service")),
         ("keystone_authtoken", "username", Value.Str("placement")),
         ("keystone_authtoken", "password", Value.Str(placementPassword.reveal)),
-        ("keystone_authtoken", "cafile", Value.Str("/etc/placement/ssl/ca.crt")),
+        (
+          "keystone_authtoken",
+          "cafile",
+          Value.Str("/etc/placement/ssl/ca.crt")
+        ),
         ("keystone_authtoken", "memcached_servers", Value.Str(memcachedServers))
       )
       .fold(
@@ -318,8 +331,10 @@ if __name__ == '__main__':
       owner = "root",
       group = "root"
     ).after(apiDirectory).notifies(unitService)
-    val ca = file(caCert, caPem.reveal, mode = "0644", owner = "root", group = "root")
-      .after(apiDirectory).notifies(unitService)
+    val ca =
+      file(caCert, caPem.reveal, mode = "0644", owner = "root", group = "root")
+        .after(apiDirectory)
+        .notifies(unitService)
     val kollaFiles = command(
       "write the Apache vhost and Kolla config.json",
       kollaConfigScript(apiDir, ip),
@@ -384,6 +399,18 @@ if __name__ == '__main__':
       else Nil
 
     tools ++ List(
-      mirrorDir, mirror, pulled, apiDirectory, logDirectory, stateDirectory,
-      conf, ca, kollaFiles
-    ) ++ syncStep ++ List(unitFile, running, helperFile, answering) ++ registration
+      mirrorDir,
+      mirror,
+      pulled,
+      apiDirectory,
+      logDirectory,
+      stateDirectory,
+      conf,
+      ca,
+      kollaFiles
+    ) ++ syncStep ++ List(
+      unitFile,
+      running,
+      helperFile,
+      answering
+    ) ++ registration

@@ -46,9 +46,8 @@ object RunLocalCheck:
       resolve: String => Option[String] = h => Some(h)
   ): (ExitCode, List[RunLocal.Result], List[String]) =
     val lines = new ConcurrentLinkedQueue[String]()
-    val targets = names.zipWithIndex.map((n, i) =>
-      Target(n, s"10.0.0.${i + 1}")
-    )
+    val targets =
+      names.zipWithIndex.map((n, i) => Target(n, s"10.0.0.${i + 1}"))
     val (code, results) = RunLocal
       .run(
         command,
@@ -118,7 +117,9 @@ object RunLocalCheck:
     check(
       "--nodes after the command is still the selection, as the group expansion puts it",
       Cli.parse(List("run-local", "--", "true", "--nodes", "a,c")) ==
-        Right(Command.RunLocal(List("true"), Some(List("a", "c")), 1, false, 60))
+        Right(
+          Command.RunLocal(List("true"), Some(List("a", "c")), 1, false, 60)
+        )
     )
     check("no command is refused", Cli.parse(List("run-local")).isLeft)
     check(
@@ -153,7 +154,15 @@ object RunLocalCheck:
     check(
       "--node-groups and --exclude-nodes work as for run",
       Cli.expandNodeGroups(
-        List("run-local", "--node-groups", "g", "--exclude-nodes", "b", "--", "true"),
+        List(
+          "run-local",
+          "--node-groups",
+          "g",
+          "--exclude-nodes",
+          "b",
+          "--",
+          "true"
+        ),
         List(Group("g", List("a", "b", "c"))),
         List("a", "b", "c")
       ) == Right(
@@ -161,7 +170,15 @@ object RunLocalCheck:
       ),
       Cli
         .expandNodeGroups(
-          List("run-local", "--node-groups", "g", "--exclude-nodes", "b", "--", "true"),
+          List(
+            "run-local",
+            "--node-groups",
+            "g",
+            "--exclude-nodes",
+            "b",
+            "--",
+            "true"
+          ),
           List(Group("g", List("a", "b", "c"))),
           List("a", "b", "c")
         )
@@ -312,9 +329,12 @@ object RunLocalCheck:
       )
       check(
         "a host that does not resolve fails that node and stops the rest",
-        code7 == ExitCode.Error && res7.map(_.ended).headOption.contains(
-          Ended.Succeeded
-        ) && res7.lastOption.exists(
+        code7 == ExitCode.Error && res7
+          .map(_.ended)
+          .headOption
+          .contains(
+            Ended.Succeeded
+          ) && res7.lastOption.exists(
           _.ended == Ended.NotStarted("cannot resolve 10.0.0.2")
         ),
         res7.toString

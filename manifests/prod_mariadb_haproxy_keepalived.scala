@@ -67,7 +67,9 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // comment for the full story, including the first (masking-bug) fix that
 // had to land before this second, real one could even be seen clearly.
 object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
-  /** The prod cloud's names, addresses and ports: config/prod-site.env, which utils/prod-*.sh read too. */
+  /** The prod cloud's names, addresses and ports: config/prod-site.env, which
+    * utils/prod-*.sh read too.
+    */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def vip: String = site.str("PROD_VIP")
@@ -88,10 +90,12 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     def vipPrefix: Int = site.int("PROD_VIP_PREFIX", 1, 32)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def controlNames: List[String] = controlNodes.map(_._1)
+
     /** The node that does the one-writer steps. */
     def initNode: String =
-      site.get("PROD_INIT_NODE").getOrElse(controlNames.headOption.getOrElse(""))
-
+      site
+        .get("PROD_INIT_NODE")
+        .getOrElse(controlNames.headOption.getOrElse(""))
 
   private val vip = ProdSite.vip
 
@@ -558,7 +562,10 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   private val nodeNamesText = ProdSite.controlNames.mkString(", ")
   // The other control nodes' addresses, for the arping (this node's own MAC comes from sysfs).
   private val peerIps =
-    ProdSite.controlNames.drop(1).map(n => s"{{nodes.$n.cluster_ip}}").mkString(" ")
+    ProdSite.controlNames
+      .drop(1)
+      .map(n => s"{{nodes.$n.cluster_ip}}")
+      .mkString(" ")
 
   private val vipFreeScript =
     s"""IFACE=$$(ip -4 route show default | awk '{print $$5; exit}')
@@ -589,74 +596,79 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     }
 
   private val beforeKeepalived: List[Stage] = List(
-      stage("install-haproxy-keepalived", ProdSite.controlNames*)
-        .task("install haproxy, keepalived")(
-          Task.Install(
-            packages = List("haproxy", "keepalived", "iputils-arping"),
-            updateCache = true
-          )
+    stage("install-haproxy-keepalived", ProdSite.controlNames*)
+      .task("install haproxy, keepalived")(
+        Task.Install(
+          packages = List("haproxy", "keepalived", "iputils-arping"),
+          updateCache = true
         )
-        .build,
+      )
+      .build,
 
-      stage("check-vip-not-in-use", ProdSite.initNode)
-        .task(s"check that nothing outside the cluster answers for $vip")(
-          Task.RunCommand(List("sh", "-c", vipFreeScript))
-        )
-        .build,
+    stage("check-vip-not-in-use", ProdSite.initNode)
+      .task(s"check that nothing outside the cluster answers for $vip")(
+        Task.RunCommand(List("sh", "-c", vipFreeScript))
+      )
+      .build,
 
-      // prod0 only — replicates to prod1/prod2 automatically via Galera, see
-      // the comment above clustercheckUserPlan.
-      stage("create-clustercheck-user", ProdSite.initNode)
-        .task("create the clustercheck MariaDB user (replicates cluster-wide)")(
-          Task.Apply(clustercheckUserPlan)
-        )
-        .build,
+    // prod0 only — replicates to prod1/prod2 automatically via Galera, see
+    // the comment above clustercheckUserPlan.
+    stage("create-clustercheck-user", ProdSite.initNode)
+      .task("create the clustercheck MariaDB user (replicates cluster-wide)")(
+        Task.Apply(clustercheckUserPlan)
+      )
+      .build,
 
-      stage("write-clustercheck-healthcheck", ProdSite.controlNames*)
-        .task("install the :9200 clustercheck health-check endpoint")(
-          Task.Apply(clustercheckPlan)
-        )
-        .build,
+    stage("write-clustercheck-healthcheck", ProdSite.controlNames*)
+      .task("install the :9200 clustercheck health-check endpoint")(
+        Task.Apply(clustercheckPlan)
+      )
+      .build,
 
-      stage("write-haproxy-config", ProdSite.controlNames*)
-        .task("allow binding the VIP before this node holds it")(
-          Task.Apply(nonlocalBindPlan)
-        )
-        .task("write /etc/haproxy/haproxy.cfg and (re)start haproxy")(
-          Task.Apply(haproxyPlan)
-        )
-        .build,
+    stage("write-haproxy-config", ProdSite.controlNames*)
+      .task("allow binding the VIP before this node holds it")(
+        Task.Apply(nonlocalBindPlan)
+      )
+      .task("write /etc/haproxy/haproxy.cfg and (re)start haproxy")(
+        Task.Apply(haproxyPlan)
+      )
+      .build
 
-      // Three separate single-node stages — see keepalivedPlan's
-      // own comment for why this can't be one shared stage like the two
-      // above.
+    // Three separate single-node stages — see keepalivedPlan's
+    // own comment for why this can't be one shared stage like the two
+    // above.
   )
 
   private val afterKeepalived: List[Stage] = List(
-      stage("confirm-ha-frontend", ProdSite.controlNames.drop(1).headOption.getOrElse(ProdSite.initNode))
-        .waitFor(
-          HealthCheck.Quorum(
-            nodes = ProdSite.controlNames,
-            command = List("sh", "-c", vipHeldScript),
-            requiredCount = 1,
-            pollIntervalSeconds = 5,
-            timeoutSeconds = 60
-          )
+    stage(
+      "confirm-ha-frontend",
+      ProdSite.controlNames.drop(1).headOption.getOrElse(ProdSite.initNode)
+    )
+      .waitFor(
+        HealthCheck.Quorum(
+          nodes = ProdSite.controlNames,
+          command = List("sh", "-c", vipHeldScript),
+          requiredCount = 1,
+          pollIntervalSeconds = 5,
+          timeoutSeconds = 60
         )
-        .task("print which node currently holds the VIP")(
-          Task.RunCommand(List("sh", "-c", printVipHolderScript))
+      )
+      .task("print which node currently holds the VIP")(
+        Task.RunCommand(List("sh", "-c", printVipHolderScript))
+      )
+      .task(
+        s"connect through the VIP ($vip:${ProdSite.mysqlPort}) and confirm a response"
+      )(
+        Task.RunCommand(List("sh", "-c", vipConnectivityScript))
+      )
+      .task("ha frontend confirmed")(
+        Task.Debug(
+          s"MariaDB Galera cluster is now fronted by haproxy+keepalived on $vip: " +
+            "one node holds the VIP, haproxy routes writes to a single primary " +
+            "and reads round-robin across all three, each gated on wsrep_local_state=4 (Synced)."
         )
-        .task(s"connect through the VIP ($vip:${ProdSite.mysqlPort}) and confirm a response")(
-          Task.RunCommand(List("sh", "-c", vipConnectivityScript))
-        )
-        .task("ha frontend confirmed")(
-          Task.Debug(
-            s"MariaDB Galera cluster is now fronted by haproxy+keepalived on $vip: " +
-              "one node holds the VIP, haproxy routes writes to a single primary " +
-              "and reads round-robin across all three, each gated on wsrep_local_state=4 (Synced)."
-          )
-        )
-        .build
+      )
+      .build
   )
 
   val playbook: ClusterPlaybook =

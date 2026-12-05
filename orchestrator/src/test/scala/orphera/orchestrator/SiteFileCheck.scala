@@ -99,19 +99,40 @@ object SiteFileCheck:
     val f = file.toOption
     check("a site file is made from text", f.isDefined, file.toString)
     check("str gives a value", f.exists(_.str("PROD_PORT") == "8080"))
-    check("get gives None for a missing key", f.exists(_.get("PROD_NO").isEmpty))
-    check("int gives a number in range", f.exists(_.int("PROD_PORT", 1, 65535) == 8080))
-    check("words and nodes read lists", f.exists(x =>
-      x.words("PROD_WORDS") == List("x", "y") &&
-        x.nodes("PROD_NODES") == List(("a", "1.1.1.1"), ("b", "2.2.2.2"))))
+    check(
+      "get gives None for a missing key",
+      f.exists(_.get("PROD_NO").isEmpty)
+    )
+    check(
+      "int gives a number in range",
+      f.exists(_.int("PROD_PORT", 1, 65535) == 8080)
+    )
+    check(
+      "words and nodes read lists",
+      f.exists(x =>
+        x.words("PROD_WORDS") == List("x", "y") &&
+          x.nodes("PROD_NODES") == List(("a", "1.1.1.1"), ("b", "2.2.2.2"))
+      )
+    )
     val missing = f.map(x => Try(x.str("PROD_NO")))
     check(
       "a missing key stops with the file and the key named",
-      missing.exists(_.failed.toOption.exists(e =>
-        e.isInstanceOf[IllegalStateException] && e.getMessage.contains("test.env") && e.getMessage.contains("PROD_NO")))
+      missing.exists(
+        _.failed.toOption.exists(e =>
+          e.isInstanceOf[IllegalStateException] && e.getMessage.contains(
+            "test.env"
+          ) && e.getMessage.contains("PROD_NO")
+        )
+      )
     )
-    check("a number out of range stops", f.exists(x => Try(x.int("PROD_BIG", 1, 65535)).isFailure))
-    check("a non-number stops", f.exists(x => Try(x.int("PROD_NODES", 1, 65535)).isFailure))
+    check(
+      "a number out of range stops",
+      f.exists(x => Try(x.int("PROD_BIG", 1, 65535)).isFailure)
+    )
+    check(
+      "a non-number stops",
+      f.exists(x => Try(x.int("PROD_NODES", 1, 65535)).isFailure)
+    )
     check("a bad file is an Left", SiteFile.fromText("t", "x").isLeft)
 
     if failures > 0 then
