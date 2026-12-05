@@ -296,9 +296,16 @@ object prod_trove_cluster extends OrpheraApply:
 
   // trove-manage runs in a one-off container with trove.conf bind-mounted (entrypoint overridden, so
   // kolla_set_configs does not run).
+  // The sync connects to this node's own MariaDB, not through the VIP: the first build's sync was cut when
+  // the health check of prod0 failed for 9 s during an ALTER TABLE, and haproxy closed the sessions of the
+  // write backend (the 149 of every service on prod0).
+  private val initIp = members.collectFirst { case (`initNode`, ip) => ip }.getOrElse("")
   private val dbSyncScript =
     s"""set -e
-       |podman run --rm --network host --user root --entrypoint trove-manage -v $srcDir/trove.conf:/etc/trove/trove.conf:ro,z -v $logDir:/var/log/kolla/trove:z -v $hostCaBundle:$hostCaBundle:ro -e REQUESTS_CA_BUNDLE=$hostCaBundle $apiImage --config-file /etc/trove/trove.conf db_sync
+       |conf=$stateDir/trove-sync.conf
+       |trap 'rm -f "$$conf"' EXIT
+       |(umask 077; sed 's#@$vip:#@$initIp:#' $srcDir/trove.conf > "$$conf")
+       |podman run --rm --network host --user root --entrypoint trove-manage -v "$$conf":/etc/trove/trove.conf:ro,z -v $logDir:/var/log/kolla/trove:z -v $hostCaBundle:$hostCaBundle:ro -e REQUESTS_CA_BUNDLE=$hostCaBundle $apiImage --config-file /etc/trove/trove.conf db_sync
        |echo "trove database synced"""".stripMargin
 
   // Runs a Python snippet in the trove-api image, with its own interpreter (the one named on the first line
