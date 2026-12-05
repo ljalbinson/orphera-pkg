@@ -16,7 +16,7 @@ import io.grpc.{Status, StatusRuntimeException}
   * `ORPHERA_NEVER_REBOOT_FILE`), and its agent refuses `TriggerReboot` and
   * `TriggerShutdown` while the file exists. The file is looked at on every
   * request, so creating or removing it needs no agent restart.
-  * `utils/sync-never-reboot.py` creates it from the inventory.
+  * `utils/sync-never-reboot.sh` creates it from the inventory.
   */
 object NeverReboot:
   val DefaultMarker: String = "/etc/orphera-agent/never-reboot"

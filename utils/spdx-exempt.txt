@@ -1,6 +1,6 @@
 # Files that carry no SPDX header: data, documentation, and formats with no comment syntax.
 # The repository LICENSE (Apache-2.0) covers them. One glob per line: `*` matches within a
-# directory, `**` matches across directories. Checked by utils/spdx.py (make check-spdx).
+# directory, `**` matches across directories. Checked by utils/spdx.sh (make check-spdx).
 
 # this list
 utils/spdx-exempt.txt

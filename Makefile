@@ -112,9 +112,9 @@ reload:
 # Counts the source in the repository: files git tracks, plus new ones not yet added, and never what .gitignore
 # excludes (the package staging trees pkg/, pkg-cli/ and pkg-cli-rpm/ hold copies of the manifests, and build output
 # is elsewhere). The protobuf-generated Go in internal/pb/ is left out. Prints one table of the Scala, Go, Python and shell
-# source, by part: raw lines and lines without comments and blanks (utils/count-lines.py).
+# source, by part: raw lines and lines without comments and blanks (utils/count-lines.sh).
 lines:
-	git ls-files -co --exclude-standard | grep -v '/internal/pb/' | python3 utils/count-lines.py
+	git ls-files -co --exclude-standard | grep -v '/internal/pb/' | utils/count-lines.sh
 
 deploy-agents:
 	sbt "orchestrator/runMain orphera.orchestrator.Main deploy-agent --agent orphera-agent_$(VERSION)_amd64.deb"
@@ -214,7 +214,12 @@ gh-check:
 	gh run list --limit 1
 
 check-spdx:
-	utils/spdx.py --check
+	utils/spdx.sh --check
+
+# Tests of utils/spdx.sh and utils/sync-never-reboot.sh (a scratch repository and a stand-in orphera).
+check-shell-tools:
+	utils/test-spdx.sh
+	utils/test-sync-never-reboot.sh
 
 # Fails if a tracked file holds a lab password, a quoted cephx key or a private key.
 check-secrets:
@@ -327,7 +332,7 @@ clean:
 	rm -f orphera-agent_*_amd64.deb orphera-agent-*.rpm
 
 test:
-	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
+	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.SlimCatalogueCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
 
 assembly:
 	sbt agent/assembly

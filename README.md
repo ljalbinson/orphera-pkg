@@ -513,7 +513,7 @@ The inventory is read by the `orphera` command, so only a current `orphera` obey
 straight to the host. For a host that must stay up, the agent can refuse as well. An agent whose host has the file
 `/etc/orphera-agent/never-reboot` (or the path in `ORPHERA_NEVER_REBOOT_FILE`) answers a reboot or shutdown request with
 `FAILED_PRECONDITION`, whichever `orphera` sent it. It checks the file on every request, so creating or removing it
-needs no restart. `utils/sync-never-reboot.py` creates the file on every host the inventory protects (same rule: the
+needs no restart. `utils/sync-never-reboot.sh` creates the file on every host the inventory protects (same rule: the
 node, or a group it is in); it shows what it would do unless given `--apply`, and `--prune` also removes the file from
 hosts that are no longer protected. The agent must be a build that has the check: deploy it first, then run the script.
 An older agent ignores the file.
@@ -2233,7 +2233,7 @@ the image itself declares:
 - `catalogues/<project>-2025.1-ubuntu-noble.json` is the output of
   `oslo-config-generator --format json` run inside the Kolla image
   (`manifests/dump_oslo_options.sh <image> [tag] [outdir]`, then
-  `manifests/slim_catalogue.py in out` to drop the help text). Catalogues
+  `orphera slim-catalogue in out` to drop the help text). Catalogues
   exist for placement-api, keystone, glance, cinder, nova and neutron.
   `ORPHERA_CATALOGUES` names another directory.
 - `Catalogues.load("glance", Set("ceph"))` loads one; `ConfFile.text(path,

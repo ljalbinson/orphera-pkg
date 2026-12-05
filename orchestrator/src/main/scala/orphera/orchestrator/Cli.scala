@@ -1673,6 +1673,10 @@ object Cli:
       |                      JSON schemas, then the rules a schema cannot state
       |                      (unique names, group members, hypervisors, addresses);
       |                      read-only, nothing is sent to a node
+      |  slim-catalogue    <dump.json> <out.json>
+      |                    — shrinks an oslo-config-generator JSON dump to what the
+      |                      catalogue loader reads (drops the help text); reads and
+      |                      writes files here, nothing is sent to a node
       |  init-ca           [--days 3650] [--name "Orphera CA"]
       |                    — makes the certificate authority (ca.crt, ca.key) in
       |                      ORPHERA_CERTS_DIR that signs each node's certificate,

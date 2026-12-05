@@ -57,6 +57,9 @@ object Main extends IOApp:
       case "ilo" :: rest =>
         IO.blocking(IloTool.run(rest))
           .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)
+      case "slim-catalogue" :: rest =>
+        IO.blocking(conf.SlimCatalogue.run(rest))
+          .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)
       case "validate-schemas" :: rest =>
         IO.blocking(ValidateSchemas.run(rest))
           .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)

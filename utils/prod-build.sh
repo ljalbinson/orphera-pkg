@@ -146,7 +146,7 @@ vip_up() { local p; for p in "$@"; do check "the VIP $PROD_VIP answers on port $
 
 preflight() {
   log "preflight: the site file agrees with inventory.yaml and config/"
-  utils/prod-site-check.sh || die "config/prod-site.env disagrees with inventory.yaml or config/ (see above)"
+  utils/prod-site-check.sh || die "the prod site file disagrees with the inventory or the VM configs (see above)"
   command -v orphera >/dev/null || die "orphera is not in PATH"
   orphera secrets list >/dev/null 2>&1 || die "the secret store does not answer (orphera secrets init?)"
   local n

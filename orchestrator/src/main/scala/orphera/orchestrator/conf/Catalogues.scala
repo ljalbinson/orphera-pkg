@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 
 /** Loads a project's `Catalogue` from `catalogues/<project>-<release>.json`,
   * made by `manifests/dump_oslo_options.sh` and slimmed by
-  * `manifests/slim_catalogue.py`. The directory is `catalogues` in the working
+  * `orphera slim-catalogue`. The directory is `catalogues` in the working
   * directory, or `$ORPHERA_CATALOGUES`.
   *
   * `openSections` are sections that also take options the image does not
@@ -32,7 +32,7 @@ object Catalogues:
     val file = from.resolve(s"$project-$Release.json")
     if !Files.exists(file) then
       throw new RuntimeException(
-        s"$file not found: run manifests/dump_oslo_options.sh <image> on a node, slim it with manifests/slim_catalogue.py, " +
+        s"$file not found: run manifests/dump_oslo_options.sh <image> on a node, slim it with `orphera slim-catalogue`, " +
           "and put it there (or set ORPHERA_CATALOGUES)"
       )
     OsloJson

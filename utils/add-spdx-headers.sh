@@ -7,11 +7,11 @@
 #   utils/add-spdx-headers.sh MIT          # another identifier
 #   utils/add-spdx-headers.sh --dry-run    # list what would change
 #
-# The work is done by utils/spdx.py, which also has --check. Files that cannot carry a
+# The work is done by utils/spdx.sh, which also has --check. Files that cannot carry a
 # comment are listed in utils/spdx-exempt.txt.
 set -eu
 here=$(dirname "$0")
 case "${1:-}" in
-  --dry-run) exec python3 "$here/spdx.py" --dry-run ;;
-  *) exec python3 "$here/spdx.py" --apply "$@" ;;
+  --dry-run) exec "$here/spdx.sh" --dry-run ;;
+  *) exec "$here/spdx.sh" --apply "$@" ;;
 esac

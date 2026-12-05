@@ -826,7 +826,7 @@ own build first (K37), and agents can refuse on their own.
 
 ### K37. Agent-side `never-reboot` marker; release 0.1.199 - PASSED on tst20 and rolled out to the hypervisors (2026-10-21)
 An agent refuses `TriggerReboot` and `TriggerShutdown` with `FAILED_PRECONDITION` while its host has
-`/etc/orphera-agent/never-reboot` (`NeverReboot.scala`, `Rebooter`, `Shutdowner`); `utils/sync-never-reboot.py` creates the file
+`/etc/orphera-agent/never-reboot` (`NeverReboot.scala`, `Rebooter`, `Shutdowner`); `utils/sync-never-reboot.sh` creates the file
 on every host the inventory protects (checked against the real inventory: gs1, gs2, gs3 and st0; and against a stub
 `orphera`). `AgentGuardCheck` (9 checks) is run by `make test`; it never calls the unprotected path. `orphera version` now
 begins with `orphera 0.1.199 (commit 8486e34, committed 2026-10-20T19:38:19+01:00)`. Release 0.1.199 was built and tagged
@@ -836,7 +836,7 @@ tst20` showing 0.1.199, the marker created by hand, `orphera reboot --nodes tst2
 working; their output was not pasted, so the exact refusal text is not recorded. Rollout, checked
 on 2026-10-21: `orphera version` reports 0.1.199 on all 25 nodes (tst0-tst20, gs1-gs3, st0), and
 `ls -l /etc/orphera-agent/never-reboot` on gs1, gs2, gs3 and st0 shows the empty marker file on each (created by
-`utils/sync-never-reboot.py --apply`; gs1 lists the time in UTC, an hour behind the others). Not recorded: a refused
+`utils/sync-never-reboot.sh --apply`; gs1 lists the time in UTC, an hour behind the others). Not recorded: a refused
 reboot or shutdown on one of the hypervisors themselves (the refusal was tested on tst20 only), and the pipeline results.
 
 ### K38. Keycloak on tst26 and Keystone federation - PASSED (2026-10-30), `test_keycloak.sh` 12/12 (d8ce67d, 8852865, eb043df)

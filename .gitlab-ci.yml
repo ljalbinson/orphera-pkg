@@ -29,7 +29,8 @@ before_script:
   stage: build
   script:
     - utils/check-no-secrets.sh
-    - utils/spdx.py --check
+    - utils/spdx.sh --check
+    - make check-shell-tools
     - bash utils/test-shell-sources.sh
     - bash utils/test-check-commands.sh
     - sbt clean compile "scalafixAll --check" test

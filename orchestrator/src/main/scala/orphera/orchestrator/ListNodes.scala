@@ -9,7 +9,10 @@ package orphera.orchestrator
   * exclusion gives the same error here as anywhere else. With no selection it
   * prints every node. `nodes --groups` prints each group instead, as
   * `<group>: <member> <member> ...`; `nodes --groups g1,g2` prints only those
-  * groups (an unknown name is an error).
+  * groups (an unknown name is an error). `nodes --protected` prints the nodes
+  * that must never be rebooted (`never-reboot: true` on the node or on a group
+  * it is in), and `nodes --unprotected` the others, which is what
+  * utils/sync-never-reboot.sh uses.
   *
   * It only reads the inventory and runs on this machine. Its use is scripts
   * that need a group's members, such as utils/vmctl.sh:
@@ -22,7 +25,18 @@ object ListNodes:
 
   val Usage: String =
     "Usage: orphera nodes [--nodes a,b] [--node-groups g1,g2] " +
-      "[--exclude-nodes x,y]\n       orphera nodes --groups [g1,g2]"
+      "[--exclude-nodes x,y]\n       orphera nodes --groups [g1,g2]" +
+      "\n       orphera nodes --protected | --unprotected"
+
+  /** The names of the nodes that are (`wanted` true) or are not protected from
+    * reboots by the rule `orphera reboot` uses, sorted.
+    */
+  def protectedNames(
+      nodes: List[Node],
+      groups: List[Group],
+      wanted: Boolean
+  ): List[String] =
+    nodes.filter(n => Inventory.neverReboot(n, groups) == wanted).map(_.name).sorted
 
   /** The lines `nodes --groups [names]` prints: every group, or only the named
     * ones in the order given. A name that is not a group is an error, as for
@@ -80,6 +94,11 @@ object ListNodes:
           case Left(err) =>
             System.err.println(s"Error: $err")
             2
+      case List(flag @ ("--protected" | "--unprotected"))
+          if allNodes.nonEmpty =>
+        protectedNames(Inventory.all, groups, flag == "--protected")
+          .foreach(println)
+        0
       case _ if allNodes.isEmpty =>
         System.err.println(
           s"Error: no nodes in the inventory (${Locations.inventory})"

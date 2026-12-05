@@ -233,6 +233,30 @@ object InventoryCheck:
       ) ==
         Right(List("b", "c", "d"))
     )
+    val withFlags = List(
+      Node("a", "a.x", neverReboot = true),
+      Node("b", "b.x"),
+      Node("c", "c.x"),
+      Node("d", "d.x")
+    )
+    val flagGroups = List(
+      Group("osds", List("c", "ghost"), neverReboot = true),
+      Group("mons", List("a", "b"))
+    )
+    check(
+      "nodes --protected: the node's own flag and a flagged group's members",
+      ListNodes.protectedNames(withFlags, flagGroups, wanted = true) == List(
+        "a",
+        "c"
+      )
+    )
+    check(
+      "nodes --unprotected is the rest",
+      ListNodes.protectedNames(withFlags, flagGroups, wanted = false) == List(
+        "b",
+        "d"
+      )
+    )
     check(
       "nodes --exclude-nodes alone is every node but those",
       ListNodes.select(List("--exclude-nodes", "a,b"), grp, all4) == Right(
