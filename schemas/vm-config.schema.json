@@ -79,7 +79,7 @@
         "ipaddress": { "$ref": "#/$defs/ipv4" },
         "netmask": { "$ref": "#/$defs/ipv4" },
         "cidr": {
-          "description": "The subnet, such as 10.10.5.0/24. Must agree with ipaddress and netmask (checked by utils/validate-schemas.py).",
+          "description": "The subnet, such as 10.10.5.0/24. Must agree with ipaddress and netmask (checked by orphera validate-schemas).",
           "$ref": "#/$defs/cidr"
         },
         "gateway": { "$ref": "#/$defs/ipv4" },

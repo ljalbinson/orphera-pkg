@@ -127,9 +127,9 @@ check-uptimes:
 
 # Reboots every node in the inventory, hypervisors included, so it refuses to
 # run unless ORPHERA_ALLOW_DESTRUCTIVE=1. To reboot some nodes: orphera reboot --nodes ...
-# Checks inventory.yaml and config/*.yaml against schemas/ (needs python3-jsonschema and python3-yaml).
+# Checks inventory.yaml and config/*.yaml against schemas/ (orphera validate-schemas, in Scala).
 check-schemas:
-	utils/validate-schemas.py
+	sbt "orchestrator/runMain orphera.orchestrator.Main validate-schemas"
 
 # Loads the real inventory and configs into a SQLite copy of the database tables with utils/yaml-to-sql.py, reads them
 # back with utils/sql-to-yaml.py and checks they are equal (needs python3-yaml and python3-jsonschema; no database server).
@@ -327,7 +327,7 @@ clean:
 	rm -f orphera-agent_*_amd64.deb orphera-agent-*.rpm
 
 test:
-	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
+	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
 
 assembly:
 	sbt agent/assembly

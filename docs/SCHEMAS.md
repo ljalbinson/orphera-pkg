@@ -39,7 +39,7 @@ can say which shape it is giving.
 
 ## What a schema cannot say
 
-These are checked by `utils/validate-schemas.py`, after the schema passes:
+These are checked by `orphera validate-schemas`, after the schema passes:
 
 | Rule | Level |
 |---|---|
@@ -59,15 +59,19 @@ These are checked by `utils/validate-schemas.py`, after the schema passes:
 ## Using them
 
 ```
-utils/validate-schemas.py                          # inventory.yaml and config/*.yaml
-utils/validate-schemas.py -I path/inv.yaml -c path/config
-utils/validate-schemas.py config/tst7.yaml         # one config (and the inventory)
-make check-schemas                                 # the same
+orphera validate-schemas                          # inventory.yaml and config/*.yaml
+orphera -I path/inv.yaml -c path/config validate-schemas
+orphera validate-schemas config/tst7.yaml         # one config (and the inventory)
+make check-schemas                                # the same, from the source tree
 ```
 
-It needs `python3-jsonschema` and `python3-yaml` (`apt install python3-jsonschema python3-yaml`), reads files only, and
-exits 1 on any error. It is not part of `make test`, which needs no Python. `hostname` formats are checked only if the
-`fqdn` module is installed.
+The schemas are read from `schemas/` in the current directory, or from `--schemas DIR` / `ORPHERA_SCHEMAS_DIR`. The
+command reads files only (a plain path or a `file:` location), contacts no node and exits 1 on any error (warnings
+alone do not fail it) and 2 when it could not run. It needs no Python. `make test` runs its check program
+(`SchemaCheck`). The JSON Schema checker inside it (`JsonSchema.scala`) supports the keywords these schemas use and
+refuses a schema that uses one it does not know, so a rule is never skipped silently. `hostname` formats are checked
+(letters, digits and hyphens in dot-separated labels); the Python version checked them only if the `fqdn` module was
+installed.
 
 For an editor, a first line makes the YAML language server validate as you type:
 

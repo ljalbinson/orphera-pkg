@@ -1664,6 +1664,11 @@ object Cli:
       |                    — prints each VM config as orphera reads it, from the
       |                      -c / ORPHERA_CONFIG_DIR location (files or mariadb://);
       |                      read-only, nothing is sent to a node
+      |  validate-schemas  [--schemas <dir>] [<config-file>...]
+      |                    — checks the inventory and the config files against the
+      |                      JSON schemas, then the rules a schema cannot state
+      |                      (unique names, group members, hypervisors, addresses);
+      |                      read-only, nothing is sent to a node
       |  init-ca           [--days 3650] [--name "Orphera CA"]
       |                    — makes the certificate authority (ca.crt, ca.key) in
       |                      ORPHERA_CERTS_DIR that signs each node's certificate,

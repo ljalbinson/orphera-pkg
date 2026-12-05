@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/ljalbinson/orphera-pkg/main/schemas/inventory.schema.json",
   "title": "Orphera inventory",
-  "description": "The hosts Orphera manages, and the groups they belong to. Read by InventoryYaml.scala from the location given by -I / ORPHERA_INVENTORY. Rules a schema cannot state (names are unique, group members exist) are in docs/SCHEMAS.md and checked by utils/validate-schemas.py.",
+  "description": "The hosts Orphera manages, and the groups they belong to. Read by InventoryYaml.scala from the location given by -I / ORPHERA_INVENTORY. Rules a schema cannot state (names are unique, group members exist) are in docs/SCHEMAS.md and checked by orphera validate-schemas.",
   "type": "object",
   "required": ["nodes"],
   "additionalProperties": false,
