@@ -29,7 +29,7 @@ rollback, the self-upgrade name check) are carried over.
 
 ## Build and test
 
-Needs Go 1.22 or later.
+Needs Go 1.24 or later (1.24 is the first release whose TLS offers and accepts the post-quantum hybrid key exchange X25519MLKEM768 by default; the `go` line in `go.mod` decides it, and the release workflow builds with that version).
 
 ```sh
 cd agent-go

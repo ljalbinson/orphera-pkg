@@ -1,6 +1,6 @@
 module github.com/ljalbinson/orphera-pkg/agent-go
 
-go 1.22
+go 1.24
 
 require (
 	golang.org/x/sys v0.28.0

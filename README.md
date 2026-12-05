@@ -2443,7 +2443,7 @@ local work is never overwritten), runs `make orpheracli` and the Go agent's `mak
 |---|---|
 | the Scala build | OpenJDK 21 (Ubuntu's; GraalVM is only needed for native-image), sbt from the scala-sbt apt repository |
 | packages | make, dpkg-dev, rpm, openssl |
-| the Go agent | Go 1.22, protobuf-compiler, protoc-gen-go v1.35.2, protoc-gen-go-grpc v1.5.1, staticcheck 2024.1.1 |
+| the Go agent | Go 1.24, protobuf-compiler, protoc-gen-go v1.35.2, protoc-gen-go-grpc v1.5.1, staticcheck 2024.1.1 |
 | running orphera | age, openssh-client, git |
 | `utils/` | python3-venv, mariadb-client, jq, shellcheck |
 

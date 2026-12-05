@@ -12,7 +12,9 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -171,8 +173,9 @@ func ClientCA() (string, bool) { return ClientCAPath, isFile(ClientCAPath) }
 // signed by that CA.
 func ServerTLSConfig(cert tls.Certificate, clientCAFile string) (*tls.Config, error) {
 	conf := &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:       []tls.Certificate{cert},
+		MinVersion:         tls.VersionTLS12,
+		GetConfigForClient: noteKeyExchange,
 	}
 	if clientCAFile == "" {
 		return conf, nil
@@ -188,6 +191,37 @@ func ServerTLSConfig(cert tls.Certificate, clientCAFile string) (*tls.Config, er
 	conf.ClientCAs = pool
 	conf.ClientAuth = tls.RequireAndVerifyClientCert
 	return conf, nil
+}
+
+// kxSeen is what the last client offered: 0 nothing yet, 1 classical groups only,
+// 2 the hybrid post-quantum group X25519MLKEM768.
+var kxSeen atomic.Int32
+
+// noteKeyExchange logs, when it changes, whether a client offers X25519MLKEM768
+// (ML-KEM-768 with X25519, the hybrid key exchange that keeps recorded traffic
+// from being decrypted later by a quantum computer). The Go TLS stack takes it
+// whenever the client offers it, so the line says which kind of key exchange the
+// orchestrator gets: if it says "classical", the orchestrator's TLS library
+// (the BoringSSL in grpc-netty-shaded) does not offer the hybrid group. It
+// changes nothing about the handshake: it returns no configuration of its own.
+func noteKeyExchange(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	offers := slices.Contains(hello.SupportedCurves, tls.X25519MLKEM768)
+	now := int32(1)
+	if offers {
+		now = 2
+	}
+	if kxSeen.Swap(now) != now {
+		from := ""
+		if hello.Conn != nil {
+			from = hello.Conn.RemoteAddr().String() + " "
+		}
+		if offers {
+			log.Printf("tls: %soffers X25519MLKEM768: the key exchange is post-quantum hybrid", from)
+		} else {
+			log.Printf("tls: %sdoes not offer X25519MLKEM768 (offers %v): the key exchange is classical", from, hello.SupportedCurves)
+		}
+	}
+	return nil, nil
 }
 
 // MissingCertMessage says what to do when the node has no certificate.
