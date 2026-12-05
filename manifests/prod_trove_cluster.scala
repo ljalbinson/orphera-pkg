@@ -316,15 +316,29 @@ object prod_trove_cluster extends OrpheraApply:
 
   private val dbStamp =
     Resource.sha256(dbSyncScript + troveConfTemplate(""))
-  // True when the trove database, queried as the trove user through the VIP, has the `datastores` table.
+  // True when prod0 has finished the sync that has this stamp: the table `orphera_trove_synced` holds it.
+  // (The tables themselves say little: `datastores` exists after the first migration step, so a node that
+  // waited for it started against a database that was still being migrated.)
   private val dbInState =
-    dbProbe("    c.cursor().execute('SELECT COUNT(*) FROM datastores')")
+    dbProbe(
+      s"""    assert c.cursor().execute("SELECT 1 FROM orphera_trove_synced WHERE stamp='$dbStamp'") == 1"""
+    )
+  // Written by prod0 after `db_sync` has succeeded, as the trove user, through the VIP.
+  private val dbMark =
+    dbProbe(
+      s"""    cur = c.cursor()
+         |    cur.execute('CREATE TABLE IF NOT EXISTS orphera_trove_synced (stamp VARCHAR(64) NOT NULL)')
+         |    cur.execute('DELETE FROM orphera_trove_synced')
+         |    cur.execute("INSERT INTO orphera_trove_synced (stamp) VALUES ('$dbStamp')")
+         |    c.commit()""".stripMargin
+    )
   // Current when the stamp matches AND the database is in that state.
   private val dbCurrent =
     s"""[ "$$(cat $stateDir/db.stamp 2>/dev/null)" = "$dbStamp" ] &&
        |$dbInState""".stripMargin
   private val dbSyncWithStamp =
     s"""$dbSyncScript
+       |$dbMark
        |echo $dbStamp > $stateDir/db.stamp""".stripMargin
 
   // ---- the helper ------------------------------------------------------
@@ -489,8 +503,8 @@ if __name__ == '__main__':
       .replace("@@STATE@@", stateDir)
       .replace("@@CA@@", caCert)
 
-  // The other nodes' gate: the trove service user can get a token (prod0 registers it) and the database
-  // has its tables (prod0 synced it).
+  // The other nodes' gate: the trove service user can get a token (prod0 registers it) and prod0 has
+  // marked the database as synced.
   private val tokenOk =
     s"""curl -sf --cacert $caCert -o /dev/null -H 'Content-Type: application/json' -d '{"auth":{"identity":{"methods":["password"],"password":{"user":{"name":"trove","domain":{"name":"Default"},"password":"${trovePassword.reveal}"}}},"scope":{"project":{"name":"service","domain":{"name":"Default"}}}}}' $ksUrl/v3/auth/tokens"""
   private val writerDone = s"$tokenOk && $dbInState"
