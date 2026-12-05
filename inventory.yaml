@@ -444,7 +444,7 @@ groups:
   - name: lustre-clients
     members: [tst49, tst50]
   - name: prod
-    members: [prod0, prod1, prod2]
+    members: [prod0, prod1, prod2, prod3, prod4]
   - name: prod-compute
     members: [prod3, prod4]
   - name: hypervisors
