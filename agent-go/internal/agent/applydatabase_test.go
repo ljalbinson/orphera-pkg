@@ -164,7 +164,7 @@ func TestObserveSQLLogin(t *testing.T) {
 		len(c.env) != 1 || c.env[0] != "MYSQL_PWD=pw" || strings.Contains(strings.Join(c.args, " "), "pw") {
 		t.Errorf("%+v", c)
 	}
-	calls = withMariadb(t, " b ", "")
+	withMariadb(t, " b ", "")
 	v, err = observeOne(&pb.Observation{Kind: "sql_login", Target: "10.0.0.5", Args: args})
 	if err != nil || v["login"] != "no" {
 		t.Errorf("a failed login is no: %v %v", v, err)
