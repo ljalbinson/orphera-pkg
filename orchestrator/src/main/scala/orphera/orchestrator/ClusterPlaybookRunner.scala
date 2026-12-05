@@ -16,14 +16,14 @@ object ClusterPlaybookRunner:
 
   /** Returns whether every stage completed successfully. With `check`, nothing
     * on a node is changed (TaskExecutor.Env.check) and health checks are not
-    * waited for. `Main.scala` maps this
-    * to the process exit code — previously it never did: `run` always completed
-    * as `IO[Unit]` regardless of whether a stage failed or a health check timed
-    * out (`runStages`'s failure branch only ever printed "... aborting
-    * remaining stages", never raised or signaled failure), so
-    * `orphera cluster-playbook ...` always exited 0 even when a stage genuinely
-    * failed — the exact behavior `test_ceph_lifecycle.sh` had to work around by
-    * grepping output for that message instead of trusting the exit code.
+    * waited for. `Main.scala` maps this to the process exit code — previously
+    * it never did: `run` always completed as `IO[Unit]` regardless of whether a
+    * stage failed or a health check timed out (`runStages`'s failure branch
+    * only ever printed "... aborting remaining stages", never raised or
+    * signaled failure), so `orphera cluster-playbook ...` always exited 0 even
+    * when a stage genuinely failed — the exact behavior
+    * `test_ceph_lifecycle.sh` had to work around by grepping output for that
+    * message instead of trusting the exit code.
     */
   def run(
       playbook: ClusterPlaybook,

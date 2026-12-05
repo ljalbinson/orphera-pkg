@@ -13,7 +13,8 @@ object PlaybookRunner:
 
   /** Returns whether every targeted node's task sequence completed without a
     * failed task. With `check`, nothing on a node is changed: each task that
-    * would change one says what it would do (TaskExecutor.Env.check). `Main.scala` maps this to the process exit code.
+    * would change one says what it would do (TaskExecutor.Env.check).
+    * `Main.scala` maps this to the process exit code.
     */
   def run(
       playbook: Playbook,

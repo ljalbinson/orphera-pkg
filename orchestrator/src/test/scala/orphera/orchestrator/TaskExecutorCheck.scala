@@ -204,7 +204,10 @@ object TaskExecutorCheck:
       NamedTask("cfg", Task.Copy("a.conf", "/etc/a.conf", "root", "root", 420)),
       NamedTask("net", Task.NetworkApply()),
       NamedTask("boot", Task.Reboot()),
-      NamedTask("cmd", Task.RunCommand(List("systemctl", "stop", "x"), 60, "out")),
+      NamedTask(
+        "cmd",
+        Task.RunCommand(List("systemctl", "stop", "x"), 60, "out")
+      ),
       NamedTask("w", Task.WriteFile("hi", "/etc/hi")),
       NamedTask("d", Task.DistributeFile("no-such-node", "/p", "/q")),
       NamedTask("fact", Task.SetFact("k", "v")),
@@ -225,7 +228,11 @@ object TaskExecutorCheck:
       ok <- TaskExecutor.runTasks(tasks, a, env, checkpoint, runLog)
       seen <- recorded.get
     yield (ok, seen)).unsafeRunSync()
-    check("check mode: every task succeeds without calling a node", results, lines.toString)
+    check(
+      "check mode: every task succeeds without calling a node",
+      results,
+      lines.toString
+    )
     val expected = List(
       "check-a|pkgs|would install chrony curl (version 1.2)",
       "check-a|gone|would purge telnet",

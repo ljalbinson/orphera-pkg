@@ -568,7 +568,8 @@ object TaskExecutor:
     */
   private def touchesNoNode(task: Task): Boolean =
     task match
-      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts | _: Task.Apply =>
+      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts |
+          _: Task.Apply =>
         true
       case _ => false
 
@@ -583,15 +584,16 @@ object TaskExecutor:
         s"${if purge then "purge" else "remove"} ${packages.mkString(" ")}"
       case Task.AutoRemove(purge) =>
         s"${if purge then "purge" else "remove"} the packages nothing needs"
-      case Task.DistUpgrade(_)        => "upgrade all packages"
+      case Task.DistUpgrade(_)              => "upgrade all packages"
       case Task.Copy(src, dest, _, _, _, _) => s"copy $src to $dest"
-      case Task.NetworkApply(_)       => "apply the network configuration"
-      case Task.Reboot(_, _, _)       => "reboot"
-      case Task.RunCommand(command, _, _) => s"run: ${command.mkString(" ")}"
+      case Task.NetworkApply(_)             => "apply the network configuration"
+      case Task.Reboot(_, _, _)             => "reboot"
+      case Task.RunCommand(command, _, _)   => s"run: ${command.mkString(" ")}"
       case Task.WriteFile(_, dest, _, _, _) => s"write $dest"
       case Task.DistributeFile(from, path, dest, _, _, _) =>
         s"copy $path from $from to $dest"
-      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts | _: Task.Apply =>
+      case _: Task.SetFact | _: Task.Debug | _: Task.DumpFacts |
+          _: Task.Apply =>
         "do nothing"
 
   private def carryOut(
@@ -626,8 +628,7 @@ object TaskExecutor:
           case Task.RunCommand(_, _, register) if register.nonEmpty =>
             env.setFacts.set(node.name, register, "") >>
               say(s"$register is empty, as nothing was run")
-          case _ => IO.unit
-        )
+          case _ => IO.unit)
 
       case Task.Install(packages, updateCache, version) =>
         rendered(version.contains("{{"))(r => r(version)).flatMap {
@@ -738,16 +739,16 @@ object TaskExecutor:
       case Task.Apply(plan, check, stopOnFailure) =>
         applyOn(plan, node, env, check || env.check, stopOnFailure, say)
           .flatMap { report =>
-          if report.failed then
-            IO.raiseError(
-              new RuntimeException(
-                s"${report.failures.size} of ${report.results.size} resources failed: ${report.failures.mkString("; ")}"
+            if report.failed then
+              IO.raiseError(
+                new RuntimeException(
+                  s"${report.failures.size} of ${report.results.size} resources failed: ${report.failures.mkString("; ")}"
+                )
               )
-            )
-          else if !report.changed then
-            record(Event(Event.Kind.RESULT, "Skipped: unchanged", 0, true))
-          else IO.unit
-        }
+            else if !report.changed then
+              record(Event(Event.Kind.RESULT, "Skipped: unchanged", 0, true))
+            else IO.unit
+          }
 
       case Task.DumpFacts() =>
         templateVars(node, facts, env).flatMap { vars =>
