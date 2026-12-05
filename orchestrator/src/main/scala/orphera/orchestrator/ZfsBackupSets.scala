@@ -123,7 +123,9 @@ object ZfsBackupSets:
       s match
         case SizeText(number, unit) =>
           Try(number.toDouble).toOption
-            .map(n => (n * Math.pow(1024.0, Units.indexOf(unit).toDouble)).toLong)
+            .map(n =>
+              (n * Math.pow(1024.0, Units.indexOf(unit).toDouble)).toLong
+            )
             .getOrElse(0L)
         case _ => 0L
 
@@ -209,8 +211,8 @@ object ZfsBackupSets:
       case "--yes" :: rest              => parse(rest, o.copy(yes = true))
       case flag :: Nil if ValueFlags.contains(flag) =>
         Left(s"$flag needs a value")
-      case "--input" :: v :: rest => parse(rest, o.copy(input = Some(v)))
-      case "--pool" :: v :: rest  => parse(rest, o.copy(pool = Some(v)))
+      case "--input" :: v :: rest     => parse(rest, o.copy(input = Some(v)))
+      case "--pool" :: v :: rest      => parse(rest, o.copy(pool = Some(v)))
       case "--live-root" :: v :: rest =>
         parse(rest, o.copy(liveRoot = v))
       case "--keep" :: v :: rest =>
@@ -266,7 +268,8 @@ object ZfsBackupSets:
         case p :: "kvm" :: date :: host :: rest
             if DateText.matches(date) && pool.forall(_ == p) =>
           val key = (p, date, host)
-          val current = found.getOrElse(key, BackupSet(p, date, host, 0L, Map()))
+          val current =
+            found.getOrElse(key, BackupSet(p, date, host, 0L, Map()))
           found(key) = rest match
             case Nil       => current.copy(used = used)
             case vm :: Nil => current.copy(vms = current.vms.updated(vm, used))
@@ -362,7 +365,9 @@ object ZfsBackupSets:
     val newest: Map[String, (String, String)] =
       ordered.map(s => (s.host, (s.date, s.pool))).toMap
     val (kept, toDelete) =
-      ordered.take(nOld).partition(s => newest.get(s.host).contains((s.date, s.pool)))
+      ordered
+        .take(nOld)
+        .partition(s => newest.get(s.host).contains((s.date, s.pool)))
 
     out("")
     kept.foreach(s => out(s"keeping ${s.name}: newest set for that host"))
@@ -403,7 +408,9 @@ object ZfsBackupSets:
             if left.isEmpty then
               if execute then
                 val (ok, text) = zfs.destroy(parent, recursive = false, true)
-                out(s"  $parent (now empty): ${if ok then "ok" else "not removed"}")
+                out(s"  $parent (now empty): ${
+                    if ok then "ok" else "not removed"
+                  }")
                 if text.nonEmpty && !ok then out(indented(text))
               else out(s"  $parent would be removed too (empty afterwards)")
       }
@@ -434,7 +441,9 @@ object ZfsBackupSets:
         case Right(o) =>
           val lines = o.input match
             case Some(file) =>
-              Try(new String(Files.readAllBytes(Paths.get(file)), UTF_8)).toEither.left
+              Try(
+                new String(Files.readAllBytes(Paths.get(file)), UTF_8)
+              ).toEither.left
                 .map(e => s"$file: ${e.getMessage}")
                 .map(splitLines)
             case None => zfs.list()

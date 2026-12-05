@@ -10,8 +10,8 @@ import scala.collection.mutable
 /** Checks for `orphera zfs-backup-sets`. The expected text was produced by
   * running the Python script this tool replaced (utils/zfs-backup-sets.py,
   * removed with it) on the same data, with a stand-in `zfs` for --delete, so a
-  * difference here is a change from what the script did. Needs no ZFS.
-  * Run with `sbt "orchestrator/Test/runMain orphera.orchestrator.ZfsBackupSetsCheck"`.
+  * difference here is a change from what the script did. Needs no ZFS. Run with
+  * `sbt "orchestrator/Test/runMain orphera.orchestrator.ZfsBackupSetsCheck"`.
   */
 object ZfsBackupSetsCheck:
   private var failures = 0
@@ -141,37 +141,145 @@ object ZfsBackupSetsCheck:
     val input = List("--input", noisyFile.toString)
 
     // sizes
-    check("parseSize '8.08G'", ZfsBackupSets.parseSize("8.08G") == 8675833937L, ZfsBackupSets.parseSize("8.08G").toString)
-    check("parseSize '96K'", ZfsBackupSets.parseSize("96K") == 98304L, ZfsBackupSets.parseSize("96K").toString)
-    check("parseSize '123'", ZfsBackupSets.parseSize("123") == 123L, ZfsBackupSets.parseSize("123").toString)
-    check("parseSize '0'", ZfsBackupSets.parseSize("0") == 0L, ZfsBackupSets.parseSize("0").toString)
-    check("parseSize 'x'", ZfsBackupSets.parseSize("x") == 0L, ZfsBackupSets.parseSize("x").toString)
-    check("parseSize ''", ZfsBackupSets.parseSize("") == 0L, ZfsBackupSets.parseSize("").toString)
-    check("parseSize '1.5T'", ZfsBackupSets.parseSize("1.5T") == 1649267441664L, ZfsBackupSets.parseSize("1.5T").toString)
-    check("parseSize '2P'", ZfsBackupSets.parseSize("2P") == 2251799813685248L, ZfsBackupSets.parseSize("2P").toString)
-    check("parseSize '1023'", ZfsBackupSets.parseSize("1023") == 1023L, ZfsBackupSets.parseSize("1023").toString)
-    check("parseSize '1B'", ZfsBackupSets.parseSize("1B") == 1L, ZfsBackupSets.parseSize("1B").toString)
-    check("parseSize '  42K '", ZfsBackupSets.parseSize("  42K ") == 43008L, ZfsBackupSets.parseSize("  42K ").toString)
-    check("parseSize '3.99M'", ZfsBackupSets.parseSize("3.99M") == 4183818L, ZfsBackupSets.parseSize("3.99M").toString)
-    check("parseSize '10.5k'", ZfsBackupSets.parseSize("10.5k") == 0L, ZfsBackupSets.parseSize("10.5k").toString)
+    check(
+      "parseSize '8.08G'",
+      ZfsBackupSets.parseSize("8.08G") == 8675833937L,
+      ZfsBackupSets.parseSize("8.08G").toString
+    )
+    check(
+      "parseSize '96K'",
+      ZfsBackupSets.parseSize("96K") == 98304L,
+      ZfsBackupSets.parseSize("96K").toString
+    )
+    check(
+      "parseSize '123'",
+      ZfsBackupSets.parseSize("123") == 123L,
+      ZfsBackupSets.parseSize("123").toString
+    )
+    check(
+      "parseSize '0'",
+      ZfsBackupSets.parseSize("0") == 0L,
+      ZfsBackupSets.parseSize("0").toString
+    )
+    check(
+      "parseSize 'x'",
+      ZfsBackupSets.parseSize("x") == 0L,
+      ZfsBackupSets.parseSize("x").toString
+    )
+    check(
+      "parseSize ''",
+      ZfsBackupSets.parseSize("") == 0L,
+      ZfsBackupSets.parseSize("").toString
+    )
+    check(
+      "parseSize '1.5T'",
+      ZfsBackupSets.parseSize("1.5T") == 1649267441664L,
+      ZfsBackupSets.parseSize("1.5T").toString
+    )
+    check(
+      "parseSize '2P'",
+      ZfsBackupSets.parseSize("2P") == 2251799813685248L,
+      ZfsBackupSets.parseSize("2P").toString
+    )
+    check(
+      "parseSize '1023'",
+      ZfsBackupSets.parseSize("1023") == 1023L,
+      ZfsBackupSets.parseSize("1023").toString
+    )
+    check(
+      "parseSize '1B'",
+      ZfsBackupSets.parseSize("1B") == 1L,
+      ZfsBackupSets.parseSize("1B").toString
+    )
+    check(
+      "parseSize '  42K '",
+      ZfsBackupSets.parseSize("  42K ") == 43008L,
+      ZfsBackupSets.parseSize("  42K ").toString
+    )
+    check(
+      "parseSize '3.99M'",
+      ZfsBackupSets.parseSize("3.99M") == 4183818L,
+      ZfsBackupSets.parseSize("3.99M").toString
+    )
+    check(
+      "parseSize '10.5k'",
+      ZfsBackupSets.parseSize("10.5k") == 0L,
+      ZfsBackupSets.parseSize("10.5k").toString
+    )
 
     // human
     check("human 0", ZfsBackupSets.human(0L) == "0B", ZfsBackupSets.human(0L))
     check("human 1", ZfsBackupSets.human(1L) == "1B", ZfsBackupSets.human(1L))
-    check("human 96", ZfsBackupSets.human(96L) == "96B", ZfsBackupSets.human(96L))
-    check("human 1023", ZfsBackupSets.human(1023L) == "1023B", ZfsBackupSets.human(1023L))
-    check("human 1024", ZfsBackupSets.human(1024L) == "1.0K", ZfsBackupSets.human(1024L))
-    check("human 1280", ZfsBackupSets.human(1280L) == "1.2K", ZfsBackupSets.human(1280L))
-    check("human 1536", ZfsBackupSets.human(1536L) == "1.5K", ZfsBackupSets.human(1536L))
-    check("human 1792", ZfsBackupSets.human(1792L) == "1.8K", ZfsBackupSets.human(1792L))
-    check("human 1408", ZfsBackupSets.human(1408L) == "1.4K", ZfsBackupSets.human(1408L))
-    check("human 1048576", ZfsBackupSets.human(1048576L) == "1.0M", ZfsBackupSets.human(1048576L))
-    check("human 5000000000", ZfsBackupSets.human(5000000000L) == "4.7G", ZfsBackupSets.human(5000000000L))
-    check("human 8675309000", ZfsBackupSets.human(8675309000L) == "8.1G", ZfsBackupSets.human(8675309000L))
-    check("human 1000000000000", ZfsBackupSets.human(1000000000000L) == "931.3G", ZfsBackupSets.human(1000000000000L))
-    check("human 1000000000000000", ZfsBackupSets.human(1000000000000000L) == "909.5T", ZfsBackupSets.human(1000000000000000L))
-    check("human 3000000000000000", ZfsBackupSets.human(3000000000000000L) == "2.7P", ZfsBackupSets.human(3000000000000000L))
-    check("human 1688849860263936000", ZfsBackupSets.human(1688849860263936000L) == "1500.0P", ZfsBackupSets.human(1688849860263936000L))
+    check(
+      "human 96",
+      ZfsBackupSets.human(96L) == "96B",
+      ZfsBackupSets.human(96L)
+    )
+    check(
+      "human 1023",
+      ZfsBackupSets.human(1023L) == "1023B",
+      ZfsBackupSets.human(1023L)
+    )
+    check(
+      "human 1024",
+      ZfsBackupSets.human(1024L) == "1.0K",
+      ZfsBackupSets.human(1024L)
+    )
+    check(
+      "human 1280",
+      ZfsBackupSets.human(1280L) == "1.2K",
+      ZfsBackupSets.human(1280L)
+    )
+    check(
+      "human 1536",
+      ZfsBackupSets.human(1536L) == "1.5K",
+      ZfsBackupSets.human(1536L)
+    )
+    check(
+      "human 1792",
+      ZfsBackupSets.human(1792L) == "1.8K",
+      ZfsBackupSets.human(1792L)
+    )
+    check(
+      "human 1408",
+      ZfsBackupSets.human(1408L) == "1.4K",
+      ZfsBackupSets.human(1408L)
+    )
+    check(
+      "human 1048576",
+      ZfsBackupSets.human(1048576L) == "1.0M",
+      ZfsBackupSets.human(1048576L)
+    )
+    check(
+      "human 5000000000",
+      ZfsBackupSets.human(5000000000L) == "4.7G",
+      ZfsBackupSets.human(5000000000L)
+    )
+    check(
+      "human 8675309000",
+      ZfsBackupSets.human(8675309000L) == "8.1G",
+      ZfsBackupSets.human(8675309000L)
+    )
+    check(
+      "human 1000000000000",
+      ZfsBackupSets.human(1000000000000L) == "931.3G",
+      ZfsBackupSets.human(1000000000000L)
+    )
+    check(
+      "human 1000000000000000",
+      ZfsBackupSets.human(1000000000000000L) == "909.5T",
+      ZfsBackupSets.human(1000000000000000L)
+    )
+    check(
+      "human 3000000000000000",
+      ZfsBackupSets.human(3000000000000000L) == "2.7P",
+      ZfsBackupSets.human(3000000000000000L)
+    )
+    check(
+      "human 1688849860263936000",
+      ZfsBackupSets.human(1688849860263936000L) == "1500.0P",
+      ZfsBackupSets.human(1688849860263936000L)
+    )
 
     // the zfs command lines
     check(
@@ -194,263 +302,313 @@ object ZfsBackupSetsCheck:
     locally {
       val r = run(input ++ List())
       check("list []: exit", r.code == 0, r.code.toString)
-      same("list []: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "list []: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
       check("list []: nothing destroyed", r.calls.isEmpty)
     }
     locally {
       val r = run(input ++ List("-v"))
       check("list ['-v']: exit", r.code == 0, r.code.toString)
-      same("list ['-v']: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "                                                 vm1          699.0M",
-      "                                                 vm2            1.4G",
-      "                                                 vm3            2.0G",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "                                                 vm4            2.7G",
-      "                                                 vm5            3.4G",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "                                                 vmx           13.6G",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "                                                 vm1            4.1G",
-      "                                                 vm2            4.8G",
-      "                                                 vmOld          5.5G",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "                                                 vm4            6.1G",
-      "                                                 vm5            6.8G",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "                                                 vm1            7.5G",
-      "                                                 vm2            8.2G",
-      "                                                 vm3            8.9G",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "                                                 vm4            9.6G",
-      "                                                 vm5           10.2G",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "                                                 vm1           10.9G",
-      "                                                 vm2           11.6G",
-      "                                                 vm3           12.3G",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "                                                 vmx           13.0G",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "list ['-v']: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "                                                 vm1          699.0M",
+          "                                                 vm2            1.4G",
+          "                                                 vm3            2.0G",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "                                                 vm4            2.7G",
+          "                                                 vm5            3.4G",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "                                                 vmx           13.6G",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "                                                 vm1            4.1G",
+          "                                                 vm2            4.8G",
+          "                                                 vmOld          5.5G",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "                                                 vm4            6.1G",
+          "                                                 vm5            6.8G",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "                                                 vm1            7.5G",
+          "                                                 vm2            8.2G",
+          "                                                 vm3            8.9G",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "                                                 vm4            9.6G",
+          "                                                 vm5           10.2G",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "                                                 vm1           10.9G",
+          "                                                 vm2           11.6G",
+          "                                                 vm3           12.3G",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "                                                 vmx           13.0G",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
       check("list ['-v']: nothing destroyed", r.calls.isEmpty)
     }
     locally {
       val r = run(input ++ List("--pool", "tank-backup-int"))
-      check("list ['--pool', 'tank-backup-int']: exit", r.code == 0, r.code.toString)
-      same("list ['--pool', 'tank-backup-int']: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "NEWEST tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "No sets older than the newest 3.",
-      "",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
-      check("list ['--pool', 'tank-backup-int']: nothing destroyed", r.calls.isEmpty)
+      check(
+        "list ['--pool', 'tank-backup-int']: exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "list ['--pool', 'tank-backup-int']: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "NEWEST tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "No sets older than the newest 3.",
+          "",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
+      check(
+        "list ['--pool', 'tank-backup-int']: nothing destroyed",
+        r.calls.isEmpty
+      )
     }
     locally {
       val r = run(input ++ List("--keep", "1"))
       check("list ['--keep', '1']: exit", r.code == 0, r.code.toString)
-      same("list ['--keep', '1']: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "8 set(s) older than the newest 1, using 1.5M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "  tank-backup-ext/kvm/2026-11-01/hv2",
-      "  tank-backup-int/kvm/2026-11-20/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "list ['--keep', '1']: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "8 set(s) older than the newest 1, using 1.5M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "  tank-backup-ext/kvm/2026-11-01/hv2",
+          "  tank-backup-int/kvm/2026-11-20/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
       check("list ['--keep', '1']: nothing destroyed", r.calls.isEmpty)
     }
     locally {
       val r = run(input ++ List("--keep", "20"))
       check("list ['--keep', '20']: exit", r.code == 0, r.code.toString)
-      same("list ['--keep', '20']: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "NEWEST tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "NEWEST tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "NEWEST tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "No sets older than the newest 20.",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "list ['--keep', '20']: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "NEWEST tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "NEWEST tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "NEWEST tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "No sets older than the newest 20.",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
       check("list ['--keep', '20']: nothing destroyed", r.calls.isEmpty)
     }
     locally {
       val r = run(input ++ List("--pool", "nope"))
       check("list ['--pool', 'nope']: exit", r.code == 0, r.code.toString)
-      same("list ['--pool', 'nope']: output", r.out, List(
-      "No backup sets found."
-    ))
+      same(
+        "list ['--pool', 'nope']: output",
+        r.out,
+        List(
+          "No backup sets found."
+        )
+      )
       check("list ['--pool', 'nope']: nothing destroyed", r.calls.isEmpty)
     }
     locally {
       val r = run(input ++ List("--live-root", "tank/none"))
-      check("list ['--live-root', 'tank/none']: exit", r.code == 0, r.code.toString)
-      same("list ['--live-root', 'tank/none']: output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
-      "OLDER  tank-backup-ext    2026-10-01  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
-      "OLDER  tank-backup-ext    2026-11-01  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
-      "NEWEST tank-backup-ext    2026-11-01  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
-      "NEWEST tank-backup-int    2026-11-20  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
-      check("list ['--live-root', 'tank/none']: nothing destroyed", r.calls.isEmpty)
+      check(
+        "list ['--live-root', 'tank/none']: exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "list ['--live-root', 'tank/none']: output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
+          "OLDER  tank-backup-ext    2026-10-01  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
+          "OLDER  tank-backup-ext    2026-11-01  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
+          "NEWEST tank-backup-ext    2026-11-01  hv2              2   192.0K  no live host to compare  (not live now: vm4, vm5)",
+          "NEWEST tank-backup-int    2026-11-20  hv1              3   192.0K  no live host to compare  (not live now: vm1, vm2, vm3)",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
+      check(
+        "list ['--live-root', 'tank/none']: nothing destroyed",
+        r.calls.isEmpty
+      )
     }
 
     // the same listing from `zfs list -H -p` itself
     locally {
       val a = run(Nil)
       check("zfs list: exit", a.code == 0)
-      same("zfs list: output", a.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "zfs list: output",
+        a.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
       val b = run(List("-v", "--keep", "2"))
-      same("zfs list -v --keep 2: output", b.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "                                                 vm1          699.0M",
-      "                                                 vm2            1.4G",
-      "                                                 vm3            2.0G",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "                                                 vm4            2.7G",
-      "                                                 vm5            3.4G",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "                                                 vmx           13.7G",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "                                                 vm1            4.1G",
-      "                                                 vm2            4.8G",
-      "                                                 vmOld          5.5G",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "                                                 vm4            6.1G",
-      "                                                 vm5            6.8G",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "                                                 vm1            7.5G",
-      "                                                 vm2            8.2G",
-      "                                                 vm3            8.9G",
-      "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "                                                 vm4            9.6G",
-      "                                                 vm5           10.2G",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "                                                 vm1           10.9G",
-      "                                                 vm2           11.6G",
-      "                                                 vm3           12.3G",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "                                                 vmx           13.0G",
-      "",
-      "7 set(s) older than the newest 2, using 1.3M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "  tank-backup-ext/kvm/2026-11-01/hv2",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K"
-    ))
+      same(
+        "zfs list -v --keep 2: output",
+        b.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "                                                 vm1          699.0M",
+          "                                                 vm2            1.4G",
+          "                                                 vm3            2.0G",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "                                                 vm4            2.7G",
+          "                                                 vm5            3.4G",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "                                                 vmx           13.7G",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "                                                 vm1            4.1G",
+          "                                                 vm2            4.8G",
+          "                                                 vmOld          5.5G",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "                                                 vm4            6.1G",
+          "                                                 vm5            6.8G",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "                                                 vm1            7.5G",
+          "                                                 vm2            8.2G",
+          "                                                 vm3            8.9G",
+          "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "                                                 vm4            9.6G",
+          "                                                 vm5           10.2G",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "                                                 vm1           10.9G",
+          "                                                 vm2           11.6G",
+          "                                                 vm3           12.3G",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "                                                 vmx           13.0G",
+          "",
+          "7 set(s) older than the newest 2, using 1.3M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "  tank-backup-ext/kvm/2026-11-01/hv2",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K"
+        )
+      )
     }
 
     // no datasets at all
@@ -464,365 +622,502 @@ object ZfsBackupSetsCheck:
     locally {
       val r = run(List("--delete"), FakeZfs(busy = Set.empty[String]))
       check("delete ['--delete'] busy='': exit", r.code == 0, r.code.toString)
-      same("delete ['--delete'] busy='': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K",
-      "",
-      "DRY RUN - would delete 6 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
-      "  tank-backup-int/kvm/2026-10-01/hv3: ok",
-      "    would destroy tank-backup-int/kvm/2026-10-01/hv3",
-      "    would destroy tank-backup-int/kvm/2026-10-01/hv3@snap1",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv2",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv2@snap1",
-      "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-11-01/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-11-01/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
-      "  tank-backup-ext/kvm/2026-10-15 would be removed too (empty afterwards)",
-      "  tank-backup-int/kvm/2026-10-01 would be removed too (empty afterwards)",
-      "",
-      "Dry run only. Re-run with --yes to destroy."
-    ))
-      same("delete ['--delete'] busy='': zfs calls", r.calls, List(
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r -n -v tank-backup-int/kvm/2026-10-01/hv3",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv2",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-11-01/hv1"
-    ))
+      same(
+        "delete ['--delete'] busy='': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K",
+          "",
+          "DRY RUN - would delete 6 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
+          "  tank-backup-int/kvm/2026-10-01/hv3: ok",
+          "    would destroy tank-backup-int/kvm/2026-10-01/hv3",
+          "    would destroy tank-backup-int/kvm/2026-10-01/hv3@snap1",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv2",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv2@snap1",
+          "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-11-01/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-11-01/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
+          "  tank-backup-ext/kvm/2026-10-15 would be removed too (empty afterwards)",
+          "  tank-backup-int/kvm/2026-10-01 would be removed too (empty afterwards)",
+          "",
+          "Dry run only. Re-run with --yes to destroy."
+        )
+      )
+      same(
+        "delete ['--delete'] busy='': zfs calls",
+        r.calls,
+        List(
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r -n -v tank-backup-int/kvm/2026-10-01/hv3",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv2",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-11-01/hv1"
+        )
+      )
     }
     locally {
       val r = run(List("--delete", "--yes"), FakeZfs(busy = Set.empty[String]))
-      check("delete ['--delete', '--yes'] busy='': exit", r.code == 0, r.code.toString)
-      same("delete ['--delete', '--yes'] busy='': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K",
-      "",
-      "DELETING 6 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "  tank-backup-int/kvm/2026-10-01/hv3: ok",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
-      "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
-      "  tank-backup-ext/kvm/2026-10-15 (now empty): ok",
-      "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
-    ))
-      same("delete ['--delete', '--yes'] busy='': zfs calls", r.calls, List(
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
-      "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
-      "destroy tank-backup-ext/kvm/2026-10-01",
-      "destroy tank-backup-ext/kvm/2026-10-15",
-      "destroy tank-backup-int/kvm/2026-10-01"
-    ))
+      check(
+        "delete ['--delete', '--yes'] busy='': exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "delete ['--delete', '--yes'] busy='': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K",
+          "",
+          "DELETING 6 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "  tank-backup-int/kvm/2026-10-01/hv3: ok",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
+          "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
+          "  tank-backup-ext/kvm/2026-10-15 (now empty): ok",
+          "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
+        )
+      )
+      same(
+        "delete ['--delete', '--yes'] busy='': zfs calls",
+        r.calls,
+        List(
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
+          "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
+          "destroy tank-backup-ext/kvm/2026-10-01",
+          "destroy tank-backup-ext/kvm/2026-10-15",
+          "destroy tank-backup-int/kvm/2026-10-01"
+        )
+      )
     }
     locally {
-      val r = run(List("--delete", "--keep", "1"), FakeZfs(busy = Set.empty[String]))
-      check("delete ['--delete', '--keep', '1'] busy='': exit", r.code == 0, r.code.toString)
-      same("delete ['--delete', '--keep', '1'] busy='': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "8 set(s) older than the newest 1, using 1.5M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "  tank-backup-ext/kvm/2026-11-01/hv2",
-      "  tank-backup-int/kvm/2026-11-20/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K",
-      "",
-      "keeping tank-backup-ext/kvm/2026-11-01/hv2: newest set for that host",
-      "keeping tank-backup-int/kvm/2026-11-20/hv1: newest set for that host",
-      "DRY RUN - would delete 6 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
-      "  tank-backup-int/kvm/2026-10-01/hv3: ok",
-      "    would destroy tank-backup-int/kvm/2026-10-01/hv3",
-      "    would destroy tank-backup-int/kvm/2026-10-01/hv3@snap1",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv2",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv2@snap1",
-      "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-11-01/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-11-01/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
-      "  tank-backup-ext/kvm/2026-10-15 would be removed too (empty afterwards)",
-      "  tank-backup-int/kvm/2026-10-01 would be removed too (empty afterwards)",
-      "",
-      "Dry run only. Re-run with --yes to destroy."
-    ))
-      same("delete ['--delete', '--keep', '1'] busy='': zfs calls", r.calls, List(
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r -n -v tank-backup-int/kvm/2026-10-01/hv3",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv2",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-11-01/hv1"
-    ))
+      val r =
+        run(List("--delete", "--keep", "1"), FakeZfs(busy = Set.empty[String]))
+      check(
+        "delete ['--delete', '--keep', '1'] busy='': exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "delete ['--delete', '--keep', '1'] busy='': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "8 set(s) older than the newest 1, using 1.5M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "  tank-backup-ext/kvm/2026-11-01/hv2",
+          "  tank-backup-int/kvm/2026-11-20/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K",
+          "",
+          "keeping tank-backup-ext/kvm/2026-11-01/hv2: newest set for that host",
+          "keeping tank-backup-int/kvm/2026-11-20/hv1: newest set for that host",
+          "DRY RUN - would delete 6 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
+          "  tank-backup-int/kvm/2026-10-01/hv3: ok",
+          "    would destroy tank-backup-int/kvm/2026-10-01/hv3",
+          "    would destroy tank-backup-int/kvm/2026-10-01/hv3@snap1",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv2",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv2@snap1",
+          "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-11-01/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-11-01/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
+          "  tank-backup-ext/kvm/2026-10-15 would be removed too (empty afterwards)",
+          "  tank-backup-int/kvm/2026-10-01 would be removed too (empty afterwards)",
+          "",
+          "Dry run only. Re-run with --yes to destroy."
+        )
+      )
+      same(
+        "delete ['--delete', '--keep', '1'] busy='': zfs calls",
+        r.calls,
+        List(
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r -n -v tank-backup-int/kvm/2026-10-01/hv3",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv2",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-11-01/hv1"
+        )
+      )
     }
     locally {
-      val r = run(List("--delete", "--keep", "1", "--yes"), FakeZfs(busy = Set.empty[String]))
-      check("delete ['--delete', '--keep', '1', '--yes'] busy='': exit", r.code == 0, r.code.toString)
-      same("delete ['--delete', '--keep', '1', '--yes'] busy='': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "8 set(s) older than the newest 1, using 1.5M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "  tank-backup-ext/kvm/2026-11-01/hv2",
-      "  tank-backup-int/kvm/2026-11-20/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K",
-      "",
-      "keeping tank-backup-ext/kvm/2026-11-01/hv2: newest set for that host",
-      "keeping tank-backup-int/kvm/2026-11-20/hv1: newest set for that host",
-      "DELETING 6 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "  tank-backup-int/kvm/2026-10-01/hv3: ok",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
-      "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
-      "  tank-backup-ext/kvm/2026-10-15 (now empty): ok",
-      "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
-    ))
-      same("delete ['--delete', '--keep', '1', '--yes'] busy='': zfs calls", r.calls, List(
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
-      "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
-      "destroy tank-backup-ext/kvm/2026-10-01",
-      "destroy tank-backup-ext/kvm/2026-10-15",
-      "destroy tank-backup-int/kvm/2026-10-01"
-    ))
+      val r = run(
+        List("--delete", "--keep", "1", "--yes"),
+        FakeZfs(busy = Set.empty[String])
+      )
+      check(
+        "delete ['--delete', '--keep', '1', '--yes'] busy='': exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "delete ['--delete', '--keep', '1', '--yes'] busy='': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "8 set(s) older than the newest 1, using 1.5M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "  tank-backup-ext/kvm/2026-11-01/hv2",
+          "  tank-backup-int/kvm/2026-11-20/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K",
+          "",
+          "keeping tank-backup-ext/kvm/2026-11-01/hv2: newest set for that host",
+          "keeping tank-backup-int/kvm/2026-11-20/hv1: newest set for that host",
+          "DELETING 6 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "  tank-backup-int/kvm/2026-10-01/hv3: ok",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
+          "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
+          "  tank-backup-ext/kvm/2026-10-15 (now empty): ok",
+          "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
+        )
+      )
+      same(
+        "delete ['--delete', '--keep', '1', '--yes'] busy='': zfs calls",
+        r.calls,
+        List(
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
+          "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
+          "destroy tank-backup-ext/kvm/2026-10-01",
+          "destroy tank-backup-ext/kvm/2026-10-15",
+          "destroy tank-backup-int/kvm/2026-10-01"
+        )
+      )
     }
     locally {
-      val r = run(List("--delete", "--yes"), FakeZfs(busy = Set("tank-backup-ext/kvm/2026-10-15/hv1")))
-      check("delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': exit", r.code == 1, r.code.toString)
-      same("delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
-      "",
-      "6 set(s) older than the newest 3, using 1.1M:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-int/kvm/2026-10-01/hv3",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "  tank-backup-ext/kvm/2026-10-15/hv2",
-      "  tank-backup-ext/kvm/2026-11-01/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "tank-backup-int    3 set(s), 576.0K",
-      "",
-      "DELETING 6 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "  tank-backup-int/kvm/2026-10-01/hv3: ok",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: FAILED",
-      "    cannot destroy 'tank-backup-ext/kvm/2026-10-15/hv1': dataset is busy",
-      "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
-      "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
-      "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
-      "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
-    ))
-      same("delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': zfs calls", r.calls, List(
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
-      "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
-      "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
-      "destroy tank-backup-ext/kvm/2026-10-01",
-      "destroy tank-backup-int/kvm/2026-10-01"
-    ))
+      val r = run(
+        List("--delete", "--yes"),
+        FakeZfs(busy = Set("tank-backup-ext/kvm/2026-10-15/hv1"))
+      )
+      check(
+        "delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': exit",
+        r.code == 1,
+        r.code.toString
+      )
+      same(
+        "delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-int    2026-10-01  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "OLDER  tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-int    2026-11-20  hv3              1   192.0K  no live host to compare  (not live now: vmx)",
+          "",
+          "6 set(s) older than the newest 3, using 1.1M:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-int/kvm/2026-10-01/hv3",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "  tank-backup-ext/kvm/2026-10-15/hv2",
+          "  tank-backup-ext/kvm/2026-11-01/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "tank-backup-int    3 set(s), 576.0K",
+          "",
+          "DELETING 6 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "  tank-backup-int/kvm/2026-10-01/hv3: ok",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: FAILED",
+          "    cannot destroy 'tank-backup-ext/kvm/2026-10-15/hv1': dataset is busy",
+          "  tank-backup-ext/kvm/2026-10-15/hv2: ok",
+          "  tank-backup-ext/kvm/2026-11-01/hv1: ok",
+          "  tank-backup-ext/kvm/2026-10-01 (now empty): ok",
+          "  tank-backup-int/kvm/2026-10-01 (now empty): ok"
+        )
+      )
+      same(
+        "delete ['--delete', '--yes'] busy='tank-backup-ext/kvm/2026-10-15/hv1': zfs calls",
+        r.calls,
+        List(
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r tank-backup-int/kvm/2026-10-01/hv3",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv1",
+          "destroy -r tank-backup-ext/kvm/2026-10-15/hv2",
+          "destroy -r tank-backup-ext/kvm/2026-11-01/hv1",
+          "destroy tank-backup-ext/kvm/2026-10-01",
+          "destroy tank-backup-int/kvm/2026-10-01"
+        )
+      )
     }
     locally {
-      val r = run(List("--delete", "--pool", "tank-backup-ext"), FakeZfs(busy = Set.empty[String]))
-      check("delete ['--delete', '--pool', 'tank-backup-ext'] busy='': exit", r.code == 0, r.code.toString)
-      same("delete ['--delete', '--pool', 'tank-backup-ext'] busy='': output", r.out, List(
-      "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
-      "-------------------------------------------------------------------------",
-      "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
-      "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
-      "NEWEST tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
-      "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
-      "",
-      "3 set(s) older than the newest 3, using 576.0K:",
-      "  tank-backup-ext/kvm/2026-10-01/hv1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2",
-      "  tank-backup-ext/kvm/2026-10-15/hv1",
-      "",
-      "tank-backup-ext    6 set(s), 1.1M",
-      "",
-      "DRY RUN - would delete 3 set(s):",
-      "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
-      "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
-      "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
-      "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
-      "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
-      "",
-      "Dry run only. Re-run with --yes to destroy."
-    ))
-      same("delete ['--delete', '--pool', 'tank-backup-ext'] busy='': zfs calls", r.calls, List(
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
-      "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1"
-    ))
+      val r = run(
+        List("--delete", "--pool", "tank-backup-ext"),
+        FakeZfs(busy = Set.empty[String])
+      )
+      check(
+        "delete ['--delete', '--pool', 'tank-backup-ext'] busy='': exit",
+        r.code == 0,
+        r.code.toString
+      )
+      same(
+        "delete ['--delete', '--pool', 'tank-backup-ext'] busy='': output",
+        r.out,
+        List(
+          "AGE    POOL               DATE        HOST           VMS     SIZE  STATUS",
+          "-------------------------------------------------------------------------",
+          "OLDER  tank-backup-ext    2026-10-01  hv1            3/3   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-01  hv2            2/2   192.0K  complete",
+          "OLDER  tank-backup-ext    2026-10-15  hv1            3/3   192.0K  INCOMPLETE - missing: vm3  (not live now: vmOld)",
+          "NEWEST tank-backup-ext    2026-10-15  hv2            2/2   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv1            3/3   192.0K  complete",
+          "NEWEST tank-backup-ext    2026-11-01  hv2            2/2   192.0K  complete",
+          "",
+          "3 set(s) older than the newest 3, using 576.0K:",
+          "  tank-backup-ext/kvm/2026-10-01/hv1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2",
+          "  tank-backup-ext/kvm/2026-10-15/hv1",
+          "",
+          "tank-backup-ext    6 set(s), 1.1M",
+          "",
+          "DRY RUN - would delete 3 set(s):",
+          "  tank-backup-ext/kvm/2026-10-01/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01/hv2: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2",
+          "    would destroy tank-backup-ext/kvm/2026-10-01/hv2@snap1",
+          "  tank-backup-ext/kvm/2026-10-15/hv1: ok",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1",
+          "    would destroy tank-backup-ext/kvm/2026-10-15/hv1@snap1",
+          "  tank-backup-ext/kvm/2026-10-01 would be removed too (empty afterwards)",
+          "",
+          "Dry run only. Re-run with --yes to destroy."
+        )
+      )
+      same(
+        "delete ['--delete', '--pool', 'tank-backup-ext'] busy='': zfs calls",
+        r.calls,
+        List(
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv1",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-01/hv2",
+          "destroy -r -n -v tank-backup-ext/kvm/2026-10-15/hv1"
+        )
+      )
     }
 
     // command line errors: usage on standard error, exit 2, nothing destroyed
     locally {
       val r = run(List("--yes"))
       check("bad ['--yes']: exit", r.code == 2, r.code.toString)
-      check("bad ['--yes']: message", r.err.lastOption.exists(_.contains("--yes only makes sense with --delete")), r.err.toString)
-      check("bad ['--yes']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--yes']: message",
+        r.err.lastOption
+          .exists(_.contains("--yes only makes sense with --delete")),
+        r.err.toString
+      )
+      check(
+        "bad ['--yes']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("--delete", "--input", "x"))
-      check("bad ['--delete', '--input', 'x']: exit", r.code == 2, r.code.toString)
-      check("bad ['--delete', '--input', 'x']: message", r.err.lastOption.exists(_.contains("--delete works on the live pool; it cannot be combined with --input")), r.err.toString)
-      check("bad ['--delete', '--input', 'x']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--delete', '--input', 'x']: exit",
+        r.code == 2,
+        r.code.toString
+      )
+      check(
+        "bad ['--delete', '--input', 'x']: message",
+        r.err.lastOption.exists(
+          _.contains(
+            "--delete works on the live pool; it cannot be combined with --input"
+          )
+        ),
+        r.err.toString
+      )
+      check(
+        "bad ['--delete', '--input', 'x']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("--keep", "0"))
       check("bad ['--keep', '0']: exit", r.code == 2, r.code.toString)
-      check("bad ['--keep', '0']: message", r.err.lastOption.exists(_.contains("--keep must be at least 1")), r.err.toString)
-      check("bad ['--keep', '0']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--keep', '0']: message",
+        r.err.lastOption.exists(_.contains("--keep must be at least 1")),
+        r.err.toString
+      )
+      check(
+        "bad ['--keep', '0']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("--keep", "abc"))
       check("bad ['--keep', 'abc']: exit", r.code == 2, r.code.toString)
-      check("bad ['--keep', 'abc']: message", r.err.lastOption.exists(_.contains("--keep: invalid integer value: 'abc'")), r.err.toString)
-      check("bad ['--keep', 'abc']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--keep', 'abc']: message",
+        r.err.lastOption
+          .exists(_.contains("--keep: invalid integer value: 'abc'")),
+        r.err.toString
+      )
+      check(
+        "bad ['--keep', 'abc']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("--keep"))
       check("bad ['--keep']: exit", r.code == 2, r.code.toString)
-      check("bad ['--keep']: message", r.err.lastOption.exists(_.contains("--keep needs a value")), r.err.toString)
-      check("bad ['--keep']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--keep']: message",
+        r.err.lastOption.exists(_.contains("--keep needs a value")),
+        r.err.toString
+      )
+      check(
+        "bad ['--keep']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("--keep=2", "--bogus"))
       check("bad ['--keep=2', '--bogus']: exit", r.code == 2, r.code.toString)
-      check("bad ['--keep=2', '--bogus']: message", r.err.lastOption.exists(_.contains("unrecognized argument: --bogus")), r.err.toString)
-      check("bad ['--keep=2', '--bogus']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['--keep=2', '--bogus']: message",
+        r.err.lastOption.exists(_.contains("unrecognized argument: --bogus")),
+        r.err.toString
+      )
+      check(
+        "bad ['--keep=2', '--bogus']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
     locally {
       val r = run(List("extra"))
       check("bad ['extra']: exit", r.code == 2, r.code.toString)
-      check("bad ['extra']: message", r.err.lastOption.exists(_.contains("unrecognized argument: extra")), r.err.toString)
-      check("bad ['extra']: nothing destroyed", r.calls.isEmpty && r.out.isEmpty)
+      check(
+        "bad ['extra']: message",
+        r.err.lastOption.exists(_.contains("unrecognized argument: extra")),
+        r.err.toString
+      )
+      check(
+        "bad ['extra']: nothing destroyed",
+        r.calls.isEmpty && r.out.isEmpty
+      )
     }
 
     // --flag=value, and --help
@@ -835,30 +1130,58 @@ object ZfsBackupSetsCheck:
     locally {
       val r = run(List("--help"))
       check("--help: exit", r.code == 0)
-      check("--help: usage", r.out.headOption.exists(_.startsWith("Usage: orphera zfs-backup-sets")))
+      check(
+        "--help: usage",
+        r.out.headOption.exists(_.startsWith("Usage: orphera zfs-backup-sets"))
+      )
     }
 
     // errors reading
     locally {
       val r = run(List("--input", dir.resolve("missing.txt").toString))
       check("missing input file: exit", r.code == 1, r.code.toString)
-      check("missing input file: message", r.err.exists(_.startsWith("error reading datasets:")), r.err.toString)
+      check(
+        "missing input file: message",
+        r.err.exists(_.startsWith("error reading datasets:")),
+        r.err.toString
+      )
     }
     locally {
-      val r = run(Nil, FakeZfs(listing = Left("zfs list failed (exit status 1)")))
+      val r =
+        run(Nil, FakeZfs(listing = Left("zfs list failed (exit status 1)")))
       check("zfs list failing: exit", r.code == 1, r.code.toString)
-      check("zfs list failing: message", r.err == List("error reading datasets: zfs list failed (exit status 1)"), r.err.toString)
+      check(
+        "zfs list failing: message",
+        r.err == List(
+          "error reading datasets: zfs list failed (exit status 1)"
+        ),
+        r.err.toString
+      )
     }
 
     // a name that is not <pool>/kvm/<date>/<host> is never destroyed: a host
     // name with an "@" cannot arise from `zfs list` (snapshots are skipped), so
     // the guard is checked through a dataset named with a space-free odd host
     locally {
-      val odd = List("p\t1", "p/kvm\t1", "p/kvm/2026-01-01\t1", "p/kvm/2026-01-01/a\t1", "p/kvm/2026-01-02\t1", "p/kvm/2026-01-02/a\t1")
+      val odd = List(
+        "p\t1",
+        "p/kvm\t1",
+        "p/kvm/2026-01-01\t1",
+        "p/kvm/2026-01-01/a\t1",
+        "p/kvm/2026-01-02\t1",
+        "p/kvm/2026-01-02/a\t1"
+      )
       val z = FakeZfs(listing = Right(odd))
       val r = run(List("--delete", "--yes", "--keep", "1"), z)
       check("one host, two sets: exit", r.code == 0, r.code.toString)
-      check("one host, two sets: the older is destroyed, then its empty date", r.calls == List("destroy -r p/kvm/2026-01-01/a", "destroy p/kvm/2026-01-01"), r.calls.toString)
+      check(
+        "one host, two sets: the older is destroyed, then its empty date",
+        r.calls == List(
+          "destroy -r p/kvm/2026-01-01/a",
+          "destroy p/kvm/2026-01-01"
+        ),
+        r.calls.toString
+      )
     }
 
     println(s"$passes passed, $failures failed")
