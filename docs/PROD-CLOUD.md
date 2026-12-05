@@ -61,8 +61,8 @@ for `e2e` the OpenStack client (`utils/openstack-client-setup.sh`).
 `orphera apply --check` on a cluster playbook (Galera, haproxy and keepalived) used to be no dry run at all: it
 rewrote haproxy.cfg and restarted haproxy on all three nodes. It is now one: each task that would change a node
 prints `would ...` and does nothing, an `apply` task inside it is only observed and compared, and health checks
-are not waited for. That fix has not yet been tried on real nodes, so until it has (try it first on a test
-cluster), `prod-build.sh` keeps its dry run to reading state.
+are not waited for. The dry run of `prod-build.sh` now runs it on every manifest. On a cloud that is not built yet
+a check can fail because its nodes do not exist; that is reported and the dry run goes on.
 
 ## Using it
 

@@ -36,8 +36,9 @@
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
 # half-built or fully built cloud (a built cloud shows changes of none). The dry run does not use
-# `orphera apply --check`: that used to change a cluster playbook's nodes, and the fix (it now only says
-# what it would do) has not been tried on real nodes yet, so the dry run still only reads.
+# `orphera apply --check` on each manifest, which changes nothing: an OrpheraApply description is read and
+# compared, and a cluster playbook only says what it would do. A check that fails (a node that does not exist
+# yet) is reported and the dry run goes on.
 #
 # Needs: the secret store (`orphera secrets init`), the hypervisor's agent answering, the Ceph cluster (the
 # admin node of the site file), an image cache or registry reachable from the nodes, and for e2e the OpenStack
@@ -110,7 +111,13 @@ wait_for() { local i; for i in $(seq 1 12); do "$@" && return 0; sleep 5; done; 
 # apply <manifest in manifests/>: orphera apply; a failure of the run or its markers stops the build.
 apply() {
   local f="manifests/$1" out rc
-  if [ -n "$DRY" ]; then log "would apply $f"; return 0; fi
+  if [ -n "$DRY" ]; then
+    # --check changes nothing: each task that would change a node says what it would do. On a cloud that is
+    # not built yet the nodes may not exist, so a failed check is reported and the dry run goes on.
+    log "would apply $f (orphera apply --check):"
+    orphera apply "$f" --check 2>&1 || log "the check of $f failed (nodes missing, or something it needs is not there yet)"
+    return 0
+  fi
   log "applying $f"
   out=$(mktemp)
   orphera apply "$f" 2>&1 | tee "$out"

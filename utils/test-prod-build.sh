@@ -64,6 +64,11 @@ case "$1" in
       *) echo "[$node] exit=0 success=true" ;;
     esac ;;
   apply)
+    if [ "${3:-}" = "--check" ]; then
+      echo "apply-check $2" >> "$STATE/calls"
+      if [ -n "${FAIL_CHECK:-}" ]; then echo "check failed: no such node"; exit 1; fi
+      echo "[prod0] would run something"; exit 0
+    fi
     echo "apply $2" >> "$STATE/calls"
     if [ -n "${FAIL_APPLY:-}" ] && [ "$(basename "$2")" = "$FAIL_APPLY" ]; then echo "Apply '$2' failed"; exit 1; fi ;;
 esac
@@ -99,8 +104,14 @@ out=$(build); rc=$?
 [ $rc -eq 0 ]; ok "the dry run succeeds" $? "$out"
 has "$out" "would apply manifests/prod_keystone_cluster.scala"; ok "the dry run names the manifests" $?
 has "$out" "would make prod/cinder/ceph-key"; ok "the dry run names the secrets it would make" $?
-! calls | grep -qE '^(apply|generate|set|mk-new|prod-)'; ok "the dry run changes nothing" $?
+! calls | grep -qE '^(apply |generate|set|mk-new|prod-)'; ok "the dry run changes nothing" $?
+calls | grep -qx "apply-check manifests/prod_keystone_cluster.scala"; ok "the dry run checks each manifest with apply --check" $?
+has "$out" "would run something"; ok "the dry run shows what the check says" $?
 [ "$before" = "$(cat "$T/state/secrets")" ]; ok "the dry run leaves the secrets alone" $?
+fresh_state prod/galera/sst prod/keystone/db
+out=$(FAIL_CHECK=1 build --only keystone); rc=$?
+[ $rc -eq 0 ]; ok "a manifest whose check fails does not stop the dry run" $? "$out"
+has "$out" "the check of manifests/prod_keystone_cluster.scala failed"; ok "a failed check is reported" $?
 fresh_state; sed -i '/^prod3$/d' "$T/state/up"
 out=$(build --only vms); has "$out" "would create the VMs: prod3"; ok "the dry run names the VM it would build" $?
 ! calls | grep -q mk-new; ok "the dry run does not build it" $?
