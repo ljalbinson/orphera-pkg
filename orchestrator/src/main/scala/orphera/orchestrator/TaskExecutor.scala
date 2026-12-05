@@ -588,7 +588,13 @@ object TaskExecutor:
       case Task.Copy(src, dest, _, _, _, _) => s"copy $src to $dest"
       case Task.NetworkApply(_)             => "apply the network configuration"
       case Task.Reboot(_, _, _)             => "reboot"
-      case Task.RunCommand(command, _, _)   => s"run: ${command.mkString(" ")}"
+      case Task.RunCommand(command, _, _) =>
+        // Only the first line of a script: it can hold passwords.
+        val text = command.mkString(" ")
+        val first = text.linesIterator.nextOption().getOrElse("")
+        if text.contains("\n") || first.length > 120 then
+          s"run: ${first.take(120)} ..."
+        else s"run: $first"
       case Task.WriteFile(_, dest, _, _, _) => s"write $dest"
       case Task.DistributeFile(from, path, dest, _, _, _) =>
         s"copy $path from $from to $dest"
@@ -921,7 +927,11 @@ object TaskExecutor:
     private def quietly(label: String, task: Task): IO[Done] =
       for
         seen <- Ref.of[IO, Vector[Event]](Vector.empty)
+        // Apply keeps to its own `check`: it asks for a change only when it
+        // may make one, so what runs here is a read, or a change it asked
+        // for, and must really run in a check run too.
         silent = env.copy(
+          check = false,
           output = Output(
             (_, _, e) => seen.update(_ :+ e),
             (_, _, _) => IO.unit,

@@ -180,6 +180,7 @@ object TaskExecutorCheck:
     changedChecks()
     handlerChecks()
     checkModeChecks()
+    checkReadsChecks()
     includeChecks()
     retryChecks()
     cliRetryChecks()
@@ -252,6 +253,61 @@ object TaskExecutorCheck:
       "check mode: each task says what it would do; set_fact and debug still run",
       lines.toList == expected,
       lines.toString
+    )
+
+  /** A check run still reads the node for an `apply` task: the reads Apply
+    * makes (the node's files, its default route) go through the executor with
+    * `check` off, or they would be "would run" and read nothing.
+    */
+  private def checkReadsChecks(): Unit =
+    import Resources.*
+    val plan = ApplyPlan.orFail("check-reads", List(file("/etc/x", "x\n")))
+    val (flags, _) = (for
+      seen <- Ref.of[IO, Vector[Boolean]](Vector.empty)
+      recorded <- Ref.of[IO, Vector[String]](Vector.empty)
+      setFacts <- SetFacts.empty
+      env = TaskExecutor.Env(
+        ClusterContext(Map.empty),
+        setFacts,
+        recording(recorded),
+        templating = true,
+        // No agent: the node is read with a script, through `perform`.
+        observe = (_, _) =>
+          IO.raiseError(
+            _root_.io.grpc.Status.UNIMPLEMENTED.asRuntimeException()
+          ),
+        perform = (_, _, e) => seen.update(_ :+ e.check).as(false),
+        check = true
+      )
+      checkpoint <- Checkpoint.disabled
+      runLog <- RunLog.disabled
+      _ <- TaskExecutor.runTasks(
+        List(NamedTask("apply", Task.Apply(plan))),
+        a,
+        env,
+        checkpoint,
+        runLog
+      )
+      flags <- seen.get
+      lines <- recorded.get
+    yield (flags, lines)).unsafeRunSync()
+    check(
+      "check mode: an apply task still reads the node",
+      flags.nonEmpty,
+      flags.toString
+    )
+    check(
+      "check mode: what it reads is run, not reported as 'would run'",
+      flags.forall(!_),
+      flags.toString
+    )
+    val script = TaskExecutor.wouldDo(
+      Task.RunCommand(List("sh", "-c", "echo a\nsecret=hunter2"))
+    )
+    check(
+      "check mode: a script is shown by its first line only",
+      script == "run: sh -c echo a ..." && !script.contains("hunter2"),
+      script
     )
 
   private def retryChecks(): Unit =
