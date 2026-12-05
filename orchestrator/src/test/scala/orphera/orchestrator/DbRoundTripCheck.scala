@@ -372,7 +372,7 @@ object DbRoundTripCheck:
     val lines = script.split("\n", -1).toList
     check(
       "the script is one transaction that deletes children first",
-      lines.contains("START TRANSACTION;") && lines.lastOption.contains(
+      lines.contains("START TRANSACTION;") && lines.filter(_.nonEmpty).lastOption.contains(
         "COMMIT;"
       ) &&
         lines.indexOf("DELETE FROM vm_package;") < lines.indexOf(
