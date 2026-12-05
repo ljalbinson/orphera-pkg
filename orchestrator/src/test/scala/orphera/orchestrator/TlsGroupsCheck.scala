@@ -69,7 +69,7 @@ object TlsGroupsCheck:
       .flatMap(identity)
 
   /** A ClientHello record offering `groups`, built byte by byte. */
-  private def hello(groups: List[Int]): Array[Byte] =
+  private def helloWith(groups: List[Int]): Array[Byte] =
     def u16b(n: Int): Array[Byte] = Array((n >> 8).toByte, n.toByte)
     val extension =
       u16b(10) ++ u16b(2 + 2 * groups.length) ++ u16b(2 * groups.length) ++
@@ -86,13 +86,13 @@ object TlsGroupsCheck:
     // the parser, on hellos with known groups
     check(
       "the parser reads the groups of a hello",
-      offeredGroups(hello(List(0x11ec, 0x001d, 0x0017))) ==
+      offeredGroups(helloWith(List(0x11ec, 0x001d, 0x0017))) ==
         Right(List(0x11ec, 0x001d, 0x0017)),
-      offeredGroups(hello(List(0x11ec, 0x001d, 0x0017))).toString
+      offeredGroups(helloWith(List(0x11ec, 0x001d, 0x0017))).toString
     )
     check(
       "the parser reports a cut-off hello",
-      offeredGroups(hello(List(0x001d)).dropRight(1)).isLeft
+      offeredGroups(helloWith(List(0x001d)).dropRight(1)).isLeft
     )
     check(
       "the parser reports a record that is not a hello",
