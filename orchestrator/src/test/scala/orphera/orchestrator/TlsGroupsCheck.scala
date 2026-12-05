@@ -31,13 +31,13 @@ object TlsGroupsCheck:
   private def u8(b: ByteBuffer): Int = b.get() & 0xff
   private def u16(b: ByteBuffer): Int = (u8(b) << 8) | u8(b)
 
-  /** Skips `n` bytes. `n` is read before the call, so that the length field
-    * has been consumed when the position is taken (`b.position() + u8(b)`
-    * takes the position first and skips one byte too few).
+  /** Skips `n` bytes. `n` is read before the call, so that the length field has
+    * been consumed when the position is taken (`b.position() + u8(b)` takes the
+    * position first and skips one byte too few).
     */
   private def skip(b: ByteBuffer, n: Int): Unit =
     b.position(b.position() + n)
-  
+
   /** The supported_groups of a TLS ClientHello record. */
   def offeredGroups(record: Array[Byte]): Either[String, List[Int]] =
     scala.util
