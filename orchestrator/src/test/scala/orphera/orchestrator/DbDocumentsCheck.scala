@@ -6,8 +6,8 @@ import io.circe.*
 import io.circe.yaml.parser
 
 /** Checks for the database reader that need no database: the `mariadb://`
-  * locations, and the rows-to-documents conversion that `utils/sql-to-yaml.py`
-  * does too. Run with
+  * locations, and the rows-to-documents conversion that `orphera db export`
+  * uses too. Run with
   * `sbt "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck"`.
   *
   * The rows below are shaped as `JSON_ARRAYAGG(JSON_OBJECT(...))` returns them:

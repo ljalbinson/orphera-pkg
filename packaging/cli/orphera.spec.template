@@ -7,7 +7,6 @@ Summary:        Orphera orchestration command line
 License:        Apache-2.0
 BuildArch:      noarch
 Requires:       java-headless
-Recommends:     python3-pyyaml
 AutoReqProv:    no
 # The jars are already compressed, and the tree has jars and scripts, not ELF files.
 %global __os_install_post %{nil}

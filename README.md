@@ -625,7 +625,7 @@ command because after it `-c` would be ambiguous (`orphera run sh -c ...`). The 
 find `config/<vm>.yaml` and `inventory.yaml` through `utils/orphera-sources.sh`, which reads `ORPHERA_CONFIG_DIR` and
 `ORPHERA_INVENTORY` (a plain path or a `file:` URI; any other scheme is refused with a message). They do not read `-I` and
 `-c`, because those are options of the `orphera` command, so set the variables, which `orphera` itself also reads. For a
-database, export it first (`utils/sql-to-yaml.py --out DIR`) and point both variables at `DIR`. `make check-scripts` checks
+database, export it first (`orphera db export --from mariadb://... --out DIR`) and point both variables at `DIR`. `make check-scripts` checks
 this without a lab. See [docs/MARIADB.md](docs/MARIADB.md).
 
 The scripts name playbooks by bare file name (`orphera cluster-playbook gen_set_dns.scala`), not `manifests/gen_set_dns.scala`, so
@@ -1782,7 +1782,7 @@ params:
 config/gs1.yaml`: the node is `hostname`, the resolvers `dns1` and `dns2`, the search domain `domainname`). A playbook that
 provisions or configures a VM refuses a hypervisor config with a message saying so, the VM scripts that scan `config/` skip it
 (they look for `hypervisor:`), and `vmctl` tab completion does not offer it as a VM. `orphera validate-schemas` checks it
-(the `hostname` must be a node of the inventory); `yaml-to-sql.py` and `sql-to-yaml.py` carry it as a `config_document` of kind
+(the `hostname` must be a node of the inventory); `orphera db load` and `orphera db export` carry it as a `config_document` of kind
 `hypervisor`. More keys (the NICs and bridges, the storage) can be added to the schema as playbooks need them.
 
 ### One chain, many configs, in parallel
@@ -2445,7 +2445,7 @@ local work is never overwritten), runs `make orpheracli` and the Go agent's `mak
 | packages | make, dpkg-dev, rpm, openssl |
 | the Go agent | Go 1.22, protobuf-compiler, protoc-gen-go v1.35.2, protoc-gen-go-grpc v1.5.1, staticcheck 2024.1.1 |
 | running orphera | age, openssh-client, git |
-| `utils/` | python3-yaml, python3-jsonschema, python3-venv, mariadb-client, jq, shellcheck |
+| `utils/` | python3-venv, mariadb-client, jq, shellcheck |
 
 apt installs sbt 2.x; that is fine, because the launcher reads `project/build.properties` and runs the pinned sbt 1.10.7.
 

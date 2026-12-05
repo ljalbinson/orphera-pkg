@@ -7,9 +7,8 @@ import io.circe.yaml.parser
 
 /** Turns the rows of the MariaDB tables (schemas/mariadb/001-tables.sql) into
   * the documents `inventory.yaml` and `config/<vm>.yaml` hold, as JSON, which
-  * the YAML readers parse unchanged. It is the Scala twin of `build_inventory`,
-  * `build_vm` and `build_configs` in `utils/sql-to-yaml.py`; a change to one is
-  * a change to the other.
+  * the YAML readers parse unchanged. It is the inverse of `DbLoad`, and `orphera db export` writes
+  * what it returns as files.
   *
   * Pure: the rows come in as JSON objects (one list per table, as
   * `JSON_ARRAYAGG(JSON_OBJECT(...))` returns them), so none of this needs a

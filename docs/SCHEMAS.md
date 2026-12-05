@@ -84,7 +84,7 @@ For an editor, a first line makes the YAML language server validate as you type:
 ## In a database
 
 `schemas/mariadb/` has the same data as MariaDB tables, with the rules above as keys and checks, and
-`utils/yaml-to-sql.py` loads the files into it: see [MARIADB.md](MARIADB.md).
+`orphera db load` loads the files into it: see [MARIADB.md](MARIADB.md).
 
 ## Not done
 

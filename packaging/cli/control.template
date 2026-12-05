@@ -4,7 +4,6 @@ Section: admin
 Priority: optional
 Architecture: all
 Depends: default-jre-headless (>= 17)
-Recommends: python3-yaml, python3-jsonschema
 Maintainer: you@example.com
 Description: Orphera orchestration command line
  The orphera command, its playbooks (manifests) and helper scripts.

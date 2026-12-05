@@ -32,7 +32,7 @@ share="$p/share/orphera"
 eq "the jars are the ones given" "$(cat "$lib/orphera-orchestrator.jar" "$lib/orphera-scripting.jar" | tr '\n' ' ')" "orchestrator scripting "
 for f in lib/orphera/orphera-env.sh share/orphera/manifests/build_openstack_stack.sh \
   share/orphera/manifests/rebuild_openstack_from_scratch.sh share/orphera/utils/orphera-sources.sh \
-  share/orphera/utils/sql-to-yaml.py share/orphera/schemas/inventory.schema.json share/orphera/catalogues \
+  share/orphera/utils/sync-never-reboot.sh share/orphera/schemas/inventory.schema.json share/orphera/catalogues \
   share/orphera/examples/inventory.yaml share/orphera/examples/config share/doc/orphera/README.md \
   share/doc/orphera/LICENSE share/doc/orphera/docs/GETTING_STARTED.md share/bash-completion/completions/orphera; do
   [ -e "$p/$f" ] && ok "has $f" || bad "has $f"

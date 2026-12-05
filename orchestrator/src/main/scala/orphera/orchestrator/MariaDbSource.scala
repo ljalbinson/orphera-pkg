@@ -119,6 +119,14 @@ object MariaDbSource:
           "letters, digits, '.', '_' and '-'"
       )
 
+  /** Every table of the database at `location`
+    * (`mariadb://<user>@<host>[:<port>]/<database>`), for `orphera db export`.
+    */
+  def allRows(location: String): Either[String, DbDocuments.Rows] =
+    parse(s"${location.stripSuffix("/")}/inventory").flatMap(target =>
+      fetch(target, DbDocuments.InventoryTables ++ DbDocuments.ConfigTables)
+    )
+
   // ---- the registered reader ----------------------------------------------
 
   private val cache = new ConcurrentHashMap[String, DbDocuments.Rows]()

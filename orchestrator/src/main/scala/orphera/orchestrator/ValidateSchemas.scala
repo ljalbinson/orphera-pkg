@@ -180,7 +180,7 @@ object ValidateSchemas:
   /** A plain path, or the path of a file: location; anything else is not
     * readable here.
     */
-  private def localPath(location: String): Either[String, String] =
+  private[orchestrator] def localPath(location: String): Either[String, String] =
     Sources.schemeOf(location) match
       case None         => Right(location)
       case Some("file") =>
@@ -206,7 +206,7 @@ object ValidateSchemas:
         JsonSchema.load(json).left.map(e => s"$file: unusable schema: $e")
       )
 
-  private def message(e: Throwable): String =
+  private[orchestrator] def message(e: Throwable): String =
     e match
       case _: java.nio.file.NoSuchFileException => "no such file"
       case other => Option(other.getMessage).getOrElse(other.toString)
@@ -230,27 +230,36 @@ object ValidateSchemas:
         None
       case Right(doc) => Some(doc)
 
-  /** The `*.y*ml` files of the config directory, in name order. */
-  private def listConfigs(report: Report, dir: String): List[String] =
+  /** The `*.y*ml` files of the config directory, in name order, or why it
+    * cannot be listed.
+    */
+  private[orchestrator] def listConfigFiles(
+      dir: String
+  ): Either[String, List[String]] =
     val isConfig = "(?s).*\\.y.*ml".r
     Using(Files.list(Paths.get(dir)))(stream =>
       stream.iterator().asScala.toList
-    ).toEither match
-      case Left(e) =>
-        report.error(dir, s"cannot list the config directory: ${message(e)}")
-        Nil
-      case Right(entries) =>
-        entries
-          .filter(p => Files.isRegularFile(p))
+    ).toEither.left
+      .map(e => s"cannot list the config directory: ${message(e)}")
+      .map(
+        _.filter(p => Files.isRegularFile(p))
           .map(p => p.toString)
           .filter(p => isConfig.matches(fileName(p)))
           .sorted
+      )
+
+  private def listConfigs(report: Report, dir: String): List[String] =
+    listConfigFiles(dir) match
+      case Left(why) =>
+        report.error(dir, why)
+        Nil
+      case Right(files) => files
 
   private def fileName(path: String): String =
     Option(Paths.get(path).getFileName).map(_.toString).getOrElse(path)
 
   /** The file name without its last extension. */
-  private def stem(path: String): String =
+  private[orchestrator] def stem(path: String): String =
     val name = fileName(path)
     val dot = name.lastIndexOf('.')
     if dot > 0 then name.substring(0, dot) else name

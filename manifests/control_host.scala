@@ -25,10 +25,9 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 //                             (agent-go/gen.sh), staticcheck 2024.1.1 (the last
 //                             release that builds with Go 1.22)
 //   orphera itself            age (secret store), openssh-client, git
-//   utils/                    python3-yaml, python3-jsonschema (schemas, SQL round
-//                             trip), python3-venv (openstack-client-setup.sh),
-//                             mariadb-client (the read-only database copy), jq,
-//                             shellcheck, bash-completion
+//   utils/                    python3-venv (openstack-client-setup.sh),
+//                             mariadb-client (loading the SQL that `orphera db
+//                             load` writes), jq, shellcheck, bash-completion
 //
 // scala0 runs Oracle GraalVM 21.0.9; this uses Ubuntu's OpenJDK 21, which the
 // README says builds and runs the jars the same. GraalVM only matters for
@@ -100,8 +99,6 @@ object control_host extends OrpheraClusterPlaybook:
     "openssh-client",
     // utils/
     "python3-venv",
-    "python3-yaml",
-    "python3-jsonschema",
     "mariadb-client",
     "jq",
     "shellcheck",

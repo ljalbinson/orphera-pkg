@@ -1673,6 +1673,11 @@ object Cli:
       |                      JSON schemas, then the rules a schema cannot state
       |                      (unique names, group members, hypervisors, addresses);
       |                      read-only, nothing is sent to a node
+      |  db                load [--replace] | export --from mariadb://... [--out DIR]
+      |                    [--compare] — the inventory and configs in MariaDB: `load`
+      |                      writes the files as SQL on standard output, `export` reads
+      |                      the database (SELECT only) and writes or compares it;
+      |                      nothing is sent to a node (docs/MARIADB.md)
       |  slim-catalogue    <dump.json> <out.json>
       |                    — shrinks an oslo-config-generator JSON dump to what the
       |                      catalogue loader reads (drops the help text); reads and

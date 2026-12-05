@@ -4,7 +4,7 @@
 # `orphera` command reads them from: ORPHERA_CONFIG_DIR and ORPHERA_INVENTORY (a plain
 # path or a file: URI), else config/ and inventory.yaml in the current directory.
 # A shell script cannot read any other kind of location, so for a database use
-# `utils/sql-to-yaml.py --mariadb "..." --out DIR` and point both variables at DIR.
+# `orphera db export --from mariadb://... --out DIR` and point both variables at DIR.
 # Sourced, not run.
 
 # In an installation (utils/ is PREFIX/share/orphera/utils, and PREFIX/lib/orphera/orphera-env.sh exists) the
