@@ -2043,6 +2043,33 @@ object ApplyCheck:
       }
     )
     check(
+      "fileCopy in a check: a source an earlier needed step would make is not a failure", {
+        val absent = Map("type" -> "absent")
+        val t = new TypedTarget(
+          Map("/d" -> absent, "/src/ca" -> absent, "/d/ca" -> absent)
+        )
+        val dir = directory("/d")
+        val ran = applyTo(
+          t,
+          List(dir, fileCopy("/d/ca", "/src/ca").after(dir)),
+          check = true
+        )
+        !ran.report.failed && t.seen.isEmpty && ran.lines.exists(
+          _.contains("an earlier step makes")
+        )
+      }
+    )
+    check(
+      "fileCopy in a check: a source nothing needed would make still fails", {
+        val absent = Map("type" -> "absent")
+        val t = new TypedTarget(
+          Map("/src/ca" -> absent, "/d/ca" -> absent)
+        )
+        val ran = applyTo(t, List(fileCopy("/d/ca", "/src/ca")), check = true)
+        ran.report.failed && ran.lines.exists(_.contains("is not on the node"))
+      }
+    )
+    check(
       "a directory with the wrong mode: only the mode is set",
       seenFor(
         Map(
