@@ -12,10 +12,19 @@ import fs2.grpc.syntax.all.*
 
 import io.grpc.Metadata
 import io.grpc.netty.shaded.io.grpc.netty.{GrpcSslContexts, NettyChannelBuilder}
+import io.grpc.netty.shaded.io.netty.handler.ssl.SslContextBuilder
 
 import orphera.common.*
 
 object NodeClient:
+
+  /** The TLS settings every connection to an agent starts from, before the CA
+    * and the client certificate are added. Kept apart so that TlsGroupsCheck
+    * can look at what the client offers in its handshake: with
+    * grpc-netty-shaded 1.83.0 or later that includes the post-quantum hybrid
+    * key exchange X25519MLKEM768.
+    */
+  def clientContextBuilder(): SslContextBuilder = GrpcSslContexts.forClient()
 
   private def channelBuilder(node: Node): NettyChannelBuilder =
     Installation.caCertProblem.foreach(problem =>
@@ -23,8 +32,7 @@ object NodeClient:
     )
     // The client certificate, when this orchestrator has one, for agents that
     // require it (mutual TLS: `issue-certs --client-auth`).
-    val trusting = GrpcSslContexts
-      .forClient()
+    val trusting = clientContextBuilder()
       .trustManager(new File(Installation.caCert))
     val sslContext =
       (if ClientCert.present then

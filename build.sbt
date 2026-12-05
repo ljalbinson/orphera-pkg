@@ -5,6 +5,23 @@ import Keys._
 import sbtassembly.AssemblyPlugin.autoImport._
 
 ThisBuild / scalaVersion := "3.8.4"
+
+// The gRPC libraries, all at one version and newer than the one the sbt plugin
+// brings (1.62.2): from 1.83.0 the BoringSSL in grpc-netty-shaded offers the
+// post-quantum hybrid key exchange X25519MLKEM768, which a Go agent built with
+// Go 1.24 accepts (TlsGroupsCheck checks the client's offer). The modules must
+// move together, so each one is pinned.
+val grpcVersion = "1.83.0"
+ThisBuild / dependencyOverrides ++= Seq(
+  "grpc-api",
+  "grpc-context",
+  "grpc-core",
+  "grpc-netty-shaded",
+  "grpc-protobuf",
+  "grpc-protobuf-lite",
+  "grpc-stub",
+  "grpc-util"
+).map("io.grpc" % _ % grpcVersion)
 ThisBuild / version := IO.read(file("VERSION")).trim
 ThisBuild / scalacOptions ++= Seq(
   "-Werror",
@@ -46,7 +63,7 @@ lazy val common = project
     scalapbCodeGeneratorOptions += CodeGeneratorOption.FlatPackage,
     libraryDependencies ++= Seq(
       "org.typelevel" %% "cats-effect" % "3.7.1",
-      "io.grpc" % "grpc-netty-shaded" % scalapb.compiler.Version.grpcJavaVersion
+      "io.grpc" % "grpc-netty-shaded" % grpcVersion
     )
   )
 
