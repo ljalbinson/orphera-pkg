@@ -13,10 +13,10 @@ import (
 	"testing"
 )
 
-// handshake runs one TLS handshake between a client with the given curves
+// kxHandshake runs one TLS handshake between a client with the given curves
 // (nil: Go's defaults) and a server using ServerTLSConfig, and returns what the
 // server logged.
-func handshake(t *testing.T, curves []tls.CurveID) string {
+func kxHandshake(t *testing.T, curves []tls.CurveID) string {
 	t.Helper()
 	cert, parsed, _ := testCert(t, "localhost", false, x509.ExtKeyUsageServerAuth, nil, nil)
 	pool := x509.NewCertPool()
@@ -46,16 +46,16 @@ func handshake(t *testing.T, curves []tls.CurveID) string {
 
 func TestKeyExchangeNote(t *testing.T) {
 	kxSeen.Store(0)
-	if out := handshake(t, nil); !strings.Contains(out, "offers X25519MLKEM768: the key exchange is post-quantum hybrid") {
+	if out := kxHandshake(t, nil); !strings.Contains(out, "offers X25519MLKEM768: the key exchange is post-quantum hybrid") {
 		t.Errorf("a default Go client offers the hybrid group, log: %q", out)
 	}
-	if out := handshake(t, nil); out != "" {
+	if out := kxHandshake(t, nil); out != "" {
 		t.Errorf("the same answer is not logged again, log: %q", out)
 	}
-	if out := handshake(t, []tls.CurveID{tls.X25519}); !strings.Contains(out, "does not offer X25519MLKEM768") || !strings.Contains(out, "classical") {
+	if out := kxHandshake(t, []tls.CurveID{tls.X25519}); !strings.Contains(out, "does not offer X25519MLKEM768") || !strings.Contains(out, "classical") {
 		t.Errorf("a client without the hybrid group is logged as classical, log: %q", out)
 	}
-	if out := handshake(t, nil); !strings.Contains(out, "post-quantum hybrid") {
+	if out := kxHandshake(t, nil); !strings.Contains(out, "post-quantum hybrid") {
 		t.Errorf("a change back is logged again, log: %q", out)
 	}
 }
