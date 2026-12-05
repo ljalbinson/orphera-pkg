@@ -360,7 +360,7 @@ object ZfsBackupSets:
     val names = datasets.map(_._1)
     // the newest set of each host, in any pool, is always kept
     val newest: Map[String, (String, String)] =
-      ordered.map(s => s.host -> (s.date, s.pool)).toMap
+      ordered.map(s => (s.host, (s.date, s.pool))).toMap
     val (kept, toDelete) =
       ordered.take(nOld).partition(s => newest.get(s.host).contains((s.date, s.pool)))
 
