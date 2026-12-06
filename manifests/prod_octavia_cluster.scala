@@ -187,8 +187,6 @@ object prod_octavia_cluster extends OrpheraApply:
   private val initIp =
     members.collectFirst { case (`initNode`, ip) => ip }.getOrElse("")
 
-
-
   // The four containers as data (orchestrator/.../kolla/Container.scala, checked by ContainerCheck). They start
   // after the unit that plugs the health-manager port into br-int, because the health manager binds to its
   // address and the worker reaches the amphorae through it. Defined after the directory vals, which they read;
@@ -203,7 +201,8 @@ object prod_octavia_cluster extends OrpheraApply:
         Mount(dataDir, "/var/lib/octavia", Access.ReadWrite)
       ),
       env = List("KOLLA_CONFIG_STRATEGY" -> "COPY_ALWAYS"),
-      description = Some("Octavia (" + service + ") for the prod cloud managed by Orphera"),
+      description =
+        Some("Octavia (" + service + ") for the prod cloud managed by Orphera"),
       after = List(hmUnit, "orphera-rabbitmq.service"),
       wants = List(hmUnit)
     )
@@ -218,7 +217,6 @@ object prod_octavia_cluster extends OrpheraApply:
 
   private val apiImage =
     Image("octavia-api", Release.R2025_1, Base.UbuntuNoble, registry).ref
-
 
   private val hostPackages =
     List(
@@ -340,10 +338,10 @@ object prod_octavia_cluster extends OrpheraApply:
       s"""[ "$$(cat $hmStampFile 2>/dev/null)" = "$hmStamp" ] && . @@STATE@@/ids.env && ip -4 -o addr show dev o-hm0 2>/dev/null | grep -q " $$HM_IP/$$HM_PREFIX " && [ "$$(cat /sys/class/net/o-hm0/address 2>/dev/null)" = "$$HM_MAC" ] && ovs-vsctl list-ports br-int 2>/dev/null | grep -qx o-hm0 && systemctl is-enabled --quiet $hmUnit && systemctl is-active --quiet $hmUnit"""
     )
 
-
   private val hmPort = ProdSite.hmPort
   // Every health manager: each amphora sends its heartbeat to all of them.
-  private val controllers: String = members.map((n, _) => s"${hmIps(n)}:$hmPort").mkString(",")
+  private val controllers: String =
+    members.map((n, _) => s"${hmIps(n)}:$hmPort").mkString(",")
 
   // ---- octavia.conf ----------------------------------------------------
 
@@ -539,7 +537,6 @@ object prod_octavia_cluster extends OrpheraApply:
     s"""$dbSyncScript
        |$dbMark
        |echo $dbStamp > $stateDir/db.stamp""".stripMargin
-
 
   // ---- the amphora image ---------------------------------------------------
 
@@ -991,7 +988,6 @@ if __name__ == '__main__':
         die('usage: orphera-octavia-api catalog | plumbing | plumbing-ok | wait-hm | hm-active | providers | lb-cycle | teardown')
 """
 
-
   // The node's own API address is the one the helper's calls go to.
   private def helper(node: String, ip: String, writer: Boolean) =
     apiHelperPython
@@ -1020,7 +1016,6 @@ if __name__ == '__main__':
        |for i in $$(seq 1 120); do probe && exit 0; sleep 5; done
        |echo "the octavia service user or the octavia tables never appeared: $initNode has not finished the database sync and registration" >&2
        |exit 1""".stripMargin
-
 
   // The amphora provider appears once the API is up and the database is in place.
   private val providersListed = s"$helperPath providers >/dev/null 2>&1"
@@ -1056,7 +1051,6 @@ if __name__ == '__main__':
       resources: List[ApplyResource],
       deps: List[ApplyResource]
   )
-
 
   def describe(target: Node): List[ApplyResource] =
     val node = target.name
