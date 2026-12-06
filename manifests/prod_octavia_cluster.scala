@@ -1044,10 +1044,14 @@ if __name__ == '__main__':
     s"""$cycleStamp-$$(sha256sum $certDir/server_ca.cert.pem 2>/dev/null | cut -c1-16)"""
   private val cycleCurrent =
     s"""[ "$$(cat $cycleStampFile 2>/dev/null)" = "$cycleValue" ]"""
+  // The helper writes to a log: the heartbeat lines would otherwise push its error message out of the few lines
+  // the apply shows for a failed command. On a failure the last lines of the log are the last thing printed.
+  private val cycleLog = s"$stateDir/cycle.log"
   private val cycleScript =
     s"""set -e
        |$heartbeat
-       |heartbeat $helperPath lb-cycle
+       |heartbeat sh -c '$helperPath lb-cycle > $cycleLog 2>&1' || { tail -n 4 $cycleLog; exit 1; }
+       |tail -n 1 $cycleLog
        |echo "$cycleValue" > $cycleStampFile""".stripMargin
 
   // One service: its resources (written before it starts), the ones that decide when it restarts.
