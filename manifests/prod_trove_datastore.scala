@@ -118,7 +118,7 @@ TEST_NAME = 'orphera-trove-test'
 KEY = '/var/lib/orphera/trove/trove-mgmt.pem'
 
 
-def call(method, url, body=None, token=None, timeout=60):
+def call(method, url, body=None, token=None, timeout=300):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header('Content-Type', 'application/json')
@@ -187,7 +187,21 @@ def find_tests(url, token):
 
 
 def delete_instance(url, token, iid, wait=900):
-    call('DELETE', url + '/instances/' + iid, None, token)
+    # Trove refuses to delete an instance whose task is still BUILD (HTTP 422), which is where a create ends
+    # up when the node restarted under it. The management action reset-task-status clears the task, and then
+    # the delete is accepted.
+    try:
+        s, p, _ = call('DELETE', url + '/instances/' + iid, None, token)
+        if s == 422:
+            print('instance %s is still building: resetting its task status, then deleting' % iid)
+            rs, rp, _ = call('POST', url + '/mgmt/instances/' + iid + '/action', {'reset-task-status': None}, token)
+            if rs not in (200, 202, 204):
+                print('reset-task-status: HTTP %s %s' % (rs, json.dumps(rp)[:300]))
+            s, p, _ = call('DELETE', url + '/instances/' + iid, None, token)
+        if s not in (200, 202, 204, 404):
+            print('DELETE instance %s: HTTP %s %s' % (iid, s, json.dumps(p)[:300]))
+    except OSError as e:
+        print('DELETE instance %s: %s (waiting to see whether it went)' % (iid, e))
     end = time.time() + wait
     while time.time() < end:
         s, _, _ = call('GET', url + '/instances/' + iid, None, token)
