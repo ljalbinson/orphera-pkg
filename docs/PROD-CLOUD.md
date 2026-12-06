@@ -116,8 +116,8 @@ values. `orphera secrets generate` leaves an existing secret alone, so remove it
 - `prod/galera/sst`: `orphera secrets rm`, `orphera secrets generate`, then
   `orphera apply manifests/prod_galera_rotate_sst.scala` (`--check` first). It changes the `sst_user` account,
   the `wsrep_sst_auth` line of `60-galera.cnf` and the running value, without restarting MariaDB. Run it when no
-  node is joining the cluster. Done on prod 2026-12-06 with no restart; a node rejoining by state transfer with
-  the new password has not been tried.
+  node is joining the cluster. Done on prod 2026-12-06 with no restart, and a forced full state transfer to prod2
+  (donor prod1) then worked with the new password.
 
 ## Cold start
 
