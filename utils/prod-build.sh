@@ -20,7 +20,8 @@
 #               replaced: the step stops and says what to do
 #   secrets     every secret the manifests read that does not exist yet: random passwords, the Keystone CA,
 #               certificate and keys (utils/prod-keystone-secrets.sh), the Designate secrets
-#               (utils/prod-designate-secrets.sh) and the two cephx keys. A secret that exists is left alone
+#               (utils/prod-designate-secrets.sh), the Octavia certificate authorities (utils/prod-octavia-secrets.sh) and the
+#               two cephx keys. A secret that exists is left alone
 #   ceph        the pools and users for Cinder and Glance on the Ceph cluster
 #   galera      MariaDB Galera on the control nodes, then haproxy and keepalived (the VIP)
 #   messaging   etcd, memcached, RabbitMQ
@@ -35,6 +36,10 @@
 #   trove       database as a service: its database, the `trove` vhost and user on RabbitMQ, then trove-api,
 #               taskmanager and conductor on the control nodes (the VIP's port 8779 through haproxy), the
 #               guest image (built on tst21, uploaded to the prod Glance) and the mysql datastore
+#   octavia     load balancers: its database, the `octavia` vhost and user on RabbitMQ, then octavia-api,
+#               worker, health manager and housekeeping on the control nodes (the VIP's port 9876 through
+#               haproxy), each node's health-manager port on the amphora network, the amphora image and a
+#               load balancer test on prod0
 #   e2e         utils/prod-cloud-test.sh: a token, an image, an instance on the provider network and a volume
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
@@ -55,7 +60,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -218,17 +223,21 @@ step_secrets() {
   have() { grep -qx "$1" <<<"$existing"; }
   local random=(prod/galera/sst prod/galera/clustercheck prod/galera/vrrp prod/rabbit/cookie prod/rabbit/openstack
     prod/keystone/db prod/keystone/admin prod/horizon/secret-key prod/skyline/db prod/skyline/service prod/skyline/secret-key
-    prod/trove/db prod/trove/service prod/trove/rabbit)
+    prod/trove/db prod/trove/service prod/trove/rabbit
+    prod/octavia/db prod/octavia/service prod/octavia/rabbit prod/octavia/heartbeat-key)
   for svc in placement glance cinder designate neutron nova; do random+=("prod/$svc/db" "prod/$svc/service"); done
   for n in "${random[@]}"; do have "$n" || missing+=("$n"); done
   local kfound=0 k
   for k in ca-crt ca-key server-crt server-key fernet-key credential-key; do have "prod/keystone/$k" && kfound=$((kfound + 1)); done
   local dfound=0
   for k in db service rndc-key; do have "prod/designate/$k" && dfound=$((dfound + 1)); done
+  local ofound=0
+  for k in ca-passphrase server-ca-crt server-ca-key client-ca-crt client-ca-key client-pem; do have "prod/octavia/$k" && ofound=$((ofound + 1)); done
   if [ -n "$DRY" ]; then
     log "random secrets to make: ${missing[*]:-none}"
     log "Keystone CA, certificate and keys: $kfound of 6 exist$([ "$kfound" -eq 0 ] && echo " (would run utils/prod-keystone-secrets.sh)")"
     log "Designate secrets: $dfound of 3 exist$([ "$dfound" -lt 3 ] && echo " (would run utils/prod-designate-secrets.sh)")"
+    log "Octavia certificates: $ofound of 6 exist$([ "$ofound" -eq 0 ] && echo " (would run utils/prod-octavia-secrets.sh)")"
     for k in cinder glance; do have "prod/$k/ceph-key" && log "prod/$k/ceph-key exists" || log "would make prod/$k/ceph-key"; done
     return 0
   fi
@@ -237,6 +246,11 @@ step_secrets() {
     utils/prod-keystone-secrets.sh || die "utils/prod-keystone-secrets.sh failed"
   elif [ "$kfound" -ne 6 ]; then
     die "only $kfound of the 6 prod/keystone key secrets exist: remove them all (orphera secrets rm prod/keystone/<name>) to make them again"
+  fi
+  if [ "$ofound" -eq 0 ]; then
+    utils/prod-octavia-secrets.sh || die "utils/prod-octavia-secrets.sh failed"
+  elif [ "$ofound" -ne 6 ]; then
+    die "only $ofound of the 6 prod/octavia certificate secrets exist: remove them all (orphera secrets rm prod/octavia/<name>) to make them again"
   fi
   utils/prod-designate-secrets.sh || die "utils/prod-designate-secrets.sh failed"
   for k in cinder glance; do
@@ -348,6 +362,15 @@ step_trove() {
   vip_up "$PROD_PORT_TROVE"
   apply prod_trove_guest_image.scala
   apply prod_trove_datastore.scala
+}
+
+step_octavia() {
+  apply prod_octavia_database.scala
+  apply prod_octavia_rabbitmq.scala
+  apply prod_octavia_cluster.scala
+  apply prod_mariadb_haproxy_keepalived.scala
+  ports_up "$PROD_PORT_OCTAVIA"
+  vip_up "$PROD_PORT_OCTAVIA"
 }
 
 step_e2e() {

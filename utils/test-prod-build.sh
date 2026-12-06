@@ -23,7 +23,7 @@ mkdir -p "$T/repo/utils" "$T/repo/config" "$T/repo/manifests" "$T/bin" "$T/state
 cp "$repo/utils/prod-build.sh" "$repo/utils/orphera-sources.sh" "$repo/utils/prod-site.sh" "$repo/utils/prod-site-check.sh" "$T/repo/utils/"
 cp "$repo/config/"prod*.yaml "$repo/config/prod-site.env" "$T/repo/config/"
 cp "$repo/inventory.yaml" "$T/repo/"
-for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-cloud-test.sh; do
+for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-octavia-secrets.sh utils/prod-cloud-test.sh; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\n%s\n' "$(basename "$s")" "${STUB_EXTRA:-}" > "$T/repo/$s"
   chmod +x "$T/repo/$s"
 done
@@ -37,6 +37,11 @@ cat > "$T/repo/utils/prod-keystone-secrets.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "prod-keystone-secrets" >> "$STATE/calls"
 for k in ca-crt ca-key server-crt server-key fernet-key credential-key; do echo "prod/keystone/$k" >> "$STATE/secrets"; done
+EOF
+cat > "$T/repo/utils/prod-octavia-secrets.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "prod-octavia-secrets" >> "$STATE/calls"
+for k in ca-passphrase server-ca-crt server-ca-key client-ca-crt client-ca-key client-pem; do echo "prod/octavia/$k" >> "$STATE/secrets"; done
 EOF
 cat > "$T/repo/utils/prod-designate-secrets.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -91,8 +96,8 @@ build() { run utils/prod-build.sh "$@"; }
 calls() { cat "$T/state/calls"; }
 
 # options
-out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove e2e"; ok "--list gives every step" $?
-out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline trove e2e"; ok "--from starts at the step" $?
+out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia e2e"; ok "--list gives every step" $?
+out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline trove octavia e2e"; ok "--from starts at the step" $?
 out=$(build --only glance --list); has "$out" "plan: glance"; ok "--only gives one step" $?
 build --only nope >/dev/null; [ $? -eq 2 ]; ok "an unknown step is a usage error" $?
 build --from vms --only vms >/dev/null; [ $? -eq 2 ]; ok "--from with --only is a usage error" $?
@@ -133,18 +138,25 @@ fresh_state prod/keystone/ca-crt prod/keystone/ca-key prod/keystone/server-crt
 out=$(build --yes --only secrets); rc=$?
 [ $rc -eq 1 ] && has "$out" "only 3 of the 6 prod/keystone key secrets exist"; ok "partial Keystone secrets stop the build" $? "$out"
 
+# a partial set of Octavia certificate secrets
+fresh_state prod/keystone/ca-crt prod/keystone/ca-key prod/keystone/server-crt prod/keystone/server-key prod/keystone/fernet-key prod/keystone/credential-key prod/octavia/ca-passphrase prod/octavia/client-pem
+out=$(build --yes --only secrets); rc=$?
+[ $rc -eq 1 ] && has "$out" "only 2 of the 6 prod/octavia certificate secrets exist"; ok "partial Octavia secrets stop the build" $? "$out"
+
 # a full build
 fresh_state
 out=$(build --yes); rc=$?
 [ $rc -eq 0 ]; ok "a full build succeeds" $? "$out"
 order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
-want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore "
+want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived "
 [ "$order" = "$want" ]; ok "the manifests are applied in dependency order" $? "got: $order"
 calls | grep -qx "generate prod/nova/db"; ok "the random secrets are made" $?
 calls | grep -qx "generate prod/horizon/secret-key"; ok "the Horizon secret key is made" $?
 calls | grep -qx "generate prod/skyline/secret-key"; ok "the Skyline secrets are made" $?
 calls | grep -qx "generate prod/trove/rabbit"; ok "the Trove secrets are made" $?
 calls | grep -qx "prod-keystone-secrets"; ok "the Keystone key secrets are made" $?
+calls | grep -qx "generate prod/octavia/heartbeat-key"; ok "the Octavia secrets are made" $?
+calls | grep -qx "prod-octavia-secrets"; ok "the Octavia certificates are made" $?
 calls | grep -qx "prod-cloud-test.sh "; ok "the end-to-end test runs last" $?
 # the cephx key: 12-byte header (type 1, a time, 0, length 16) + 16 bytes
 key=$(cat "$T/state/value.prod_cinder_ceph-key" 2>/dev/null)

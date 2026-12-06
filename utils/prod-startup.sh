@@ -229,6 +229,7 @@ start_units "$CONTROL" "Nova" orphera-nova-conductor.service orphera-nova-schedu
 start_units "$CONTROL" "Designate" orphera-designate-backend-bind9.service orphera-designate-central.service orphera-designate-mdns.service orphera-designate-api.service orphera-designate-producer.service orphera-designate-worker.service
 start_units "$CONTROL" "Horizon, Skyline" orphera-horizon.service orphera-skyline.service
 start_units "$CONTROL" "Trove" orphera-trove-conductor.service orphera-trove-taskmanager.service orphera-trove-api.service
+start_units "$CONTROL" "Octavia" orphera-octavia-hm-port.service orphera-octavia-housekeeping.service orphera-octavia-worker.service orphera-octavia-health-manager.service orphera-octavia-api.service
 start_units "$COMPUTE" "compute services" orphera-neutron-openvswitch-agent.service orphera-nova-compute.service
 
 stage "checks"

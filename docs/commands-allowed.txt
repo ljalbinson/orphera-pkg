@@ -135,3 +135,4 @@ prod_nova_compute_discover.scala	1	migration, image-derived config, join or boot
 check_demo.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a demonstration of apply --check)
 prod_trove_datastore.scala	2	guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo (a copy of trove_datastore.scala)
 prod_trove_guest_image.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (a copy of trove_guest_image.scala)
+prod_octavia_cluster.scala	9	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo (a copy of octavia_single_node.scala; the certificates are held in the secret store, so mutualTlsCertificates is not used)

@@ -52,6 +52,7 @@ compiles, so a missing key would otherwise show at apply time.
 | `horizon` | dashboard with Apache and TLS on each control node, sessions in memcached |
 | `skyline` | its database, then the console with nginx and TLS on each control node |
 | `trove` | database as a service: database, the `trove` vhost and user on RabbitMQ, trove-api, taskmanager and conductor on each control node (the VIP's port 8779 through haproxy), the guest image built on tst21 and uploaded to the prod Glance, and the mysql datastore |
+| `octavia` | load balancers: database, the `octavia` vhost and user on RabbitMQ, octavia-api, worker, health manager and housekeeping on each control node (the VIP's port 9876 through haproxy), each node's health-manager port on the amphora network (`lb-mgmt-net`, 192.168.200.0/24), the amphora image and a test load balancer on prod0. The certificate authorities come from `utils/prod-octavia-secrets.sh` (run by the `secrets` step) |
 | `e2e` | `utils/prod-cloud-test.sh` |
 
 It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
@@ -86,7 +87,7 @@ It refuses while a compute node runs guests (stop or shelve them first, or `--al
 the node). The order is the reverse of the build:
 
 1. check that no guests run on prod3 and prod4;
-2. Trove, then Skyline and Horizon;
+2. Octavia, Trove, then Skyline and Horizon;
 3. compute: nova-compute, then the Open vSwitch agent;
 4. Nova (api, novncproxy, scheduler, conductor);
 5. Neutron (server, then l3, dhcp, Open vSwitch agents);
@@ -148,7 +149,7 @@ first, and waits for the agents. The stages, stopping at the first that fails:
 8. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
 9. Nova (conductor, scheduler, api, novncproxy).
 10. Designate.
-11. Horizon and Skyline, then Trove (conductor, taskmanager, api).
+11. Horizon and Skyline, then Trove (conductor, taskmanager, api), then Octavia (the health-manager port, then housekeeping, worker, health manager, api).
 12. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
 13. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
     nodes) and the compute nodes' own report.
@@ -170,6 +171,27 @@ Known trouble spots:
 
 When it has finished, `utils/prod-cloud-test.sh` runs the full check (token, image, instance on the provider
 network, Ceph-backed volume, cleanup).
+
+## Load balancers (Octavia)
+
+`utils/prod-build.sh --only octavia` (after `trove`) builds Octavia on prod0, prod1 and prod2. Every load
+balancer is an amphora, a small VM (flavor `orphera.amphora`) that runs HAProxy; the controllers reach it over
+the VXLAN network `lb-mgmt-net` (project `service`) through a port `o-hm0` that each control node plugs into
+`br-int`. The addresses of those three ports are fixed in the site file (`PROD_OCTAVIA_HM_NODES`) so that every
+node's `octavia.conf` can name all three health managers. The two certificate authorities and the controller
+certificate are made once by `utils/prod-octavia-secrets.sh` and held in the secret store (`prod/octavia/*`); all
+three nodes use the same ones, so a load balancer made by one node is managed by another after a failover. Do not
+remove them while load balancers exist.
+
+The amphora image is the Octavia project's test image, downloaded on prod0 from tarballs.opendev.org; if prod0
+cannot reach it, put the file at `/var/lib/orphera/octavia/amphora.qcow2` on prod0 and run the step again. The
+step ends with a real test on prod0: a load balancer is made, answers an HTTP request through its amphora and is
+deleted (several minutes the first time; `/var/lib/orphera/octavia/cycle.stamp` on prod0 decides whether the next
+run repeats it).
+
+The amphorae are guests on the compute nodes, so `utils/prod-shutdown.sh` refuses while a load balancer exists
+unless `--allow-instances` is given; after a cold start the load balancers come back with the compute nodes (the
+health managers fail over an amphora that does not answer).
 
 ## Things to do on your side
 
