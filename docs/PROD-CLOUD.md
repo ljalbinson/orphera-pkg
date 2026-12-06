@@ -101,6 +101,23 @@ the node). The order is the reverse of the build:
 The lab, the Ceph pools and gs9 are not touched. With `--poweroff` the VMs stay defined on gs9 (compute first,
 then prod2, prod1, prod0).
 
+## Rotating a Galera secret
+
+Orphera does not change a password on a running service by itself; a rotation is the new value in the store and a
+run of the playbook that uses it. Copy the store first: `cp -p ~/.config/orphera/secrets.age
+~/.config/orphera/secrets.age.bak-$(date +%Y%m%d-%H%M%S)`, and delete the copy afterwards, because it holds the old
+values. `orphera secrets generate` leaves an existing secret alone, so remove it first.
+
+- `prod/galera/clustercheck`: `orphera secrets rm`, `orphera secrets generate`, then
+  `orphera apply manifests/prod_mariadb_haproxy_keepalived.scala` (`--check` first). It changes the `clustercheck`
+  user and the check script on all three nodes. Run it when nothing is being built: for a moment the check can
+  fail on every node, and haproxy then drops the database sessions. Done on prod 2026-12-06: the login through
+  the VIP and `:9200` on all three nodes answered after it.
+- `prod/galera/sst`: `orphera secrets rm`, `orphera secrets generate`, then
+  `orphera apply manifests/prod_galera_rotate_sst.scala` (`--check` first). It changes the `sst_user` account,
+  the `wsrep_sst_auth` line of `60-galera.cnf` and the running value, without restarting MariaDB. Run it when no
+  node is joining the cluster.
+
 ## Cold start
 
 After a shutdown (or a power loss), from scala0:

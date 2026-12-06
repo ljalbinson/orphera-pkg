@@ -101,6 +101,7 @@ octavia_single_node.scala	8	typed kind designed but not built (x509 cert/CA); gu
 octavia_teardown.scala	1	typed kind designed but not built (container+unit (absent)); guarded product helper, action or large script
 p420_hba.scala	3	no typed kind yet (group 2); typed kind designed but not built (apt repository / download)
 placement_single_node.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+prod_galera_rotate_sst.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (the SST account, one config line and a runtime variable of the running Galera cluster; no typed kind for them)
 rgw_single_node.scala	3	typed kind designed but not built (wait for port/HTTP); guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo
 rpm_cache.scala	2	check or wait against an API or an image
 rpm_cache_clients.scala	2	demonstration, or a rename with no typed kind; migration, image-derived config, join or bootstrap, test, report or demo
