@@ -312,7 +312,10 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
       "/etc/haproxy/haproxy.cfg",
       s"""global
          |    daemon
-         |    maxconn 256
+         |    # Every database and RabbitMQ connection of every OpenStack service passes through this haproxy,
+         |    # each counted once here: with 256 the prod cloud filled it (Keystone's port stopped accepting and
+         |    # every call through the VIP hung). Two file descriptors per session; haproxy sizes its limit itself.
+         |    maxconn 8192
          |
          |defaults
          |    mode tcp
