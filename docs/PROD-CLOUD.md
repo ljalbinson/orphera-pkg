@@ -6,8 +6,8 @@ cluster. This page says where its configuration lives, how it is built, how to s
 again from cold.
 
 Status: the build, shutdown and startup scripts are written to the site file below. The shutdown and the startup
-after it ran clean on the real nodes on 2026-12-06. Horizon and Skyline have not yet been applied on the real
-nodes; treat the first run of each as a test.
+after it ran clean on the real nodes on 2026-12-06. Horizon and Skyline are applied and working on the real
+nodes.
 
 ## One site file
 
@@ -173,4 +173,4 @@ network, Ceph-backed volume, cleanup).
 
 ## Things to do on your side
 
-- Apply Horizon and Skyline on the real nodes.
+Nothing is open.
