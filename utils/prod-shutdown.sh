@@ -27,6 +27,7 @@
 #      grastate.dat then says safe_to_bootstrap: 1, which is printed
 #
 # Not touched: the lab, Ceph (the prod-volumes and prod-images pools live on the lab Ceph) and the hypervisor gs9.
+# utils/prod-startup.sh needs that Ceph running again (Glance and Cinder use it) and waits for it.
 # A unit that does not exist on a node (a stage for something not built yet) is skipped.
 #
 # Cold start afterwards: start the VMs, then start in the reverse order; Galera is bootstrapped from the node

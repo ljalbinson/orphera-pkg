@@ -8,24 +8,29 @@
 #
 #   (no option)         dry run: print the stages and do nothing
 #   --yes               start the services, stage by stage, and stop at the first stage that fails
-#   --start-vms         first start the five VMs on gs9 (utils/vmctl.sh start) and wait for their agents
+#   --start-vms         first start the lab Ceph VMs (PROD_CEPH_MONS) and the five prod VMs on gs9 (utils/vmctl.sh
+#                       start) and wait for their agents
 #   --bootstrap <node>  start the Galera cluster from that node. Without it the node whose grastate.dat says
 #                       safe_to_bootstrap: 1 is used (after prod-shutdown.sh that is prod0); the script
 #                       refuses to guess when no node or several nodes say so
 #
 # The order:
-#   1. (--start-vms) the VMs, then wait until the Orphera agent answers on each
-#   2. Galera: a node that is up but in no cluster is stopped; the bootstrap node starts the cluster
+#   1. (--start-vms) the Ceph VMs, then the prod VMs, then wait until the Orphera agent answers on each
+#   2. Ceph: the prod volumes and images are pools of the lab Ceph cluster (PROD_CEPH_MONS), and Glance cannot
+#      start without it, nor can Cinder, nor Nova's boot-from-volume. Waits (up to 15 minutes) until every
+#      monitor is in quorum and every placement group is active. This script does not start the Ceph VMs unless
+#      --start-vms is given, and stops at once, naming them, when the Ceph admin node does not answer
+#   3. Galera: a node that is up but in no cluster is stopped; the bootstrap node starts the cluster
 #      (galera_new_cluster), the others join; waits for wsrep_cluster_size 3. A cluster that is already
 #      running is left alone and only the missing nodes are started
-#   3. haproxy and keepalived (the VIP 10.10.1.10)
-#   4. etcd, memcached, RabbitMQ (all three nodes together: each waits for the others)
-#   5. Keystone, Placement, Glance
-#   6. Cinder: api, scheduler, volume
-#   7. Neutron: server, then the Open vSwitch, dhcp and l3 agents
-#   8. Nova: conductor, scheduler, api, novncproxy
-#   9. compute: the Open vSwitch agent, then nova-compute (prod3, prod4)
-#  10. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
+#   4. haproxy and keepalived (the VIP 10.10.1.10)
+#   5. etcd, memcached, RabbitMQ (all three nodes together: each waits for the others)
+#   6. Keystone, Placement, Glance
+#   7. Cinder: api, scheduler, volume
+#   8. Neutron: server, then the Open vSwitch, dhcp and l3 agents
+#   9. Nova: conductor, scheduler, api, novncproxy
+#  10. compute: the Open vSwitch agent, then nova-compute (prod3, prod4)
+#  11. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
 #      own report, each retried for up to 5 minutes
 #
 # Units that are already running are left as they are; a unit that failed while the node booted (its
@@ -40,7 +45,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --start-vms) START_VMS=1; shift ;;
     --bootstrap) BOOT="${2:?--bootstrap needs a node name}"; shift 2 ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -86,20 +91,54 @@ fi"
   run_on "$nodes" "$script" 600
 }
 
-# 1. the VMs
-stage "start the VMs and wait for their agents ($ALL)"
+CEPH_NODES=${PROD_CEPH_MONS// /,}
+
+# 1. the VMs: the lab Ceph first, then the prod VMs
+stage "start the Ceph VMs ($CEPH_NODES) and the prod VMs, and wait for their agents ($ALL)"
 if [ -n "$YES" ] && [ -n "$START_VMS" ]; then
+  utils/vmctl.sh start --nodes "$CEPH_NODES" || die "starting the Ceph VMs ($CEPH_NODES) failed"
   utils/vmctl.sh start --nodes "$ALL" || die "starting the VMs failed"
   for i in $(seq 1 60); do
-    orphera run true --nodes "$ALL" --timeout 20 >/dev/null 2>&1 && break
-    [ "$i" -lt 60 ] || die "the agents on $ALL did not answer after 10 minutes"
+    orphera run true --nodes "$CEPH_NODES,$ALL" --timeout 20 >/dev/null 2>&1 && break
+    [ "$i" -lt 60 ] || die "the agents on $CEPH_NODES,$ALL did not answer after 10 minutes"
     sleep 10
   done
 elif [ -n "$YES" ]; then
   orphera run true --nodes "$ALL" --timeout 30 >/dev/null 2>&1 || die "the agents on $ALL do not answer: start the VMs (--start-vms)"
 fi
 
-# 2. Galera. The state script only looks; it never stops anything. One line per node:
+# 2. Ceph. One line comes back from the Ceph admin node: CEPH-STATE <host> ok, or the first thing that is not
+# ready. Nothing is changed. `ceph mon stat` ends in "quorum 0,1,2 tst0,tst2,tst1"; `ceph pg stat` is
+# "139 pgs: 139 active+clean; 31 GiB data, ..." (a state without "active" in it is a PG that serves nothing).
+CEPH_SCRIPT='h=$(hostname -s)
+mon=$(timeout 90 cephadm shell -- ceph mon stat 2>/dev/null) || { echo "CEPH-STATE $h no-answer-from-the-monitors"; exit 0; }
+q=${mon##*quorum }
+for m in @MONS@; do
+  case ",$q" in *"$m"*) ;; *) echo "CEPH-STATE $h monitor-$m-not-in-quorum"; exit 0 ;; esac
+done
+pg=$(timeout 90 cephadm shell -- ceph pg stat 2>/dev/null) || { echo "CEPH-STATE $h no-pg-status"; exit 0; }
+states=$(echo "$pg" | sed "s/^[0-9]* pgs: //; s/;.*//" | tr "," "\n")
+if echo "$states" | grep -qv active; then echo "CEPH-STATE $h pgs-not-active: $(echo "$pg" | cut -c1-100)"; exit 0; fi
+echo "CEPH-STATE $h ok"'
+CEPH_SCRIPT=${CEPH_SCRIPT//@MONS@/$PROD_CEPH_MONS}
+
+stage "Ceph ($PROD_CEPH_MONS: monitors in quorum, placement groups active)"
+if [ -n "$YES" ]; then
+  orphera run true --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 30 >/dev/null 2>&1 \
+    || die "the Ceph admin node $PROD_CEPH_ADMIN_NODE does not answer: the prod volumes and images are on that cluster, so start $PROD_CEPH_MONS (--start-vms does) and run this again"
+  last="" ceph_end=$((SECONDS + 900))
+  while :; do
+    out=$(orphera run sh -c "$CEPH_SCRIPT" --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 200 2>&1)
+    cur=$(printf '%s\n' "$out" | grep -m1 -E 'CEPH-STATE [a-z0-9]+ [a-z]' | sed 's/.*CEPH-STATE [a-z0-9]* //')
+    [ -n "$cur" ] || cur="no answer from $PROD_CEPH_ADMIN_NODE"
+    [ "$cur" = "$last" ] || { log "Ceph: $cur"; last=$cur; }
+    [ "$cur" = ok ] && break
+    [ "$SECONDS" -lt "$ceph_end" ] || die "Ceph is not ready after 15 minutes (last: $cur): Glance and Cinder cannot work without it. Look at it with: orphera run sh -c 'cephadm shell -- ceph -s' --nodes $PROD_CEPH_ADMIN_NODE"
+    sleep 10
+  done
+fi
+
+# 3. Galera. The state script only looks; it never stops anything. One line per node:
 #   GALERA-STATE <host> none | up size=N | stuck | down safe=0|1 seqno=N | unknown <why>
 # `up` is a running mariadb that reports a cluster size; `stuck` is one that runs and reports size 0 (it
 # started alone at boot); `unknown` is a running mariadb that could not be asked (nothing is changed then).

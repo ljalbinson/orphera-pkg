@@ -109,25 +109,30 @@ After a shutdown (or a power loss), from scala0:
     utils/prod-startup.sh                                        # dry run
     utils/prod-startup.sh --yes [--start-vms] [--bootstrap <node>]
 
-`--start-vms` does the first command for you and waits for the agents. The stages, stopping at the first that
-fails:
+The prod volumes and images are pools of the lab Ceph cluster (tst0, tst1, tst2), which `prod-shutdown.sh`
+does not stop, so it is normally still running. After a power loss, or when the lab was stopped too, it has to
+be up before Glance and Cinder can work. `--start-vms` does the first command for you, starts the Ceph VMs
+first, and waits for the agents. The stages, stopping at the first that fails:
 
 1. VMs started and the agent answering on each.
-2. **Galera.** The bootstrap node is the one whose `grastate.dat` says `safe_to_bootstrap: 1` (prod0 after
+2. **Ceph.** Waits up to 15 minutes until all three monitors are in quorum and every placement group is active
+   (`HEALTH_WARN` is accepted). Without `--start-vms` it stops at once, naming the Ceph nodes, when the Ceph
+   admin node does not answer.
+3. **Galera.** The bootstrap node is the one whose `grastate.dat` says `safe_to_bootstrap: 1` (prod0 after
    `prod-shutdown.sh`). The script refuses to guess when no node or several say so: then choose with
    `--bootstrap <node>`, the node with the newest data (highest `seqno`). A node that is up but in no cluster is
    stopped first. The bootstrap node runs `galera_new_cluster`, the others join; it waits for
    `wsrep_cluster_size` 3. A cluster that is already running is left alone and only missing nodes are started.
-3. haproxy and keepalived (the VIP).
-4. etcd, memcached, RabbitMQ (all three together; each waits for the others).
-5. Keystone, Placement, Glance.
-6. Cinder (api, scheduler, volume).
-7. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
-8. Nova (conductor, scheduler, api, novncproxy).
-9. Designate.
-10. Horizon and Skyline, then Trove (conductor, taskmanager, api).
-11. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
-12. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
+4. haproxy and keepalived (the VIP).
+5. etcd, memcached, RabbitMQ (all three together; each waits for the others).
+6. Keystone, Placement, Glance.
+7. Cinder (api, scheduler, volume).
+8. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
+9. Nova (conductor, scheduler, api, novncproxy).
+10. Designate.
+11. Horizon and Skyline, then Trove (conductor, taskmanager, api).
+12. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
+13. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
     nodes) and the compute nodes' own report.
 
 Units that already run are left alone; a unit that failed during boot (its database was not up) is reset and
@@ -142,6 +147,7 @@ Known trouble spots:
 - **Galera, all nodes crashed** (no node says `safe_to_bootstrap: 1`): compare `seqno` in
   `/var/lib/mysql/grastate.dat` (or `mysqld --wsrep-recover`), then use `--bootstrap` with the node that has the
   highest. `manifests/galera_cold_start.scala` and `utils/galera-cold-start.sh` are the lab's equivalent.
+- **Glance restarting, Cinder and Nova slow**: the lab Ceph cluster is down or unreachable (Glance logs `RADOS timed out`). Start tst0, tst1 and tst2; the services recover by themselves.
 - **VIP not answering**: check keepalived on the control nodes (first node MASTER 101, then 100, 99).
 
 When it has finished, `utils/prod-cloud-test.sh` runs the full check (token, image, instance on the provider
