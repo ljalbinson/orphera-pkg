@@ -585,6 +585,8 @@ def call(method, url, body=None, token=None, timeout=60):
         status, text, headers = r.status, r.read().decode(), r.headers
     except urllib.error.HTTPError as e:
         status, text, headers = e.code, e.read().decode(), e.headers
+    except OSError as e:
+        die('%s %s did not answer within %d s: %s' % (method, url, timeout, e))
     try:
         parsed = json.loads(text) if text else {}
     except ValueError:
@@ -842,7 +844,9 @@ def lb_cycle():
         if s != 201:
             die('load balancer create failed: HTTP %s %s' % (s, p))
         lb_id = p['loadbalancer']['id']
+        print('lb cycle: load balancer %s created, waiting for ACTIVE (%s)' % (lb_id, time.strftime('%H:%M:%S')), flush=True)
         lb = wait_lb(cl, lb_id, 'ACTIVE', None, 900)
+        print('lb cycle: ACTIVE (%s)' % time.strftime('%H:%M:%S'), flush=True)
         vip = lb['vip_address']
         s, p, _ = cl.o('POST', '/lbaas/listeners', {'listener': {'name': 'orphera-listener', 'protocol': 'HTTP', 'protocol_port': 80, 'loadbalancer_id': lb_id}})
         if s != 201:
@@ -859,6 +863,7 @@ def lb_cycle():
             die('member create failed: HTTP %s %s' % (s, p))
         wait_lb(cl, lb_id, 'ACTIVE', None, 300)
 
+        print('lb cycle: listener, pool and member ACTIVE (%s)' % time.strftime('%H:%M:%S'), flush=True)
         marker = 'octavia-backend-%d' % stamp
         with open(os.path.join(tmpdir, 'index.html'), 'w') as fh:
             fh.write(marker + '\n')
