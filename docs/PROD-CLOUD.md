@@ -5,9 +5,9 @@ The prod cloud is an OpenStack cloud built with Orphera on five VMs on the hyper
 cluster. This page says where its configuration lives, how it is built, how to stop it, and how to start it
 again from cold.
 
-Status: the build, shutdown and startup scripts are written to the site file below. Horizon and Skyline have
-not yet been applied on the real nodes, and the shutdown and post-shutdown startup path has not been tested end
-to end. Treat the first run of each as a test.
+Status: the build, shutdown and startup scripts are written to the site file below. The shutdown and the startup
+after it ran clean on the real nodes on 2026-12-06. Horizon and Skyline have not yet been applied on the real
+nodes; treat the first run of each as a test.
 
 ## One site file
 
@@ -173,6 +173,4 @@ network, Ceph-backed volume, cleanup).
 
 ## Things to do on your side
 
-- Secondaries 192.168.1.70 and .71 for `prod.ljalbinson.com` (masters are the three control nodes), then remove
-  the old `prod` A record.
-- Test the shutdown and startup path, and apply Horizon and Skyline, on the real nodes.
+- Apply Horizon and Skyline on the real nodes.
