@@ -86,6 +86,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     def horizonPort: Int = port("PROD_PORT_HORIZON")
     def trovePort: Int = port("PROD_PORT_TROVE")
     def octaviaPort: Int = port("PROD_PORT_OCTAVIA")
+    def magnumPort: Int = port("PROD_PORT_MAGNUM")
     def skylinePort: Int = port("PROD_PORT_SKYLINE")
     def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
     private def port(key: String): Int = site.int(key, 1, 65535)
@@ -466,6 +467,15 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
          |    ${servers(ProdSite.octaviaPort)}
+         |# Magnum (prod_magnum_cluster.scala): the VIP's port 9511 to the magnum-api of each node.
+         |listen magnum_api
+         |    bind $vip:${ProdSite.magnumPort}
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 5m
+         |    timeout server 5m
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    ${servers(ProdSite.magnumPort)}
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404

@@ -200,6 +200,7 @@ check-vm-scripts:
 check-prod-build:
 	utils/test-prod-build.sh
 	utils/test-prod-startup.sh
+	utils/test-prod-capi-kubeconfig.sh
 
 # galera-cold-start against galera-cold-start.sh, with a stand-in orphera playing tst3, tst4 and tst5.
 check-galera-cold-start:

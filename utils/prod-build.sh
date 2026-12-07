@@ -44,6 +44,12 @@
 #               agent, as in the vms step), then a single-node k3s on it with Cluster API, the OpenStack
 #               provider, the addon provider and the janitor (manifests/prod_capi_management_cluster.scala).
 #               Needs internet access from prod5 (get.k3s.io, GitHub, ghcr.io, quay.io, registry.k8s.io)
+#   magnum      Kubernetes clusters as a service: prod5's kubeconfig into the secret store
+#               (utils/prod-capi-kubeconfig.sh), the `magnum` database, the `magnum` vhost and user on RabbitMQ, then
+#               magnum-api and magnum-conductor on the control nodes with the Cluster API Helm driver (the VIP's
+#               port 9511 through haproxy), the node flavor and key pair, the Kubernetes node image (downloaded on
+#               prod0 and uploaded to the prod Glance), the cluster template and a test cluster on prod0
+#               (15 to 40 minutes). Needs the octavia and capi steps done
 #   e2e         utils/prod-cloud-test.sh: a token, an image, an instance on the provider network and a volume
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
@@ -64,7 +70,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi magnum e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -246,7 +252,8 @@ step_secrets() {
   local random=(prod/galera/sst prod/galera/clustercheck prod/galera/vrrp prod/rabbit/cookie prod/rabbit/openstack
     prod/keystone/db prod/keystone/admin prod/horizon/secret-key prod/skyline/db prod/skyline/service prod/skyline/secret-key
     prod/trove/db prod/trove/service prod/trove/rabbit
-    prod/octavia/db prod/octavia/service prod/octavia/rabbit prod/octavia/heartbeat-key)
+    prod/octavia/db prod/octavia/service prod/octavia/rabbit prod/octavia/heartbeat-key
+    prod/magnum/db prod/magnum/service prod/magnum/rabbit prod/magnum/domain-admin)
   for svc in placement glance cinder designate neutron nova; do random+=("prod/$svc/db" "prod/$svc/service"); done
   for n in "${random[@]}"; do have "$n" || missing+=("$n"); done
   local kfound=0 k
@@ -401,6 +408,20 @@ step_capi() {
   ensure_vms "$PROD_CAPI"
   apply prod_capi_management_cluster.scala
   check "the Kubernetes API of $PROD_CAPI (port 6443) answers from the control nodes" wait_for capi_api_up
+}
+
+step_magnum() {
+  if [ -n "$DRY" ]; then
+    log "would store prod5's kubeconfig in the secret store (utils/prod-capi-kubeconfig.sh)"
+  else
+    utils/prod-capi-kubeconfig.sh || die "utils/prod-capi-kubeconfig.sh failed (is the capi step done?)"
+  fi
+  apply prod_magnum_database.scala
+  apply prod_magnum_rabbitmq.scala
+  apply prod_magnum_cluster.scala
+  apply prod_mariadb_haproxy_keepalived.scala
+  ports_up "$PROD_PORT_MAGNUM"
+  vip_up "$PROD_PORT_MAGNUM"
 }
 
 step_e2e() {

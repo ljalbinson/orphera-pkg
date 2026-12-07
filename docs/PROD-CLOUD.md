@@ -54,6 +54,7 @@ compiles, so a missing key would otherwise show at apply time.
 | `trove` | database as a service: database, the `trove` vhost and user on RabbitMQ, trove-api, taskmanager and conductor on each control node (the VIP's port 8779 through haproxy), the guest image built on tst21 and uploaded to the prod Glance, and the mysql datastore |
 | `octavia` | load balancers: database, the `octavia` vhost and user on RabbitMQ, octavia-api, worker, health manager and housekeeping on each control node (the VIP's port 9876 through haproxy), each node's health-manager port on the amphora network (`lb-mgmt-net`, 192.168.200.0/24), the amphora image and a test load balancer on prod0. The certificate authorities come from `utils/prod-octavia-secrets.sh` (run by the `secrets` step) |
 | `capi` | the Cluster API management cluster for Magnum: the VM prod5 on gs9 (10.10.1.25, `config/prod5.yaml`; made here if its agent does not answer, and by the `vms` step too), then a single-node k3s on it with Cluster API, the OpenStack provider (CAPO), cert-manager, the addon provider and the janitor (`manifests/prod_capi_management_cluster.scala`). The port 6443 is checked from the control nodes. The next stage (Magnum) uses it |
+| `magnum` | Kubernetes clusters as a service: database, the `magnum` vhost and user on RabbitMQ, magnum-api (VIP port 9511 through haproxy) and magnum-conductor on each control node with the `magnum-capi-helm` driver, which builds clusters through the management cluster on prod5. Before it applies, `utils/prod-capi-kubeconfig.sh` stores prod5's kubeconfig in the secret store (`prod/capi/kubeconfig`). On prod0 only: the registration (with the `magnum` trustee domain), database sync, flavor `orphera.k8s`, key pair `orphera-magnum`, the node image (downloaded on prod0), the template `orphera-k8s` and a test cluster that is created and deleted (15-40 minutes the first time) |
 | `e2e` | `utils/prod-cloud-test.sh` |
 
 It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
@@ -88,7 +89,7 @@ It refuses while a compute node runs guests (stop or shelve them first, or `--al
 the node). The order is the reverse of the build:
 
 1. check that no guests run on prod3 and prod4;
-2. Octavia, Trove, then Skyline and Horizon;
+2. Magnum, Octavia, Trove, then Skyline and Horizon;
 3. compute: nova-compute, then the Open vSwitch agent;
 4. Nova (api, novncproxy, scheduler, conductor);
 5. Neutron (server, then l3, dhcp, Open vSwitch agents);
@@ -150,7 +151,7 @@ first, and waits for the agents. The stages, stopping at the first that fails:
 8. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
 9. Nova (conductor, scheduler, api, novncproxy).
 10. Designate.
-11. Horizon and Skyline, then Trove (conductor, taskmanager, api), then Octavia (the health-manager port, then housekeeping, worker, health manager, api).
+11. Horizon and Skyline, then Trove (conductor, taskmanager, api), then Octavia (the health-manager port, then housekeeping, worker, health manager, api), then Magnum (conductor, api).
 12. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
 13. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
     nodes) and the compute nodes' own report.
@@ -201,10 +202,29 @@ Nothing is open.
 ## Cluster API management cluster (prod5)
 
 prod5 is a VM on gs9 with 4 vCPU, 8 GB and a 60 GB disk, at 10.10.1.25 (`PROD_CAPI_NODE` in `config/prod-site.env`).
-It is not an OpenStack node: it runs only k3s with Cluster API, which Magnum (the next stage) asks to build Kubernetes
+It is not an OpenStack node: it runs only k3s with Cluster API, which Magnum asks to build Kubernetes
 clusters in this cloud. Build it with `utils/prod-build.sh --yes --only capi`. The kubeconfig is
 `/var/lib/orphera/capi/kubeconfig` on prod5, with the server `https://prod5.ljalbinson.com:6443`, and the versions
 installed are in `/var/lib/orphera/capi/versions.txt`. Pin versions with the environment variables named at the top of
 `manifests/prod_capi_management_cluster.scala` before running it. prod5 needs internet access (get.k3s.io, GitHub,
 ghcr.io, quay.io, registry.k8s.io). `utils/prod-shutdown.sh` and `utils/prod-startup.sh` do not touch it yet: it keeps
 running while the cloud is down, and its clusters' API calls to OpenStack fail until the cloud is back.
+
+## Kubernetes clusters (Magnum)
+
+`utils/prod-build.sh --yes --only magnum` (after `capi`) builds Magnum on prod0, prod1 and prod2. It first runs
+`utils/prod-capi-kubeconfig.sh`, which reads `/var/lib/orphera/capi/kubeconfig` on prod5 and keeps it in the secret
+store as `prod/capi/kubeconfig`; each control node gets it as `/var/lib/orphera/magnum/kubeconfig` (mode 0600). The
+`helm` binary is installed on each node (`HELM_VERSION`, default v3.16.4), and the `magnum-capi-helm` driver is
+installed with pip into `/var/lib/orphera/magnum/pylib`; run the step again to move all nodes to a newer driver, as
+the nodes install it one after the other.
+
+The registration, database sync, flavor, key pair, node image, template, route check and test cluster run on prod0
+only; prod1 and prod2 wait for the sync. The test cluster is created from the template `orphera-k8s` and deleted
+again: the first run takes 15-40 minutes (the image download, then the cluster). `/var/lib/orphera/magnum/cycle.stamp`
+on prod0 decides whether the next run repeats it, and `/var/lib/orphera/magnum/cycle.log` has the output (the last
+four lines are shown when it fails). The cluster's API is on a floating IP of the provider network
+(`PROD_PROVIDER_POOL_START`), which prod0 and prod5 must be able to reach: the step checks the route from prod0 and
+fails with a message when it is missing. The nodes of a cluster need internet access (registry, GitHub). Shutdown and
+startup stop and start the Magnum units; prod5 is not touched, so a running cluster's API calls to OpenStack fail while
+the cloud is down.

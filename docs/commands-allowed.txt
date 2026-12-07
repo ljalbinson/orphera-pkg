@@ -119,6 +119,7 @@ virtualbmc.scala	2	typed kind designed but not built (apt repository / download)
 virtualbmc_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 wordpress_site.scala	2	typed kind designed but not built (SQL database/user); typed kind designed but not built (apt repository / download)
 prod_keystone_cluster.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of keystone_single_node.scala)
+prod_magnum_cluster.scala	11	typed kind designed but not built (apt repository / download); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 prod_mariadb_galera_cluster.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a copy of mariadb_galera_cluster.scala)
 prod_mariadb_galera_teardown.scala	3	guarded command inside a Task.Apply or an apply description (no typed kind for it) (a copy of mariadb_galera_teardown.scala)
 prod_mariadb_haproxy_keepalived.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (a copy of mariadb_haproxy_keepalived.scala)
