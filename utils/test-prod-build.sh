@@ -87,7 +87,7 @@ chmod +x "$T/bin/"*
 # fresh_state <secrets...>: every node answers, nothing defined, the given secrets exist
 fresh_state() {
   rm -f "$T/state/"*
-  printf '%s\n' gs9 prod0 prod1 prod2 prod3 prod4 > "$T/state/up"
+  printf '%s\n' gs9 prod0 prod1 prod2 prod3 prod4 prod5 > "$T/state/up"
   : > "$T/state/defined"; : > "$T/state/calls"
   printf '%s\n' "$@" > "$T/state/secrets"
 }
@@ -96,8 +96,8 @@ build() { run utils/prod-build.sh "$@"; }
 calls() { cat "$T/state/calls"; }
 
 # options
-out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia e2e"; ok "--list gives every step" $?
-out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline trove octavia e2e"; ok "--from starts at the step" $?
+out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi e2e"; ok "--list gives every step" $?
+out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline trove octavia capi e2e"; ok "--from starts at the step" $?
 out=$(build --only glance --list); has "$out" "plan: glance"; ok "--only gives one step" $?
 build --only nope >/dev/null; [ $? -eq 2 ]; ok "an unknown step is a usage error" $?
 build --from vms --only vms >/dev/null; [ $? -eq 2 ]; ok "--from with --only is a usage error" $?
@@ -133,6 +133,24 @@ out=$(build --yes --only vms); rc=$?
 [ $rc -eq 0 ]; ok "a missing VM is built" $? "$out"
 calls | grep -qx "mk-new-and-empty prod3"; ok "only the missing VM is built" $?
 
+# the Cluster API node: made if it has no agent, then its manifest is applied; the VMs step makes it too
+fresh_state; sed -i '/^prod5$/d' "$T/state/up"
+out=$(build --yes --only capi); rc=$?
+[ $rc -eq 0 ]; ok "the capi step builds a missing prod5" $? "$out"
+calls | grep -qx "mk-new-and-empty prod5"; ok "only prod5 is built by the capi step" $?
+calls | grep -qx "apply manifests/prod_capi_management_cluster.scala"; ok "the capi step applies the management cluster" $?
+fresh_state
+out=$(build --yes --only capi); rc=$?
+[ $rc -eq 0 ]; ok "the capi step with prod5 answering succeeds" $? "$out"
+! calls | grep -q mk-new; ok "a prod5 that answers is not built again" $?
+fresh_state; sed -i '/^prod5$/d' "$T/state/up"
+out=$(build --yes --only vms); rc=$?
+[ $rc -eq 0 ]; ok "the vms step makes prod5 too" $? "$out"
+calls | grep -qx "mk-new-and-empty prod5"; ok "the vms step builds prod5" $?
+fresh_state; sed -i '/^prod5$/d' "$T/state/up"; echo prod5 > "$T/state/defined"
+out=$(build --yes --only capi); rc=$?
+[ $rc -eq 1 ] && has "$out" "never replaces a VM"; ok "a prod5 that exists and does not answer is not replaced" $? "$out"
+
 # a partial set of Keystone secrets
 fresh_state prod/keystone/ca-crt prod/keystone/ca-key prod/keystone/server-crt
 out=$(build --yes --only secrets); rc=$?
@@ -148,7 +166,7 @@ fresh_state
 out=$(build --yes); rc=$?
 [ $rc -eq 0 ]; ok "a full build succeeds" $? "$out"
 order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
-want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived "
+want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived prod_capi_management_cluster "
 [ "$order" = "$want" ]; ok "the manifests are applied in dependency order" $? "got: $order"
 calls | grep -qx "generate prod/nova/db"; ok "the random secrets are made" $?
 calls | grep -qx "generate prod/horizon/secret-key"; ok "the Horizon secret key is made" $?

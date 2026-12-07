@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Checks that config/prod-site.env agrees with the rest of the repository about the prod nodes:
-#   - every node of the site file is in inventory.yaml, with the same address as its `cluster_ip`
+#   - every node of the site file (the control and compute nodes and the Cluster API node) is in inventory.yaml, with the same address as its `cluster_ip`
 #   - every node has a config/<node>.yaml whose nic0 `ipaddress` is that address
 #   - every PROD_* key that a manifest in manifests/prod_*.scala asks for is in the site file (a missing key
 #     would otherwise show only when the manifest is applied)
@@ -16,7 +16,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 . "$here/utils/prod-site.sh"
 
 PROD_SITE="$PROD_SITE" PROD_ROOT="$here" PROD_CONFIG_DIR="${ORPHERA_CONFIG_DIR:-$here/config}" \
-PROD_NODES="$PROD_CONTROL,$PROD_COMPUTE" PROD_CONTROL="$PROD_CONTROL" PROD_INIT="$PROD_INIT_NODE" PROD_VIP="$PROD_VIP" \
+PROD_NODES="$PROD_CONTROL,$PROD_COMPUTE${PROD_CAPI:+,$PROD_CAPI}" PROD_CONTROL="$PROD_CONTROL" PROD_INIT="$PROD_INIT_NODE" PROD_VIP="$PROD_VIP" \
 python3 - "$(for n in "${!PROD_IP[@]}"; do printf '%s=%s ' "$n" "${PROD_IP[$n]}"; done)" <<'PY'
 import os, sys, yaml
 

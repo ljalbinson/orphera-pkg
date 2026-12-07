@@ -53,6 +53,7 @@ compiles, so a missing key would otherwise show at apply time.
 | `skyline` | its database, then the console with nginx and TLS on each control node |
 | `trove` | database as a service: database, the `trove` vhost and user on RabbitMQ, trove-api, taskmanager and conductor on each control node (the VIP's port 8779 through haproxy), the guest image built on tst21 and uploaded to the prod Glance, and the mysql datastore |
 | `octavia` | load balancers: database, the `octavia` vhost and user on RabbitMQ, octavia-api, worker, health manager and housekeeping on each control node (the VIP's port 9876 through haproxy), each node's health-manager port on the amphora network (`lb-mgmt-net`, 192.168.200.0/24), the amphora image and a test load balancer on prod0. The certificate authorities come from `utils/prod-octavia-secrets.sh` (run by the `secrets` step) |
+| `capi` | the Cluster API management cluster for Magnum: the VM prod5 on gs9 (10.10.1.25, `config/prod5.yaml`; made here if its agent does not answer, and by the `vms` step too), then a single-node k3s on it with Cluster API, the OpenStack provider (CAPO), cert-manager, the addon provider and the janitor (`manifests/prod_capi_management_cluster.scala`). The port 6443 is checked from the control nodes. The next stage (Magnum) uses it |
 | `e2e` | `utils/prod-cloud-test.sh` |
 
 It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
@@ -196,3 +197,14 @@ health managers fail over an amphora that does not answer).
 ## Things to do on your side
 
 Nothing is open.
+
+## Cluster API management cluster (prod5)
+
+prod5 is a VM on gs9 with 4 vCPU, 8 GB and a 60 GB disk, at 10.10.1.25 (`PROD_CAPI_NODE` in `config/prod-site.env`).
+It is not an OpenStack node: it runs only k3s with Cluster API, which Magnum (the next stage) asks to build Kubernetes
+clusters in this cloud. Build it with `utils/prod-build.sh --yes --only capi`. The kubeconfig is
+`/var/lib/orphera/capi/kubeconfig` on prod5, with the server `https://prod5.ljalbinson.com:6443`, and the versions
+installed are in `/var/lib/orphera/capi/versions.txt`. Pin versions with the environment variables named at the top of
+`manifests/prod_capi_management_cluster.scala` before running it. prod5 needs internet access (get.k3s.io, GitHub,
+ghcr.io, quay.io, registry.k8s.io). `utils/prod-shutdown.sh` and `utils/prod-startup.sh` do not touch it yet: it keeps
+running while the cloud is down, and its clusters' API calls to OpenStack fail until the cloud is back.

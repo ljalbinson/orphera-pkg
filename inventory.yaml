@@ -402,6 +402,11 @@ nodes:
     vars:
       cluster_ip: "10.10.1.24"
 
+  - name: prod5
+    host: prod5.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.25"
+
   - name: fs0
     host: fs0.ljalbinson.com
     never-reboot: false
@@ -447,6 +452,8 @@ groups:
     members: [prod0, prod1, prod2, prod3, prod4]
   - name: prod-compute
     members: [prod3, prod4]
+  - name: prod-capi
+    members: [prod5]
   - name: hypervisors
     members: [gs1, gs2, gs3, gs9, st0]
   - name: dl380p
@@ -457,4 +464,4 @@ groups:
       tst20, tst21, tst22, tst23, tst24, tst25, tst26,
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
-      tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4]
+      tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5]

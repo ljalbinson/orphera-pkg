@@ -40,6 +40,10 @@
 #               worker, health manager and housekeeping on the control nodes (the VIP's port 9876 through
 #               haproxy), each node's health-manager port on the amphora network, the amphora image and a
 #               load balancer test on prod0
+#   capi        the Cluster API management cluster for Magnum: the VM prod5 on its hypervisor (made here if it has no
+#               agent, as in the vms step), then a single-node k3s on it with Cluster API, the OpenStack
+#               provider, the addon provider and the janitor (manifests/prod_capi_management_cluster.scala).
+#               Needs internet access from prod5 (get.k3s.io, GitHub, ghcr.io, quay.io, registry.k8s.io)
 #   e2e         utils/prod-cloud-test.sh: a token, an image, an instance on the provider network and a volume
 #
 # It only applies: nothing is torn down, and every manifest is idempotent, so it is safe to run again on a
@@ -60,7 +64,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -146,6 +150,19 @@ node_listens() {
 # The agent answers when `hostname` comes back as the node (short or full name), not an error that names it.
 agent_answers() { orphera run hostname --nodes "$1" --quiet 2>&1 | grep -Eq "^(\[$1\] )?$1(\.[A-Za-z0-9.-]+)?\$"; }
 
+# The Kubernetes API of the management cluster accepts connections from every control node.
+capi_api_up() {
+  local n
+  for n in "${PROD_CONTROL_ARR[@]}"; do
+    node_reaches "$n" "${PROD_IP[$PROD_CAPI]}" 6443 || return 1
+  done
+}
+node_reaches() {
+  local out
+  out=$(orphera run sh -c "timeout 5 bash -c 'exec 3<>/dev/tcp/$2/$3'" --nodes "$1" --timeout 30 2>&1)
+  contains "success=true" "$out"
+}
+
 # ports_up <port>...: each port accepts connections on every control node (its own address).
 ports_up() {
   local n p
@@ -181,9 +198,10 @@ preflight() {
 
 # ---- steps -----------------------------------------------------------------
 
-step_vms() {
+# ensure_vms <node>...: makes the VMs among them that have no agent answering.
+ensure_vms() {
   local n hv out to_build=()
-  for n in "${ALL_NODES[@]}"; do
+  for n in "$@"; do
     if agent_answers "$n"; then log "$n: up, its agent answers"; continue; fi
     hv=$(config_value "$CONF_DIR/$n.yaml" hypervisor)
     [ -n "$hv" ] || die "$n: no hypervisor in $CONF_DIR/$n.yaml"
@@ -203,6 +221,8 @@ step_vms() {
   manifests/mk-new-and-empty.sh "${to_build[@]}" || die "creating the VMs failed (see above)"
   for n in "${to_build[@]}"; do check "$n answers through its agent" wait_for agent_answers "$n"; done
 }
+
+step_vms() { ensure_vms "${ALL_NODES[@]}" ${PROD_CAPI:+"$PROD_CAPI"}; }
 
 # A cephx key: the 12-byte header (type 1, the time, 0, key length 16) and 16 random bytes, in base64.
 cephx_key() {
@@ -371,6 +391,14 @@ step_octavia() {
   apply prod_mariadb_haproxy_keepalived.scala
   ports_up "$PROD_PORT_OCTAVIA"
   vip_up "$PROD_PORT_OCTAVIA"
+}
+
+step_capi() {
+  [ -n "$PROD_CAPI" ] || die "the site file has no PROD_CAPI_NODE"
+  [ -f "$CONF_DIR/$PROD_CAPI.yaml" ] || die "missing $CONF_DIR/$PROD_CAPI.yaml"
+  ensure_vms "$PROD_CAPI"
+  apply prod_capi_management_cluster.scala
+  check "the Kubernetes API of $PROD_CAPI (port 6443) answers from the control nodes" wait_for capi_api_up
 }
 
 step_e2e() {
