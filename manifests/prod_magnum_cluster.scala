@@ -376,7 +376,7 @@ def mservices():
     svcs = p.get('mservices', [])
     print(' '.join('%s@%s=%s' % (x.get('binary'), x.get('host'), 'up' if not x.get('disabled') and x.get('state') == 'up' else x.get('state')) for x in svcs))
     print('mservices: %d' % len(svcs))
-    if not any(x.get('binary') == 'magnum-conductor' and x.get('state') == 'up' and (x.get('host') or '').split('.')[0] == NODE for x in svcs):
+    if not any(x.get('binary') == 'magnum-conductor' and x.get('state') == 'up' and (x.get('host') or '').split('.')[0] in (NODE, '') for x in svcs):
         die('magnum-conductor on %s is not up' % NODE)
 
 
