@@ -241,7 +241,6 @@ object prod_magnum_cluster extends OrpheraApply:
        |rm -rf $stateDir/linux-amd64 $stateDir/helm.tgz
        |helm version --short""".stripMargin
 
-
   // The driver goes into pylibDir with the image's own Python, so the wheel matches the Python in the
   // containers. No dependencies are installed (pip cannot replace the Magnum and oslo libraries); a missing
   // dependency shows up in the import check, which names it. Only `podman run` is used.
@@ -906,7 +905,9 @@ if __name__ == '__main__':
 
   // The test cluster is made again when this changes: the configuration, the driver and the image choice.
   private val cycleStamp = Resource.sha256(
-    magnumConf("") + driverStamp + dnsServer + k8sVersion + k8sMinor + k8sImageUrl + k8sOsVersion + manifestUrl
+    magnumConf(
+      ""
+    ) + driverStamp + dnsServer + k8sVersion + k8sMinor + k8sImageUrl + k8sOsVersion + manifestUrl
   )
   private val cycleStampFile = s"$stateDir/cycle.stamp"
   private val cycleCurrent =
@@ -1061,7 +1062,9 @@ if __name__ == '__main__':
             "register Magnum and its trustee domain in Keystone",
             "magnum",
             magnumPassword,
-            List(KeystoneService("magnum", "container-infra", s"$magnumUrl/v1")),
+            List(
+              KeystoneService("magnum", "container-infra", s"$magnumUrl/v1")
+            ),
             ksUrl,
             adminPassword,
             caCert,
