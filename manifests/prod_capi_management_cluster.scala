@@ -43,16 +43,21 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 
 object prod_capi_management_cluster extends OrpheraClusterPlaybook:
 
-  /** The names and addresses this playbook needs, from the site file the other prod manifests and the
-    * utils/prod-*.sh scripts read too.
+  /** The names and addresses this playbook needs, from the site file the other
+    * prod manifests and the utils/prod-*.sh scripts read too.
     */
   private object ProdSite:
     private val site = SiteFile.load("prod-site.env", "PROD_SITE")
     def domain: String = site.str("PROD_DOMAIN")
     def capiNode: (String, String) =
-      site.nodes("PROD_CAPI_NODE").headOption.getOrElse(
-        throw new IllegalArgumentException("PROD_CAPI_NODE (name=address) is not in the prod site file")
-      )
+      site
+        .nodes("PROD_CAPI_NODE")
+        .headOption
+        .getOrElse(
+          throw new IllegalArgumentException(
+            "PROD_CAPI_NODE (name=address) is not in the prod site file"
+          )
+        )
 
   private val node = ProdSite.capiNode._1
   private val fqdn = s"$node.${ProdSite.domain}"
