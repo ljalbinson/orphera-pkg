@@ -206,7 +206,9 @@ ensure_vms() {
     hv=$(config_value "$CONF_DIR/$n.yaml" hypervisor)
     [ -n "$hv" ] || die "$n: no hypervisor in $CONF_DIR/$n.yaml"
     agent_answers "$hv" || die "the hypervisor $hv does not answer through its agent"
-    out=$(orphera run sh -c "virsh dominfo $n >/dev/null 2>&1 && echo ORPHERA-DEFINED || echo ORPHERA-ABSENT" --nodes "$hv" 2>&1)
+    # `orphera run` prints the command it runs, so the answers are written in two pieces in the command (DEF""INED):
+    # the word only appears in the output of the command, never in the echo of its text.
+    out=$(orphera run sh -c "if virsh dominfo $n >/dev/null 2>&1; then echo ORPHERA-DEF\"\"INED; else echo ORPHERA-ABS\"\"ENT; fi" --nodes "$hv" 2>&1)
     if contains "ORPHERA-DEFINED" "$out"; then
       die "$n exists on $hv but its agent does not answer. The build never replaces a VM: start it (utils/vmctl.sh start --nodes $n) and install the agent (orphera bootstrap --nodes $n), or remove it ('virsh destroy $n; virsh undefine --nvram $n' on $hv, and its disk) and run this step again"
     elif contains "ORPHERA-ABSENT" "$out"; then

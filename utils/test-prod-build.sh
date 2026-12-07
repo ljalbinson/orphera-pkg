@@ -63,7 +63,7 @@ case "$1" in
     fi
     script=$3; node=${5:-}
     case "$script" in
-      *"virsh dominfo"*) vm=$(sed -n 's/.*dominfo \([a-z0-9]*\).*/\1/p' <<<"$script"); if grep -qx "$vm" "$STATE/defined"; then echo "[$node] ORPHERA-DEFINED"; else echo "[$node] ORPHERA-ABSENT"; fi ;;
+      *"virsh dominfo"*) vm=$(sed -n 's/.*dominfo \([a-z0-9]*\).*/\1/p' <<<"$script"); echo "[$node] Running: sh -c $script"; if grep -qx "$vm" "$STATE/defined"; then echo "[$node] ORPHERA-DEFINED"; else echo "[$node] ORPHERA-ABSENT"; fi ;;
       *wsrep_cluster_size*) echo "[$node] wsrep_cluster_size	3" ;;
       *"ceph osd pool ls"*) printf '[%s] prod-volumes\n[%s] prod-images\n' "$node" "$node" ;;
       *) echo "[$node] exit=0 success=true" ;;
