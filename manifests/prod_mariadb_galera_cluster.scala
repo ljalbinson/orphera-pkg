@@ -123,6 +123,10 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
   // address:port, and mysqld's wildcard bind was claiming the VIP the
   // instant keepalived added it to the interface, before HAProxy ever
   // got a chance to.
+  // max_connections: haproxy sends every write to one node, so that node holds the connection pools of all the
+  // OpenStack services of all three control nodes (Nova, Neutron, Octavia, Trove, ... each with several workers).
+  // The default of 151 was exceeded and Nova answered HTTP 500 with "(1040, 'Too many connections')". The file is
+  // read at the next start of mariadb; a running node takes the value at once with `SET GLOBAL max_connections`.
   // The same file as an apply description: rendered on the node (`{{node_name}}`
   // is the inventory name, which the script took from `hostname -s`, `{{cluster_ip}}`
   // its address), compared with what is there and written only if it differs. No
@@ -151,6 +155,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
              |default_storage_engine=InnoDB
              |innodb_autoinc_lock_mode=2
              |bind-address={{cluster_ip}}
+             |max_connections=2000
              |""".stripMargin,
           mode = "0640",
           owner = "root",
