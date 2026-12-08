@@ -64,25 +64,40 @@ export OS_PROJECT_NAME=admin OS_USER_DOMAIN_NAME=Default OS_PROJECT_DOMAIN_NAME=
 wait_for() {
   local limit=$1 what=$2 t=0; shift 2
   until "$@" >/dev/null 2>&1; do
-    t=$((t + 3)); [ "$t" -le "$limit" ] || fail "timed out after ${limit}s waiting for $what"
+    t=$((t + 3))
+    if [ "$t" -gt "$limit" ]; then
+      [ -z "${ON_TIMEOUT:-}" ] || "$ON_TIMEOUT"
+      fail "timed out after ${limit}s waiting for $what"
+    fi
     sleep 3
   done
 }
 status_is() { [ "$("$OS" "$1" show "$NAME" -f value -c status 2>/dev/null)" = "$2" ]; }
+# The volume is handled by its ID: a second volume with the same name (left by an aborted run) makes
+# "volume show <name>" fail, and the test would wait for a status it can never read.
+VOL=""
+volume_is() { [ -n "$VOL" ] && [ "$("$OS" volume show "$VOL" -f value -c status 2>/dev/null)" = "$1" ]; }
+volume_diag() {
+  log "   volume ${VOL:-(none)}: status $("$OS" volume show "$VOL" -f value -c status 2>&1 | tail -n 1)"
+  log "   volumes named $NAME: $("$OS" volume list --all-projects -f value -c ID -c Name -c Status 2>/dev/null | awk -v n="$NAME" '$2==n' | tr '\n' ';')"
+}
 
 # Everything the test makes is called orphera-e2e; this also removes what an earlier run left behind.
 CLEANING=""
 cleanup() {
   if [ -n "$KEEP" ] && [ -z "$CLEANING" ]; then log "--keep: left everything named $NAME in place"; return 0; fi
   [ -n "$CLEANING" ] || log "cleaning up"
-  "$OS" server remove volume "$NAME" "$NAME" >/dev/null 2>&1
+  "$OS" server remove volume "$NAME" "${VOL:-$NAME}" >/dev/null 2>&1
   local i
   for i in $(seq 1 20); do
-    [ "$("$OS" volume show "$NAME" -f value -c status 2>/dev/null)" = in-use ] || break
+    volume_is in-use || break
     sleep 3
   done
   "$OS" server delete --wait "$NAME" >/dev/null 2>&1
-  "$OS" volume delete "$NAME" >/dev/null 2>&1
+  local v
+  for v in $("$OS" volume list --all-projects -f value -c ID -c Name 2>/dev/null | awk -v n="$NAME" '$2==n {print $1}'); do
+    "$OS" volume delete "$v" >/dev/null 2>&1
+  done
   "$OS" security group delete "$NAME" >/dev/null 2>&1
   "$OS" flavor delete "$NAME" >/dev/null 2>&1
   "$OS" image delete "$NAME" >/dev/null 2>&1
@@ -140,11 +155,13 @@ if [ -n "$IP" ] && ping -c2 -W2 "$IP" >/dev/null 2>&1; then log "   ping $IP fro
 
 # 5. the volume
 log "5. volume"
-"$OS" volume create --size 1 "$NAME" >/dev/null || fail "volume create failed"
-wait_for 120 "the volume to become available" status_is volume available
-"$OS" server add volume "$NAME" "$NAME" >/dev/null || fail "attaching the volume failed"
-wait_for 120 "the volume to become in-use" status_is volume in-use
-ATT=$("$OS" volume show "$NAME" -f value -c attachments 2>/dev/null)
+VOL=$("$OS" volume create --size 1 -f value -c id "$NAME") && [ -n "$VOL" ] || fail "volume create failed"
+ON_TIMEOUT=volume_diag
+wait_for 120 "the volume to become available" volume_is available
+"$OS" server add volume "$NAME" "$VOL" >/dev/null || fail "attaching the volume failed"
+wait_for 120 "the volume to become in-use" volume_is in-use
+ON_TIMEOUT=""
+ATT=$("$OS" volume show "$VOL" -f value -c attachments 2>/dev/null)
 printf '%s\n' "$ATT" | grep -q "$("$OS" server show "$NAME" -f value -c id 2>/dev/null)" || fail "the volume's attachment does not name the instance: $ATT"
 log "   volume attached and in-use"
 
