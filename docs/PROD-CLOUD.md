@@ -60,7 +60,7 @@ compiles, so a missing key would otherwise show at apply time.
 It only applies and never tears down, and every manifest is idempotent, so running it on a built cloud shows no
 changes. A `--yes` run logs to `/tmp/prod-build.<time>.log`. Needs the secret store (`orphera secrets init`),
 the hypervisor's agent answering, the Ceph admin node, an image cache or registry reachable from the nodes, and
-for `e2e` the OpenStack client (`utils/openstack-client-setup.sh`).
+for `e2e` the OpenStack client (`utils/openstack-client-setup.sh`, then `utils/prod-openrc.sh`).
 
 `orphera apply --check` on a cluster playbook (Galera, haproxy and keepalived) used to be no dry run at all: it
 rewrote haproxy.cfg and restarted haproxy on all three nodes. It is now one: each task that would change a node
@@ -76,8 +76,11 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
   (`orphera secrets get prod/keystone/admin`).
 - The certificate is made by the Keystone CA (`orphera secrets get prod/keystone/ca-crt`); import it into the
   browser or accept the warning.
-- Command line: `utils/prod-cloud-test.sh` shows the environment (`OS_AUTH_URL=https://<VIP name>:5000/v3`,
-  `OS_CACERT` the CA above).
+- Command line: run `utils/prod-openrc.sh` once (it needs the client from `utils/openstack-client-setup.sh`), then
+  in any shell `source ~/.config/openstack/prod-openrc.sh` and use `openstack` as admin
+  (`OS_AUTH_URL=https://<VIP name>:5000/v3`, `OS_CACERT` the prod Keystone CA, the password read from the secret
+  store when you source it, never written to the file). `deactivate-openstack` leaves again. The lab's file
+  (`admin-openrc.sh`) sets the same variables: source one or the other, not both in the same shell.
 
 ## Stopping the cloud
 
