@@ -33,8 +33,9 @@
 #  11. the Cluster API management cluster on prod5 (PROD_CAPI_NODE): k3s is started and waited for (node Ready, every
 #      deployment Available), then its port 6443 is checked from a control node. Magnum asks it to build Kubernetes
 #      clusters. A prod5 that does not answer is skipped, with a note
-#  12. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
-#      own report, each retried for up to 5 minutes
+#  12. checks: the Nova API of each control node answers database calls (utils/prod-nova-heal.sh restarts a
+#      worker that failed while the database was coming up), nova services, the Neutron agents (9, or 11 with the
+#      compute nodes built) and the compute nodes' own report, each retried for up to 5 minutes
 #
 # Units that are already running are left as they are; a unit that failed while the node booted (its
 # database was not up yet) is reset and started again. A unit that does not exist on a node is skipped.
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --start-vms) START_VMS=1; shift ;;
     --bootstrap) BOOT="${2:?--bootstrap needs a node name}"; shift 2 ;;
-    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -266,7 +267,7 @@ fi
 
 stage "checks"
 if [ -z "$YES" ]; then
-  printf '    orphera-nova-api services, orphera-neutron-api agents (EXPECT=9, or 11 once the compute nodes are built), orphera-compute-api report\n'
+  printf '    utils/prod-nova-heal.sh (restarts a Nova API worker that failed while the database was coming up), orphera-nova-api services, orphera-neutron-api agents (EXPECT=9, or 11 once the compute nodes are built), orphera-compute-api report\n'
   log "dry run: nothing was started (--yes starts the services; --start-vms starts the VMs first)"
   exit 0
 fi
@@ -287,6 +288,8 @@ else
   EXPECT=$((3 * NCONTROL)) COMPUTE_BUILT=""
   log "no compute service on $FIRST_COMPUTE: the compute nodes are not built, so $EXPECT Neutron agents are expected and the compute check is skipped"
 fi
+# The services start while Galera and haproxy settle: an API worker whose start met a cut database answers 500 for good.
+utils/prod-nova-heal.sh || die "the Nova API is not healthy (utils/prod-nova-heal.sh, see above)"
 check "Nova services" "$PROD_INIT_NODE" '/usr/local/sbin/orphera-nova-api services'
 check "Neutron agents" "$PROD_INIT_NODE" "EXPECT=$EXPECT /usr/local/sbin/orphera-neutron-api agents"
 [ -z "$COMPUTE_BUILT" ] || check "compute nodes report in" "$COMPUTE" '/usr/local/sbin/orphera-compute-api report'

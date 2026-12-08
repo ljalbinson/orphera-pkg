@@ -43,6 +43,7 @@ out=$(STUB_NO_ANSWER=1 run);                             [[ $out == *"no-answer-
 dry=$("$repo/utils/prod-startup.sh" 2>&1)
 v=$(grep -n "start the Ceph VMs" <<<"$dry" | cut -d: -f1); c=$(grep -n "stage: Ceph (" <<<"$dry" | cut -d: -f1); g=$(grep -n "stage: Galera" <<<"$dry" | cut -d: -f1)
 [ -n "$v" ] && [ -n "$c" ] && [ -n "$g" ] && [ "$v" -lt "$c" ] && [ "$c" -lt "$g" ]; ok "the dry run lists the VMs, then Ceph, then Galera" $? "$dry"
+[[ $dry == *"utils/prod-nova-heal.sh"* ]]; ok "the dry run lists the Nova API check among the checks" $? "$dry"
 
 # --- the Cluster API stage: the script it sends to prod5, run against stand-in `systemctl` and `k3s`
 src=$(sed -n "/^CAPI_SCRIPT='/,/^echo \"CAPI-STATE \$(hostname -s) ok\"'\$/p" "$repo/utils/prod-startup.sh")

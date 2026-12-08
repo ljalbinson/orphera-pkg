@@ -202,6 +202,7 @@ check-prod-build:
 	utils/test-prod-startup.sh
 	utils/test-prod-capi-kubeconfig.sh
 	utils/test-prod-openrc.sh
+	utils/test-prod-nova-heal.sh
 
 # galera-cold-start against galera-cold-start.sh, with a stand-in orphera playing tst3, tst4 and tst5.
 check-galera-cold-start:

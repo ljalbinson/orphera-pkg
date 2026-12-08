@@ -347,6 +347,11 @@ object prod_nova_cluster extends OrpheraApply:
   //                   conductor of every node are up
   //   flavor-test     makes a flavor, reads it back, deletes it: the whole path from the API
   //                   through Keystone to the database
+  //   probe           twelve database calls (the flavor and server lists) to this node's API: an
+  //                   Apache worker whose start failed (the database was cut for a moment, as when haproxy
+  //                   restarts) answers HTTP 500 to every call for good, while the other one is fine
+  //   heal            probe; when a call fails, restarts orphera-nova-api.service (the only cure) and
+  //                   probes again. utils/prod-nova-heal.sh runs it on every control node.
   private def helper(ip: String): String =
     s"""#!/bin/sh
        |set -e
@@ -372,7 +377,28 @@ object prod_nova_cluster extends OrpheraApply:
        |    curl -sf -X DELETE -H "X-Auth-Token: $$TOKEN" "$$API/flavors/$$ID" >/dev/null || { echo "flavor delete failed" >&2; exit 1; }
        |    echo "flavor $$ID created, read back and deleted"
        |    ;;
-       |  *) echo "usage: orphera-nova-api services | flavor-test" >&2; exit 1 ;;
+       |  probe)
+       |    BAD=0
+       |    for I in 1 2 3 4 5 6; do
+       |      for P in flavors servers; do
+       |        C=$$(curl -s -o /dev/null -w '%{http_code}' -H "X-Auth-Token: $$TOKEN" "$$API/$$P") || C=000
+       |        [ "$$C" = 200 ] || { echo "GET $$P on $ip: HTTP $$C" >&2; BAD=1; }
+       |      done
+       |    done
+       |    if [ "$$BAD" = 0 ]; then echo "nova-api on $ip answered 12 database calls"; else exit 1; fi
+       |    ;;
+       |  heal)
+       |    if "$$0" probe >/dev/null 2>&1; then echo "nova-api on $ip: every worker answers"; exit 0; fi
+       |    echo "nova-api on $ip: a worker fails a database call: restarting orphera-nova-api.service" >&2
+       |    systemctl restart orphera-nova-api.service
+       |    for I in $$(seq 1 30); do
+       |      case "$$(curl -s -o /dev/null -w '%{http_code}' "$${API%/v2.1}/")" in 200|300) break ;; esac
+       |      sleep 2
+       |    done
+       |    "$$0" probe
+       |    echo "nova-api on $ip: restarted, every worker answers"
+       |    ;;
+       |  *) echo "usage: orphera-nova-api services | flavor-test | probe | heal" >&2; exit 1 ;;
        |esac
        |""".stripMargin
   private val helperPath = "/usr/local/sbin/orphera-nova-api"

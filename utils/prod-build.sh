@@ -147,6 +147,15 @@ apply() {
   rm -f "$out"
 }
 
+# apply_haproxy: the haproxy manifest, then the Nova API of every control node is checked. The manifest restarts
+# haproxy on all three nodes at once, which cuts every database connection for a few seconds, and an Apache
+# worker of the Nova API that starts in that moment answers HTTP 500 for good (utils/prod-nova-heal.sh).
+apply_haproxy() {
+  apply prod_mariadb_haproxy_keepalived.scala
+  if [ -n "$DRY" ]; then log "would run utils/prod-nova-heal.sh (restarts a Nova API worker that the haproxy restart broke)"; return 0; fi
+  utils/prod-nova-heal.sh || die "utils/prod-nova-heal.sh failed (see above)"
+}
+
 vip_listens() { timeout 5 bash -c "exec 3<>/dev/tcp/$PROD_VIP/$1" 2>/dev/null; }
 node_listens() {
   local out
@@ -307,7 +316,7 @@ galera_full() {
 step_galera() {
   apply prod_mariadb_galera_cluster.scala
   check "Galera has $NCONTROL nodes in the cluster" wait_for galera_full
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   vip_up "$PROD_PORT_MYSQL" "$PROD_PORT_MYSQL_READ"
 }
 
@@ -369,7 +378,7 @@ step_compute() {
 
 step_horizon() {
   apply prod_horizon_cluster.scala
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   ports_up "$PROD_PORT_HORIZON"
   vip_up "$PROD_PORT_HORIZON"
 }
@@ -377,7 +386,7 @@ step_horizon() {
 step_skyline() {
   apply prod_skyline_database.scala
   apply prod_skyline_cluster.scala
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   ports_up "$PROD_PORT_SKYLINE"
   vip_up "$PROD_PORT_SKYLINE"
 }
@@ -386,7 +395,7 @@ step_trove() {
   apply prod_trove_database.scala
   apply prod_trove_rabbitmq.scala
   apply prod_trove_cluster.scala
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   ports_up "$PROD_PORT_TROVE"
   vip_up "$PROD_PORT_TROVE"
   apply prod_trove_guest_image.scala
@@ -397,7 +406,7 @@ step_octavia() {
   apply prod_octavia_database.scala
   apply prod_octavia_rabbitmq.scala
   apply prod_octavia_cluster.scala
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   ports_up "$PROD_PORT_OCTAVIA"
   vip_up "$PROD_PORT_OCTAVIA"
 }
@@ -419,7 +428,7 @@ step_magnum() {
   apply prod_magnum_database.scala
   apply prod_magnum_rabbitmq.scala
   apply prod_magnum_cluster.scala
-  apply prod_mariadb_haproxy_keepalived.scala
+  apply_haproxy
   ports_up "$PROD_PORT_MAGNUM"
   vip_up "$PROD_PORT_MAGNUM"
 }

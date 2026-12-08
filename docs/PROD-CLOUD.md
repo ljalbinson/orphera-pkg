@@ -160,8 +160,8 @@ first, and waits for the agents. The stages, stopping at the first that fails:
     with the VM, but then before the cloud is up and its OpenStack controller retries), and the script waits for the
     node to be Ready and every deployment Available, then checks port 6443 from prod0. A prod5 that does not answer
     is skipped with a note: Magnum cannot build clusters until it is up.
-14. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
-    nodes) and the compute nodes' own report.
+14. Checks: first `utils/prod-nova-heal.sh` (see below), then, each retried for up to 5 minutes, the Nova
+    services, the Neutron agents (11 with both compute nodes) and the compute nodes' own report.
 
 Units that already run are left alone; a unit that failed during boot (its database was not up) is reset and
 started again; a unit that does not exist on a node is skipped.
@@ -176,6 +176,13 @@ Known trouble spots:
   `/var/lib/mysql/grastate.dat` (or `mysqld --wsrep-recover`), then use `--bootstrap` with the node that has the
   highest. `manifests/galera_cold_start.scala` and `utils/galera-cold-start.sh` are the lab's equivalent.
 - **Glance restarting, Cinder and Nova slow**: the lab Ceph cluster is down or unreachable (Glance logs `RADOS timed out`). Start tst0, tst1 and tst2; the services recover by themselves.
+- **Nova API answering HTTP 500 to some calls** (keypair or flavor calls fail, `GET /` still answers 200): an
+  Apache worker of the API failed while it started, because the database was cut at that moment (haproxy
+  restarting, Galera starting), and stays broken until `orphera-nova-api.service` is restarted. Run
+  `utils/prod-nova-heal.sh`: on each control node it makes twelve database calls to the node's own API and, when
+  one fails, restarts the service and calls again (`orphera-nova-api probe` only checks, `heal` also repairs).
+  `utils/prod-build.sh` runs it after every apply of the haproxy manifest, which restarts haproxy on all three
+  nodes at once, and `prod-startup.sh` before its checks.
 - **VIP not answering**: check keepalived on the control nodes (first node MASTER 101, then 100, 99).
 
 When it has finished, `utils/prod-cloud-test.sh` runs the full check (token, image, instance on the provider

@@ -27,6 +27,9 @@ for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\n%s\n' "$(basename "$s")" "${STUB_EXTRA:-}" > "$T/repo/$s"
   chmod +x "$T/repo/$s"
 done
+# the Nova API check after each haproxy apply: records the call, and fails when FAIL_HEAL is set
+printf '#!/usr/bin/env bash\necho "prod-nova-heal.sh $*" >> "$STATE/calls"\n[ -z "${FAIL_HEAL:-}" ] || { echo "the Nova API on prod0 is not healthy"; exit 1; }\n' > "$T/repo/utils/prod-nova-heal.sh"
+chmod +x "$T/repo/utils/prod-nova-heal.sh"
 # mk-new-and-empty makes the VMs answer; the Keystone script makes its six secrets
 cat > "$T/repo/manifests/mk-new-and-empty.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -168,6 +171,9 @@ out=$(build --yes); rc=$?
 order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
 want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived prod_capi_management_cluster prod_magnum_database prod_magnum_rabbitmq prod_magnum_cluster prod_mariadb_haproxy_keepalived "
 [ "$order" = "$want" ]; ok "the manifests are applied in dependency order" $? "got: $order"
+# the Nova API is checked right after every apply of the haproxy manifest (a restart of haproxy can break a worker)
+seq_=$(calls | sed -n 's#^apply manifests/prod_mariadb_haproxy_keepalived.scala$#haproxy#p; s#^prod-nova-heal.sh .*#heal#p' | tr '\n' ' ')
+[ "$seq_" = "haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal " ]; ok "the Nova API is checked after each of the six haproxy applies" $? "got: $seq_"
 calls | grep -qx "generate prod/nova/db"; ok "the random secrets are made" $?
 calls | grep -qx "generate prod/horizon/secret-key"; ok "the Horizon secret key is made" $?
 calls | grep -qx "generate prod/skyline/secret-key"; ok "the Skyline secrets are made" $?
@@ -198,6 +204,14 @@ out=$(FAIL_APPLY=prod_nova_cluster.scala build --yes); rc=$?
 [ $rc -eq 1 ]; ok "a failed manifest stops the build" $? "$out"
 has "$out" "resume with:"; ok "the resume hint is shown" $?
 has "$out" "--from nova"; ok "the resume hint names the step" $?
+
+# a Nova API that stays broken after the haproxy apply stops the build, naming the script
+fresh_state
+out=$(FAIL_HEAL=1 build --yes --only galera); rc=$?
+[ $rc -eq 1 ]; ok "a Nova API that does not heal stops the build" $? "$out"
+has "$out" "utils/prod-nova-heal.sh failed"; ok "the stop names the script" $? "$out"
+has "$out" "the Nova API on prod0 is not healthy"; ok "and shows what the script said" $? "$out"
+
 ! calls | grep -q 'prod_nova_compute'; ok "nothing runs after the failure" $?
 
 # resuming
