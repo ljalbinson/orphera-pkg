@@ -44,4 +44,68 @@ dry=$("$repo/utils/prod-startup.sh" 2>&1)
 v=$(grep -n "start the Ceph VMs" <<<"$dry" | cut -d: -f1); c=$(grep -n "stage: Ceph (" <<<"$dry" | cut -d: -f1); g=$(grep -n "stage: Galera" <<<"$dry" | cut -d: -f1)
 [ -n "$v" ] && [ -n "$c" ] && [ -n "$g" ] && [ "$v" -lt "$c" ] && [ "$c" -lt "$g" ]; ok "the dry run lists the VMs, then Ceph, then Galera" $? "$dry"
 
+# --- the Cluster API stage: the script it sends to prod5, run against stand-in `systemctl` and `k3s`
+src=$(sed -n "/^CAPI_SCRIPT='/,/^echo \"CAPI-STATE \$(hostname -s) ok\"'\$/p" "$repo/utils/prod-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the Cluster API script was not found in utils/prod-startup.sh"; exit 1; }
+eval "$src"
+capi=${CAPI_SCRIPT//@TRIES@/1}; capi=${capi//@PAUSE@/0}
+cat > "$T/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  cat) [ -z "${STUB_NOK3S:-}" ] ;;
+  is-active) [ -z "${STUB_K3S_DOWN:-}" ] ;;
+  start) [ -z "${STUB_START_FAILS:-}" ] && : > "${STUB_STARTED:-/dev/null}" ;;
+  *) true ;;
+esac
+STUB
+cat > "$T/bin/k3s" <<'STUB'
+#!/usr/bin/env bash
+# k3s kubectl <args>
+case "$2 $3" in
+  "get nodes") echo "prod5   ${STUB_NODE:-Ready}   control-plane,master   3m   v1.31.4+k3s1" ;;
+  "wait --for=condition=Available") exit "${STUB_WAIT_RC:-0}" ;;
+  "get deployments") printf 'NAMESPACE NAME READY UP-TO-DATE AVAILABLE AGE\nkube-system coredns 1/1 1 1 5d\ncapo-system capo-controller-manager 0/1 1 0 5d\n' ;;
+esac
+STUB
+chmod +x "$T/bin/systemctl" "$T/bin/k3s"
+crun() { PATH="$T/bin:$PATH" sh -c "$capi" 2>&1; }
+
+out=$(crun);                                   [[ $out == *"CAPI-STATE "*" ok" ]];                       ok "a healthy management cluster is ok" $? "$out"
+out=$(STUB_NODE=NotReady crun);                [[ $out == *"the k3s node is not Ready"* && $out != *"CAPI-STATE"* ]]; ok "a node that is not Ready is reported" $? "$out"
+out=$(STUB_WAIT_RC=1 crun);                    [[ $out == *"deployments that are not Available"* && $out == *"capo-controller-manager"* && $out != *"coredns"* && $out != *"CAPI-STATE"* ]]; ok "deployments that are not Available are named, the healthy ones are not" $? "$out"
+out=$(STUB_NOK3S=1 crun);                      [[ $out == *"k3s not present, skipped"* ]];               ok "a node without k3s is skipped" $? "$out"
+: > "$T/started"; out=$(STUB_K3S_DOWN=1 STUB_STARTED="$T/started" crun)
+[[ $out == *"CAPI-STATE "*" ok" ]];            ok "a stopped k3s is started and then checked" $? "$out"
+out=$(STUB_K3S_DOWN=1 STUB_START_FAILS=1 crun); [[ $out != *"CAPI-STATE"* ]];                            ok "a k3s that does not start stops the stage" $? "$out"
+
+# --- the dry runs: the stage is in its place
+dry=$("$repo/utils/prod-startup.sh" 2>&1)
+c=$(grep -n "stage: compute services" <<<"$dry" | cut -d: -f1); k=$(grep -n "stage: Cluster API management cluster (prod5" <<<"$dry" | cut -d: -f1); h=$(grep -n "stage: checks" <<<"$dry" | cut -d: -f1)
+[ -n "$c" ] && [ -n "$k" ] && [ -n "$h" ] && [ "$c" -lt "$k" ] && [ "$k" -lt "$h" ]; ok "startup: prod5 comes after the compute services and before the checks" $? "$dry"
+grep -q "start the Ceph VMs (.*) and the prod VMs, and wait for their agents (.*prod5)" <<<"$dry"; ok "startup: --start-vms names prod5 among the VMs" $? "$dry"
+sdry=$("$repo/utils/prod-shutdown.sh" 2>&1)
+m=$(grep -n "stage: Magnum" <<<"$sdry" | cut -d: -f1); k=$(grep -n "stage: Cluster API management cluster (prod5" <<<"$sdry" | cut -d: -f1); o=$(grep -n "stage: Octavia" <<<"$sdry" | cut -d: -f1)
+[ -n "$m" ] && [ -n "$k" ] && [ -n "$o" ] && [ "$m" -lt "$k" ] && [ "$k" -lt "$o" ]; ok "shutdown: prod5 is stopped after Magnum and before Octavia" $? "$sdry"
+# without a Cluster API node in the site file neither script mentions it
+nocapi="$T/site-nocapi.env"; grep -v '^PROD_CAPI_NODE=' "$repo/config/prod-site.env" > "$nocapi"
+d1=$(PROD_SITE="$nocapi" "$repo/utils/prod-startup.sh" 2>&1); d2=$(PROD_SITE="$nocapi" "$repo/utils/prod-shutdown.sh" 2>&1)
+! grep -q "Cluster API" <<<"$d1$d2"; ok "a site file without PROD_CAPI_NODE gets no Cluster API stage" $? "$d1$d2"
+
+# --- shutdown --yes --poweroff against a stand-in `orphera` that records its calls: prod5 answering, and not answering
+cat > "$T/bin/orphera" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_CALLS"
+if [ "$1 $2 $3 $4" = "run true --nodes prod5" ] && [ -n "${STUB_CAPI_DOWN:-}" ]; then exit 1; fi
+exit 0
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"; chmod +x "$T/bin/orphera" "$T/bin/sleep"
+STUB_CALLS="$T/calls-up"; : > "$STUB_CALLS"; export STUB_CALLS
+out=$(PATH="$T/bin:$PATH" "$repo/utils/prod-shutdown.sh" --yes --poweroff 2>&1); rc=$?
+[ "$rc" -eq 0 ] && grep -q "k3s-killall.sh" "$STUB_CALLS" && grep -q -- "--nodes prod5 --timeout 300" "$STUB_CALLS"; ok "shutdown: k3s is stopped on prod5 when it answers" $? "$out"
+order=$(grep "^shutdown" "$STUB_CALLS" | sed 's/.*--nodes \([a-z0-9]*\).*/\1/' | tr '\n' ' ')
+[ "$order" = "prod5 prod4 prod3 prod2 prod1 prod0 " ]; ok "shutdown: the VMs are powered off prod5 first, then compute, then the control nodes in reverse" $? "$order"
+STUB_CALLS="$T/calls-down"; : > "$STUB_CALLS"
+out=$(STUB_CAPI_DOWN=1 PATH="$T/bin:$PATH" "$repo/utils/prod-shutdown.sh" --yes --poweroff 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [[ $out == *"prod5 does not answer: skipped"* ]] && ! grep -q "k3s-killall.sh" "$STUB_CALLS" && ! grep -q "^shutdown .*--nodes prod5" "$STUB_CALLS"; ok "shutdown: a prod5 that does not answer is skipped and not powered off" $? "$out"
+
 if [ "$fails" -eq 0 ]; then echo "test-prod-startup: all $passes checks passed"; else echo "test-prod-startup: $fails failed, $passes passed"; exit 1; fi

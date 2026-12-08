@@ -8,14 +8,17 @@
 #
 #   (no option)         dry run: print the stages and do nothing
 #   --yes               stop the services, stage by stage, and stop at the first stage that fails
-#   --poweroff          after the services are stopped, power the five VMs off (orphera shutdown), compute
-#                       first, then prod2, prod1 and prod0. Needs --yes. The VMs stay defined on gs9 and are
-#                       started again with utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4
+#   --poweroff          after the services are stopped, power the VMs off (orphera shutdown): prod5 first, then
+#                       compute, then prod2, prod1 and prod0. Needs --yes. The VMs stay defined on gs9 and are
+#                       started again with utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4,prod5
 #   --allow-instances   go on although a compute node is running guests (they are killed with the node: stop
 #                       or shelve them first; the default is to refuse)
 #
 # The order, which is the reverse of how the cloud was built:
 #   1. the compute nodes' guests are checked: none may be running (virsh on prod3 and prod4)
+#   1b. Magnum, then the Cluster API management cluster on prod5 (PROD_CAPI_NODE): k3s is stopped cleanly with
+#      k3s-killall.sh, so the cluster state it keeps in SQLite is closed properly. A prod5 that does not answer
+#      is skipped
 #   2. compute: nova-compute, then the Neutron Open vSwitch agent (prod3, prod4)
 #   3. Nova: api, novncproxy, scheduler, conductor (prod0-prod2)
 #   4. Neutron: server, then the l3, dhcp and Open vSwitch agents
@@ -27,6 +30,7 @@
 #      grastate.dat then says safe_to_bootstrap: 1, which is printed
 #
 # Not touched: the lab, Ceph (the prod-volumes and prod-images pools live on the lab Ceph) and the hypervisor gs9.
+# Kubernetes clusters that Magnum built are instances of this cloud: the guest check above refuses while they run.
 # utils/prod-startup.sh needs that Ceph running again (Glance and Cinder use it) and waits for it.
 # A unit that does not exist on a node (a stage for something not built yet) is skipped.
 #
@@ -40,7 +44,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --poweroff) POWEROFF=1; shift ;;
     --allow-instances) ALLOW_INSTANCES=1; shift ;;
-    -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -99,6 +103,28 @@ echo "$(hostname -s): $N running guests"
 fi
 
 stop_units "$CONTROL" "Magnum" orphera-magnum-api.service orphera-magnum-conductor.service
+
+# The Cluster API management cluster (prod5) is not an OpenStack node: stop its k3s once Magnum no longer
+# asks it for anything, and leave it alone when it is not there.
+CAPI_UP=""
+if [ -n "$PROD_CAPI" ]; then
+  stage "Cluster API management cluster ($PROD_CAPI: k3s)"
+  if [ -z "$YES" ]; then
+    printf '    k3s.service (k3s-killall.sh)\n'
+  elif orphera run true --nodes "$PROD_CAPI" --timeout 30 >/dev/null 2>&1; then
+    CAPI_UP=1
+    run_on "$PROD_CAPI" 'if systemctl cat k3s.service >/dev/null 2>&1; then
+  echo "$(hostname -s): stopping k3s"
+  if [ -x /usr/local/bin/k3s-killall.sh ]; then /usr/local/bin/k3s-killall.sh >/dev/null 2>&1; else systemctl stop k3s.service; fi
+  systemctl is-active --quiet k3s.service && { echo "$(hostname -s): k3s is still running" >&2; exit 1; }
+  echo "$(hostname -s): k3s stopped"
+else
+  echo "$(hostname -s): k3s not present, skipped"
+fi' 300
+  else
+    log "$PROD_CAPI does not answer: skipped (it is off, or was never built)"
+  fi
+fi
 stop_units "$CONTROL" "Octavia" orphera-octavia-api.service orphera-octavia-health-manager.service orphera-octavia-worker.service orphera-octavia-housekeeping.service
 stop_units "$CONTROL" "Trove" orphera-trove-api.service orphera-trove-taskmanager.service orphera-trove-conductor.service
 stop_units "$CONTROL" "Horizon, Skyline" orphera-skyline.service orphera-horizon.service
@@ -130,12 +156,12 @@ fi
 
 log "all services are stopped; ${PROD_CONTROL_ARR[0]} was the last Galera node to stop and is the one to bootstrap from"
 if [ -n "$POWEROFF" ]; then
-  for n in "${REVERSED_COMPUTE[@]}" "${REVERSED_CONTROL[@]}"; do
+  for n in ${CAPI_UP:+"$PROD_CAPI"} "${REVERSED_COMPUTE[@]}" "${REVERSED_CONTROL[@]}"; do
     log "powering off $n"
     orphera shutdown --nodes "$n" --yes --delay 5 || die "shutdown of $n failed; the nodes after it are still up"
     sleep 20
   done
-  log "done: the VMs are off. Start them with utils/vmctl.sh start --nodes $PROD_CONTROL,$PROD_COMPUTE"
+  log "done: the VMs are off. Start them with utils/vmctl.sh start --nodes $PROD_CONTROL,$PROD_COMPUTE${PROD_CAPI:+,$PROD_CAPI}"
 else
   log "done: the services are stopped, the VMs are still running (add --poweroff to power them off)"
 fi

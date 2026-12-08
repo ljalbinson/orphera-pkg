@@ -83,13 +83,13 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
 
     utils/prod-shutdown.sh                 # dry run
     utils/prod-shutdown.sh --yes           # stop the services, stage by stage
-    utils/prod-shutdown.sh --yes --poweroff  # then power the five VMs off
+    utils/prod-shutdown.sh --yes --poweroff  # then power the VMs off (prod5 too)
 
 It refuses while a compute node runs guests (stop or shelve them first, or `--allow-instances` to kill them with
 the node). The order is the reverse of the build:
 
 1. check that no guests run on prod3 and prod4;
-2. Magnum, Octavia, Trove, then Skyline and Horizon;
+2. Magnum, then k3s on prod5 (the Cluster API management cluster, stopped with `k3s-killall.sh` so its state is closed cleanly; skipped when prod5 does not answer), then Octavia, Trove, Skyline and Horizon;
 3. compute: nova-compute, then the Open vSwitch agent;
 4. Nova (api, novncproxy, scheduler, conductor);
 5. Neutron (server, then l3, dhcp, Open vSwitch agents);
@@ -126,13 +126,13 @@ values. `orphera secrets generate` leaves an existing secret alone, so remove it
 
 After a shutdown (or a power loss), from scala0:
 
-    utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4   # only if the VMs are off
+    utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4,prod5   # only if the VMs are off
     utils/prod-startup.sh                                        # dry run
     utils/prod-startup.sh --yes [--start-vms] [--bootstrap <node>]
 
 The prod volumes and images are pools of the lab Ceph cluster (tst0, tst1, tst2), which `prod-shutdown.sh`
 does not stop, so it is normally still running. After a power loss, or when the lab was stopped too, it has to
-be up before Glance and Cinder can work. `--start-vms` does the first command for you, starts the Ceph VMs
+be up before Glance and Cinder can work. `--start-vms` does the first command for you (prod5 included), starts the Ceph VMs
 first, and waits for the agents. The stages, stopping at the first that fails:
 
 1. VMs started and the agent answering on each.
@@ -153,7 +153,11 @@ first, and waits for the agents. The stages, stopping at the first that fails:
 10. Designate.
 11. Horizon and Skyline, then Trove (conductor, taskmanager, api), then Octavia (the health-manager port, then housekeeping, worker, health manager, api), then Magnum (conductor, api).
 12. Compute (Open vSwitch agent, then nova-compute on prod3, prod4).
-13. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
+13. The Cluster API management cluster: k3s on prod5 is started if it is not running (it is enabled, so it starts
+    with the VM, but then before the cloud is up and its OpenStack controller retries), and the script waits for the
+    node to be Ready and every deployment Available, then checks port 6443 from prod0. A prod5 that does not answer
+    is skipped with a note: Magnum cannot build clusters until it is up.
+14. Checks, each retried for up to 5 minutes: the Nova services, the Neutron agents (11 with both compute
     nodes) and the compute nodes' own report.
 
 Units that already run are left alone; a unit that failed during boot (its database was not up) is reset and
@@ -207,8 +211,9 @@ clusters in this cloud. Build it with `utils/prod-build.sh --yes --only capi`. T
 `/var/lib/orphera/capi/kubeconfig` on prod5, with the server `https://prod5.ljalbinson.com:6443`, and the versions
 installed are in `/var/lib/orphera/capi/versions.txt`. Pin versions with the environment variables named at the top of
 `manifests/prod_capi_management_cluster.scala` before running it. prod5 needs internet access (get.k3s.io, GitHub,
-ghcr.io, quay.io, registry.k8s.io). `utils/prod-shutdown.sh` and `utils/prod-startup.sh` do not touch it yet: it keeps
-running while the cloud is down, and its clusters' API calls to OpenStack fail until the cloud is back.
+ghcr.io, quay.io, registry.k8s.io). `utils/prod-shutdown.sh` stops its k3s cleanly after Magnum (and powers the VM off first with `--poweroff`), and
+`utils/prod-startup.sh` starts k3s again after the compute nodes and waits for the controllers; either skips prod5
+when it does not answer.
 
 ## Kubernetes clusters (Magnum)
 
@@ -226,5 +231,6 @@ on prod0 decides whether the next run repeats it, and `/var/lib/orphera/magnum/c
 four lines are shown when it fails). The cluster's API is on a floating IP of the provider network
 (`PROD_PROVIDER_POOL_START`), which prod0 and prod5 must be able to reach: the step checks the route from prod0 and
 fails with a message when it is missing. The nodes of a cluster need internet access (registry, GitHub). Shutdown and
-startup stop and start the Magnum units; prod5 is not touched, so a running cluster's API calls to OpenStack fail while
-the cloud is down.
+startup stop and start the Magnum units, and prod5's k3s (see above). Kubernetes clusters that Magnum built are
+instances of this cloud: the shutdown refuses while they run (delete them, or `--allow-instances` kills them with
+the node).

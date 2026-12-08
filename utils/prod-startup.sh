@@ -8,8 +8,8 @@
 #
 #   (no option)         dry run: print the stages and do nothing
 #   --yes               start the services, stage by stage, and stop at the first stage that fails
-#   --start-vms         first start the lab Ceph VMs (PROD_CEPH_MONS) and the five prod VMs on gs9 (utils/vmctl.sh
-#                       start) and wait for their agents
+#   --start-vms         first start the lab Ceph VMs (PROD_CEPH_MONS), the five prod VMs on gs9 and the Cluster API
+#                       VM prod5 (utils/vmctl.sh start) and wait for their agents
 #   --bootstrap <node>  start the Galera cluster from that node. Without it the node whose grastate.dat says
 #                       safe_to_bootstrap: 1 is used (after prod-shutdown.sh that is prod0); the script
 #                       refuses to guess when no node or several nodes say so
@@ -30,7 +30,10 @@
 #   8. Neutron: server, then the Open vSwitch, dhcp and l3 agents
 #   9. Nova: conductor, scheduler, api, novncproxy
 #  10. compute: the Open vSwitch agent, then nova-compute (prod3, prod4)
-#  11. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
+#  11. the Cluster API management cluster on prod5 (PROD_CAPI_NODE): k3s is started and waited for (node Ready, every
+#      deployment Available), then its port 6443 is checked from a control node. Magnum asks it to build Kubernetes
+#      clusters. A prod5 that does not answer is skipped, with a note
+#  12. checks: nova services, the Neutron agents (9, or 11 with the compute nodes built) and the compute nodes'
 #      own report, each retried for up to 5 minutes
 #
 # Units that are already running are left as they are; a unit that failed while the node booted (its
@@ -45,7 +48,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --start-vms) START_VMS=1; shift ;;
     --bootstrap) BOOT="${2:?--bootstrap needs a node name}"; shift 2 ;;
-    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -94,13 +97,13 @@ fi"
 CEPH_NODES=${PROD_CEPH_MONS// /,}
 
 # 1. the VMs: the lab Ceph first, then the prod VMs
-stage "start the Ceph VMs ($CEPH_NODES) and the prod VMs, and wait for their agents ($ALL)"
+stage "start the Ceph VMs ($CEPH_NODES) and the prod VMs, and wait for their agents ($ALL${PROD_CAPI:+,$PROD_CAPI})"
 if [ -n "$YES" ] && [ -n "$START_VMS" ]; then
   utils/vmctl.sh start --nodes "$CEPH_NODES" || die "starting the Ceph VMs ($CEPH_NODES) failed"
-  utils/vmctl.sh start --nodes "$ALL" || die "starting the VMs failed"
+  utils/vmctl.sh start --nodes "$ALL${PROD_CAPI:+,$PROD_CAPI}" || die "starting the VMs failed"
   for i in $(seq 1 60); do
-    orphera run true --nodes "$CEPH_NODES,$ALL" --timeout 20 >/dev/null 2>&1 && break
-    [ "$i" -lt 60 ] || die "the agents on $CEPH_NODES,$ALL did not answer after 10 minutes"
+    orphera run true --nodes "$CEPH_NODES,$ALL${PROD_CAPI:+,$PROD_CAPI}" --timeout 20 >/dev/null 2>&1 && break
+    [ "$i" -lt 60 ] || die "the agents on $CEPH_NODES,$ALL${PROD_CAPI:+,$PROD_CAPI} did not answer after 10 minutes"
     sleep 10
   done
 elif [ -n "$YES" ]; then
@@ -232,6 +235,34 @@ start_units "$CONTROL" "Trove" orphera-trove-conductor.service orphera-trove-tas
 start_units "$CONTROL" "Octavia" orphera-octavia-hm-port.service orphera-octavia-housekeeping.service orphera-octavia-worker.service orphera-octavia-health-manager.service orphera-octavia-api.service
 start_units "$CONTROL" "Magnum" orphera-magnum-conductor.service orphera-magnum-api.service
 start_units "$COMPUTE" "compute services" orphera-neutron-openvswitch-agent.service orphera-nova-compute.service
+
+# The Cluster API management cluster. k3s is enabled, so it also starts with the VM, but then before the cloud
+# is up: its controllers (CAPO) fail their calls to OpenStack and retry, so it is started again here when it is
+# not running and waited for. @TRIES@ and @PAUSE@ are filled in below (and by the test).
+CAPI_SCRIPT='systemctl cat k3s.service >/dev/null 2>&1 || { echo "$(hostname -s): k3s not present, skipped"; exit 0; }
+systemctl reset-failed k3s.service 2>/dev/null
+systemctl is-active --quiet k3s.service || systemctl start k3s.service || exit 1
+for i in $(seq 1 @TRIES@); do
+  k3s kubectl get nodes 2>/dev/null | grep -qw Ready && break
+  sleep @PAUSE@
+done
+k3s kubectl get nodes 2>/dev/null | grep -qw Ready || { echo "$(hostname -s): the k3s node is not Ready" >&2; exit 1; }
+k3s kubectl wait --for=condition=Available deployment --all --all-namespaces --timeout=300s >/dev/null 2>&1 \
+  || { echo "$(hostname -s): deployments that are not Available:" >&2; k3s kubectl get deployments -A 2>&1 | grep -vE "([0-9]+)/\1 " >&2; exit 1; }
+echo "CAPI-STATE $(hostname -s) ok"'
+CAPI_SCRIPT=${CAPI_SCRIPT//@TRIES@/60}; CAPI_SCRIPT=${CAPI_SCRIPT//@PAUSE@/5}
+
+if [ -n "$PROD_CAPI" ]; then
+  stage "Cluster API management cluster ($PROD_CAPI: k3s, then port 6443 from $PROD_INIT_NODE)"
+  if [ -z "$YES" ]; then
+    printf '    k3s.service (node Ready, every deployment Available)\n'
+  elif orphera run true --nodes "$PROD_CAPI" --timeout 30 >/dev/null 2>&1; then
+    run_on "$PROD_CAPI" "$CAPI_SCRIPT" 900
+    run_on "$PROD_INIT_NODE" "timeout 10 bash -c 'exec 3<>/dev/tcp/${PROD_IP[$PROD_CAPI]}/6443' && echo \"$PROD_CAPI:6443 answers from \$(hostname -s)\"" 60
+  else
+    log "$PROD_CAPI does not answer: skipped (Magnum cannot build Kubernetes clusters until it is up; --start-vms starts it)"
+  fi
+fi
 
 stage "checks"
 if [ -z "$YES" ]; then
