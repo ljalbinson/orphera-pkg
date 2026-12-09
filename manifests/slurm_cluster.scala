@@ -40,7 +40,10 @@ object slurm_cluster extends OrpheraApply:
     sys.env.get(key).map(_.trim).filter(_.nonEmpty).getOrElse(default)
 
   private val allNodes =
-    env("SLURM_NODES", "lu0 lu1 lu2 lu3").split("[ ,]+").toList.filter(_.nonEmpty)
+    env("SLURM_NODES", "lu0 lu1 lu2 lu3")
+      .split("[ ,]+")
+      .toList
+      .filter(_.nonEmpty)
   private val cluster = env("SLURM_CLUSTER", "lu")
   private val cpus = env("SLURM_CPUS", "4")
   private val memory = env("SLURM_MEMORY", "7000")
