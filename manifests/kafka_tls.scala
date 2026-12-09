@@ -59,10 +59,14 @@ object kafka_tls extends OrpheraClusterPlaybook:
     (if allNodes.isEmpty then List("KAFKA_NODES is empty") else Nil) ++
       (if allNodes.contains(caNode) then Nil
        else
-         List(s"KAFKA_CA_NODE $caNode is not one of ${allNodes.mkString(" ")}")) ++
+         List(
+           s"KAFKA_CA_NODE $caNode is not one of ${allNodes.mkString(" ")}"
+         )) ++
       allNodes.flatMap { n =>
         List("host", "cluster_ip")
-          .filter(k => (if k == "host" then hostOf(n) else nodeVar(n, k)).isEmpty)
+          .filter(k =>
+            (if k == "host" then hostOf(n) else nodeVar(n, k)).isEmpty
+          )
           .map(k => s"inventory.yaml: no $k for $n")
       }
 

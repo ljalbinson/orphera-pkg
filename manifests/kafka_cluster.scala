@@ -132,8 +132,7 @@ object kafka_cluster extends OrpheraApply:
   // What the Kafka tools on a node are given: --command-config, --producer.config, --consumer.config.
   private val clientProperties: String =
     val body =
-      if tlsOn then
-        s"""security.protocol=SSL
+      if tlsOn then s"""security.protocol=SSL
            |ssl.truststore.type=PEM
            |ssl.truststore.location=$caFile""".stripMargin
       else "security.protocol=PLAINTEXT"
