@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-manifests check-manifests-test check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-scan-vm-sizes gh-check
+.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-manifests check-manifests-test check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-lab-power check-scan-vm-sizes gh-check
 
 VERSION_FILE := VERSION
 VERSION      := $(shell cat $(VERSION_FILE))
@@ -207,6 +207,10 @@ check-prod-build:
 # galera-cold-start against galera-cold-start.sh, with a stand-in orphera playing tst3, tst4 and tst5.
 check-galera-cold-start:
 	utils/test-galera-cold-start.sh
+
+# utils/lab-shutdown.sh and utils/lab-startup.sh (Slurm, Kafka, Lustre) against stand-in commands: no lab.
+check-lab-power:
+	utils/test-lab-power.sh
 
 # scan-vm-sizes against scan-vm-sizes.sh, with a stand-in orphera playing the hypervisors and guests.
 check-scan-vm-sizes:

@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tests utils/lab-shutdown.sh and utils/lab-startup.sh without a lab:
+#   - the scripts that unmount the Lustre targets and clients are cut out of utils/lab-site.sh and run here against
+#     stand-in `findmnt`, `blkid` and `umount`: each kind unmounts only its own targets (the OSTs; every MDT but
+#     MDT0000; MDT0000; the MGS), client mounts are never touched by the target scripts and only they are touched by
+#     the client script, and a mount that will not unmount fails the script;
+#   - the dry runs list the stages in the order the design needs (Slurm, Kafka, Lustre clients, OSTs, MDT1, MDT0, MGS
+#     going down; the reverse coming up), --stacks narrows them, bad options are refused;
+#   - --yes runs against a stand-in `orphera` that records what it is asked and plays the nodes: the order of the
+#     calls, nodes that are off being skipped, running jobs refusing the shutdown (and --allow-jobs going on), Lustre
+#     refusing to stop under a running Slurm, the power-off order, a Lustre server that is off stopping the start,
+#     the clients handed to lustre_cluster_script.scala, a node Slurm has down being resumed.
+# The output of every command that is meant to fail is captured and asserted on; nothing is printed for it.
+#
+#   utils/test-lab-power.sh
+# Exit code 1 if any check fails.
+set -u
+repo=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0 passes=0
+ok() { if [ "$2" -eq 0 ]; then passes=$((passes + 1)); [ -z "${CHECK_VERBOSE:-}" ] || echo "PASS: $1"; else fails=$((fails + 1)); echo "FAIL: $1 ${3:-}"; fi; }
+
+# order <file> <pattern>...: the first line each pattern matches is after the one before (basic regular expressions).
+order() {
+  local f=$1 prev=0 p n; shift
+  for p in "$@"; do
+    n=$(grep -n -m1 -- "$p" "$f" | cut -d: -f1)
+    [ -n "$n" ] && [ "$n" -gt "$prev" ] || { echo "not in order at: $p (line ${n:-none}, after line $prev)"; return 1; }
+    prev=$n
+  done
+}
+
+# --- 1. the unmount scripts, against stand-in commands
+. "$repo/utils/lab-site.sh"
+mkdir -p "$T/bin"
+cat > "$T/bin/findmnt" <<'STUB'
+#!/usr/bin/env bash
+cat <<'MOUNTS'
+/lustre/mgs /dev/sdb
+/lustre/lfs0-mdt0 /dev/sdc
+/lustre/lfs0-mdt1 /dev/sdd
+/lustre/lfs0-ost0 /dev/sde
+/lustre/lfs0-ost1 /dev/sdf
+/mnt/lfs0 10.10.5.55@tcp:/lfs0
+MOUNTS
+STUB
+cat > "$T/bin/blkid" <<'STUB'
+#!/usr/bin/env bash
+case "${@: -1}" in
+  /dev/sdb) echo MGS ;; /dev/sdc) echo lfs0-MDT0000 ;; /dev/sdd) echo lfs0-MDT0001 ;;
+  /dev/sde) echo lfs0-OST0000 ;; /dev/sdf) echo lfs0-OST0001 ;;
+esac
+STUB
+cat > "$T/bin/umount" <<'STUB'
+#!/usr/bin/env bash
+echo "$1" >> "$STUB_UMOUNTED"
+[ "$1" != "${STUB_BUSY:-}" ]
+STUB
+chmod +x "$T/bin/findmnt" "$T/bin/blkid" "$T/bin/umount"
+export STUB_UMOUNTED="$T/umounted"
+umounted() { # umounted <script>: the mount points it unmounted, sorted, space-separated
+  : > "$STUB_UMOUNTED"; PATH="$T/bin:$PATH" sh -c "$1" >/dev/null 2>&1
+  sort "$STUB_UMOUNTED" | tr '\n' ' '
+}
+kind_script() { echo "${LAB_UMOUNT_TARGETS//@KIND@/$1}"; }
+[ "$(umounted "$(kind_script ost)")" = "/lustre/lfs0-ost0 /lustre/lfs0-ost1 " ]; ok "ost: only the OSTs are unmounted" $? "$(umounted "$(kind_script ost)")"
+[ "$(umounted "$(kind_script mdt1)")" = "/lustre/lfs0-mdt1 " ];                   ok "mdt1: only MDT0001, not MDT0000" $? "$(umounted "$(kind_script mdt1)")"
+[ "$(umounted "$(kind_script mdt0)")" = "/lustre/lfs0-mdt0 " ];                   ok "mdt0: only MDT0000" $? "$(umounted "$(kind_script mdt0)")"
+[ "$(umounted "$(kind_script mgs)")" = "/lustre/mgs " ];                          ok "mgs: only the MGS" $? "$(umounted "$(kind_script mgs)")"
+[ "$(umounted "$LAB_UMOUNT_CLIENTS")" = "/mnt/lfs0 " ];                           ok "clients: only the client mount, no target" $? "$(umounted "$LAB_UMOUNT_CLIENTS")"
+out=$(STUB_BUSY=/lustre/lfs0-ost1 PATH="$T/bin:$PATH" sh -c "$(kind_script ost)" 2>&1); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"/lustre/lfs0-ost1 would not unmount"* ]];         ok "a busy target fails the script and is named" $? "$out"
+out=$(STUB_BUSY=/mnt/lfs0 PATH="$T/bin:$PATH" sh -c "$LAB_UMOUNT_CLIENTS" 2>&1); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"/mnt/lfs0 would not unmount"* ]];                 ok "a busy client mount fails the script and is named" $? "$out"
+
+# --- 2. the dry runs
+down=$("$repo/utils/lab-shutdown.sh" 2>&1); echo "$down" > "$T/down"
+order "$T/down" "stage: Slurm: no running jobs" "stage: Slurm compute nodes (lu1,lu2,lu3)" "stage: Slurm controller" \
+  "stage: Kafka on kf2" "stage: Kafka on kf1" "stage: Kafka on kf0" "stage: Lustre clients" \
+  "stage: Lustre targets: the OSTs" "stage: Lustre targets: every MDT but MDT0000" "stage: Lustre targets: MDT0000" "stage: Lustre targets: the MGS"; ok "shutdown dry run: Slurm, Kafka (kf2 first), clients, OSTs, MDT1, MDT0, MGS" $? "$down"
+[[ $down == *"dry run: nothing was stopped"* ]]; ok "shutdown dry run says nothing was stopped" $? "$down"
+up=$("$repo/utils/lab-startup.sh" --start-vms 2>&1); echo "$up" > "$T/up"
+order "$T/up" "stage: start the VMs" "stage: Lustre: every server answers" "lustre_cluster_script.scala (modules" "lustre_client.scala for the Ubuntu" \
+  "stage: Kafka (kf0,kf1,kf2)" "stage: Slurm: /mnt/lfs0 is mounted" "stage: munge" "stage: Slurm controller" "stage: Slurm compute nodes" "stage: Slurm: every compute node is idle"; ok "startup dry run: VMs, Lustre, Kafka, Slurm (controller, then compute)" $? "$up"
+out=$("$repo/utils/lab-shutdown.sh" --stacks kafka 2>&1)
+[[ $out == *"Kafka on kf0"* && $out != *"Lustre"* && $out != *"Slurm"* ]];            ok "--stacks kafka: only Kafka" $? "$out"
+out=$("$repo/utils/lab-startup.sh" --stacks lustre 2>&1)
+[[ $out == *"lustre_cluster_script.scala"* && $out != *"Kafka"* && $out != *"Slurm controller"* ]]; ok "startup --stacks lustre: only Lustre" $? "$out"
+out=$("$repo/utils/lab-shutdown.sh" --stacks hdfs 2>&1); rc=$?
+[ "$rc" -eq 2 ] && [[ $out == *"unknown stack: hdfs"* ]];                           ok "an unknown stack is refused" $? "$out"
+out=$("$repo/utils/lab-shutdown.sh" --poweroff 2>&1); rc=$?
+[ "$rc" -eq 2 ] && [[ $out == *"--poweroff needs --yes"* ]];                        ok "--poweroff without --yes is refused" $? "$out"
+
+# --- 3. --yes against a stand-in orphera
+cat > "$T/bin/orphera" <<'STUB'
+#!/usr/bin/env bash
+# run true --nodes N --timeout T | run sh -c SCRIPT --nodes N --timeout T | shutdown --nodes N --yes --delay 5 | playbook FILE
+case "$1" in
+  run)
+    if [ "$2" = true ]; then case " ${STUB_OFF:-} " in *" $4 "*) exit 1 ;; esac; exit 0; fi
+    script=$4 nodes=$6
+    echo "run|$nodes|$(printf '%s' "$script" | tr '\n' ' ')" >> "$STUB_CALLS"
+    case "$script" in
+      *squeue*) [ -z "${STUB_JOBS:-}" ] || { echo "1 running job(s)"; exit 1; } ;;
+      *'systemctl is-active --quiet $u'*) [ -z "${STUB_SLURM_ACTIVE:-}" ] || exit 1 ;;
+      *"is not mounted"*) [ -z "${STUB_NO_MOUNT:-}" ] || exit 1 ;;
+    esac
+    exit 0 ;;
+  shutdown) echo "shutdown|$3" >> "$STUB_CALLS" ;;
+  playbook) echo "playbook|$2|clients=${LUSTRE_CLIENTS-unset}|ubuntu=${LUSTRE_UBUNTU_CLIENTS-unset}" >> "$STUB_CALLS" ;;
+esac
+exit 0
+STUB
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+cat > "$T/bin/vmctl" <<'STUB'
+#!/usr/bin/env bash
+echo "vmctl|$3" >> "$STUB_CALLS"
+STUB
+chmod +x "$T/bin/orphera" "$T/bin/sleep" "$T/bin/vmctl"
+export STUB_CALLS="$T/calls" LAB_VMCTL="$T/bin/vmctl"
+yes_run() { : > "$STUB_CALLS"; PATH="$T/bin:$PATH" "$@" 2>&1; }
+
+out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --poweroff); rc=$?
+[ "$rc" -eq 0 ]; ok "shutdown --yes --poweroff succeeds" $? "$out"
+order "$STUB_CALLS" "run|lu0|.*squeue" "run|lu1,lu2,lu3|.*stopping slurmd" "run|lu0|.*stopping slurmctld.*stopping slurmdbd.*stopping mariadb" \
+  "run|kf2|.*stopping kafka" "run|kf1|.*stopping kafka" "run|kf0|.*stopping kafka" \
+  "client mount(s) unmounted" "kind=ost" "kind=mdt1" "kind=mdt0" "kind=mgs"; ok "shutdown --yes: the commands go out in the designed order" $? "$(cat "$STUB_CALLS")"
+po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
+[ "$po" = "lu3 lu2 lu1 lu0 kf2 kf1 kf0 tst50 tst49 tst48 tst47 tst46 tst45 tst44 tst43 " ]; ok "the VMs power off: Slurm, Kafka, the other clients, the Lustre servers last" $? "$po"
+
+out=$(STUB_OFF="tst49 kf1" yes_run "$repo/utils/lab-shutdown.sh" --yes --poweroff); rc=$?
+po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
+[ "$rc" -eq 0 ] && [[ $po != *tst49* && $po != *kf1* && $po == *kf2*kf0* ]] && ! grep -q '^run|kf1|' "$STUB_CALLS"; ok "nodes that are off are skipped, not an error" $? "$out $po"
+c=$(grep '^run|tst43,tst50,lu0,lu1,lu2,lu3|' "$STUB_CALLS" | wc -l)
+[ "$c" -ge 1 ]; ok "the client unmount goes to the clients that answer (tst49 left out)" $? "$(cat "$STUB_CALLS")"
+
+out=$(STUB_JOBS=1 yes_run "$repo/utils/lab-shutdown.sh" --yes); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"failed on lu0"* ]] && ! grep -q 'stopping slurmd' "$STUB_CALLS"; ok "running jobs stop the shutdown before anything is stopped" $? "$out"
+out=$(STUB_JOBS=1 yes_run "$repo/utils/lab-shutdown.sh" --yes --allow-jobs); rc=$?
+[ "$rc" -eq 0 ] && grep -q 'stopping slurmd' "$STUB_CALLS" && [[ $out == *"going on because of --allow-jobs"* ]]; ok "--allow-jobs goes on" $? "$out"
+
+out=$(STUB_SLURM_ACTIVE=1 yes_run "$repo/utils/lab-shutdown.sh" --yes --stacks lustre); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"Slurm is running"* ]] && ! grep -q 'kind=' "$STUB_CALLS" && ! grep -q 'client mount(s) unmounted' "$STUB_CALLS"; ok "Lustre is not stopped under a running Slurm" $? "$out"
+out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --stacks lustre); rc=$?
+[ "$rc" -eq 0 ] && grep -q 'kind=mgs' "$STUB_CALLS" && ! grep -q '^shutdown|' "$STUB_CALLS"; ok "Lustre alone, Slurm stopped: unmounted, and no VM powered off" $? "$out"
+
+# startup
+out=$(yes_run "$repo/utils/lab-startup.sh" --yes --start-vms); rc=$?
+[ "$rc" -eq 0 ]; ok "startup --yes --start-vms succeeds" $? "$out"
+order "$STUB_CALLS" "vmctl|tst43,tst44,tst45,tst46,tst47,tst48" "vmctl|tst50,tst49,kf0,kf1,kf2,lu0,lu1,lu2,lu3" \
+  "playbook|manifests/lustre_cluster_script.scala" "playbook|manifests/lustre_client.scala" "findmnt.*mounted" \
+  "run|kf0,kf1,kf2|.*starting kafka" "run|kf0|.*KAFKA-STATE" "run|lu0,lu1,lu2,lu3|.*starting munge" \
+  "run|lu0|.*starting mariadb.*starting slurmdbd.*starting slurmctld" "run|lu1,lu2,lu3|.*starting slurmd" "run|lu0|.*SLURM-STATE"; ok "startup: VMs, Lustre, Kafka, Slurm in the designed order" $? "$(cat "$STUB_CALLS")"
+grep -q 'playbook|manifests/lustre_cluster_script.scala|clients=tst43 tst50 lu0 lu1 lu2 lu3|' "$STUB_CALLS"; ok "lustre_cluster_script.scala gets the clients that answer, without the Ubuntu one" $? "$(grep '^playbook' "$STUB_CALLS")"
+grep -q 'playbook|manifests/lustre_client.scala|clients=unset|ubuntu=tst49' "$STUB_CALLS"; ok "lustre_client.scala gets the Ubuntu client" $? "$(grep '^playbook' "$STUB_CALLS")"
+
+out=$(STUB_OFF="tst49 lu3" yes_run "$repo/utils/lab-startup.sh" --yes --stacks lustre); rc=$?
+grep -q 'clients=tst43 tst50 lu0 lu1 lu2|' "$STUB_CALLS" && ! grep -q 'lustre_client.scala' "$STUB_CALLS"; ok "clients that are off are left out; no Ubuntu playbook when it is off" $? "$(grep '^playbook' "$STUB_CALLS")"
+out=$(STUB_OFF="tst46" yes_run "$repo/utils/lab-startup.sh" --yes --stacks lustre); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"the Lustre server tst46 does not answer"* ]] && ! grep -q '^playbook' "$STUB_CALLS"; ok "a Lustre server that is off stops the start before any playbook" $? "$out"
+out=$(STUB_NO_MOUNT=1 yes_run "$repo/utils/lab-startup.sh" --yes --stacks slurm); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"is not mounted on every Slurm node"* ]] && ! grep -q 'starting slurmctld' "$STUB_CALLS"; ok "Slurm is not started without the file system" $? "$out"
+
+# --- 4. the Slurm wait, run against stand-in sinfo and scontrol
+src=$(sed -n "/^SLURM_WAIT='/,/^echo \"nodes that are not idle:\$bad\" >&2; exit 1'\$/p" "$repo/utils/lab-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the Slurm wait script was not found in utils/lab-startup.sh"; exit 1; }
+eval "$src"
+wait_script=${SLURM_WAIT//@NODES@/lu1 lu2 lu3}; wait_script=${wait_script//@FIRST@/1}; wait_script=${wait_script//@SECOND@/1}
+cat > "$T/bin/sinfo" <<'STUB'
+#!/usr/bin/env bash
+# sinfo -h -N -n NODE -o %T: the state in $T/state-NODE, "idle" when there is none; a resumed node turns idle
+node=$4
+[ -f "$STUB_STATES/resumed-$node" ] && { echo idle; exit 0; }
+cat "$STUB_STATES/state-$node" 2>/dev/null || echo idle
+STUB
+cat > "$T/bin/scontrol" <<'STUB'
+#!/usr/bin/env bash
+# scontrol update nodename=NODE state=resume
+node=${2#nodename=}
+echo "$node" >> "$STUB_STATES/resume-calls"; : > "$STUB_STATES/resumed-$node"
+STUB
+chmod +x "$T/bin/sinfo" "$T/bin/scontrol"
+export STUB_STATES="$T/states"
+swait() { rm -rf "$STUB_STATES"; mkdir -p "$STUB_STATES"; for kv in "$@"; do echo "${kv#*=}" > "$STUB_STATES/state-${kv%%=*}"; done; PATH="$T/bin:$PATH" sh -c "$wait_script" 2>&1; }
+out=$(swait lu1=idle lu2=mixed lu3=allocated);  [[ $out == *"SLURM-STATE ok"* && ! -f "$STUB_STATES/resume-calls" ]]; ok "idle, mixed and allocated nodes are ready, nothing is resumed" $? "$out"
+out=$(swait 'lu2=down*' lu3=down);              [[ $out == *"SLURM-STATE ok"* ]] && [ "$(sort "$STUB_STATES/resume-calls" | tr '\n' ' ')" = "lu2 lu3 " ]; ok "nodes that are down are resumed once and then ready" $? "$out"
+out=$(swait lu1=drained lu2=idle lu3=idle);     rc=$?; [ "$rc" -ne 0 ] && [[ $out == *"nodes that are not idle: lu1:drained"* ]] && [ ! -f "$STUB_STATES/resume-calls" ]; ok "a drained node is not resumed and is named" $? "$out"
+
+# --- 5. the Kafka wait, against stand-in Kafka tools
+src=$(sed -n "/^KAFKA_WAIT='/,/^echo \"\$(hostname -s): partitions are still under-replicated\" >&2; exit 1'\$/p" "$repo/utils/lab-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the Kafka wait script was not found in utils/lab-startup.sh"; exit 1; }
+eval "$src"
+kscript=${KAFKA_WAIT//@TRIES@/1}
+mkdir -p "$T/kafka/bin" "$T/etc"
+for t in kafka-broker-api-versions kafka-topics; do
+  cat > "$T/kafka/bin/$t.sh" <<'STUB'
+#!/usr/bin/env bash
+case "$(basename "$0")" in
+  kafka-broker-api-versions.sh) [ -z "${STUB_NO_BROKER:-}" ]; exit $? ;;
+  kafka-topics.sh) [ -z "${STUB_UNDER:-}" ] || echo "Topic: t Partition: 0 Leader: 1 Replicas: 1,2,3 Isr: 1,2" ;;
+esac
+STUB
+  chmod +x "$T/kafka/bin/$t.sh"
+done
+printf 'listeners=SSL://0.0.0.0:9092\nadvertised.listeners=SSL://kf0.ljalbinson.com:9092\n' > "$T/etc/server.properties"
+kscript=${kscript//\/opt\/kafka\/bin/$T/kafka/bin}; kscript=${kscript//\/etc\/kafka\/server.properties/$T/etc/server.properties}
+out=$(sh -c "$kscript" 2>&1);                          [[ $out == *"KAFKA-STATE"*" ok" ]];                    ok "a broker that answers with nothing under-replicated is ready" $? "$out"
+out=$(STUB_UNDER=1 sh -c "$kscript" 2>&1); rc=$?;      [ "$rc" -ne 0 ] && [[ $out == *"still under-replicated"* ]]; ok "under-replicated partitions fail the wait" $? "$out"
+out=$(STUB_NO_BROKER=1 sh -c "$kscript" 2>&1); rc=$?;  [ "$rc" -ne 0 ] && [[ $out == *"the broker does not answer on kf0.ljalbinson.com:9092"* ]]; ok "a broker that does not answer fails the wait, naming its address" $? "$out"
+
+if [ "$fails" -eq 0 ]; then echo "test-lab-power: all $passes checks passed"; else echo "test-lab-power: $fails failed, $passes passed"; exit 1; fi

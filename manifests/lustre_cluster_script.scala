@@ -59,7 +59,7 @@ import orphera.orchestrator.*
 // left alone; a disk with any other signature stops the run instead of being
 // formatted (lustre_teardown.scala wipes the listed disks). A mounted target is
 // left mounted. Nothing goes into /etc/fstab: after the VMs have been off,
-// running this script again mounts everything in the right order (MGS, MDTs,
+// running this script again (utils/lab-startup.sh does) mounts everything in the right order (MGS, MDTs,
 // OSTs, clients), which a boot-time mount on each node cannot guarantee.
 //
 // Each node's cluster_ip and lustre_targets, and the MGS NID, are read from
