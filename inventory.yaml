@@ -432,6 +432,25 @@ nodes:
       cluster_ip: "10.10.1.43"
       slurm_role: "compute"
 
+  # Kafka cluster on Rocky 9 (manifests/kafka_cluster.scala): three nodes, each a broker and a KRaft controller; kafka_id is the node id.
+  - name: kf0
+    host: kf0.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.50"
+      kafka_id: "1"
+
+  - name: kf1
+    host: kf1.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.51"
+      kafka_id: "2"
+
+  - name: kf2
+    host: kf2.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.52"
+      kafka_id: "3"
+
   - name: fs0
     host: fs0.ljalbinson.com
     never-reboot: false
@@ -477,6 +496,8 @@ groups:
     members: [lu0, lu1, lu2, lu3]
   - name: slurm-compute
     members: [lu1, lu2, lu3]
+  - name: kafka
+    members: [kf0, kf1, kf2]
   - name: prod
     members: [prod0, prod1, prod2, prod3, prod4]
   - name: prod-compute
@@ -494,4 +515,4 @@ groups:
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
       tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5,
-      lu0, lu1, lu2, lu3]
+      lu0, lu1, lu2, lu3, kf0, kf1, kf2]
