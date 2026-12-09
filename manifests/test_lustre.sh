@@ -4,7 +4,7 @@
 # End-to-end test for the Lustre file system (lustre_cluster_script.scala,
 # lustre_teardown.scala) on tst43-tst48.
 #
-# Lifecycle: lustre_teardown -> lustre_cluster, then independent checks run
+# Lifecycle: lustre_teardown -> lustre_cluster (which must format all 11 targets), then independent checks run
 # over `orphera run`:
 #   - every server's LNet NID is its cluster_ip on tcp;
 #   - the client (tst43) sees 2 MDTs and 8 OSTs;
@@ -76,11 +76,19 @@ log "teardown (wipes the target disks)"
 orphera playbook lustre_teardown.scala || true
 
 log "build"
-if ! orphera playbook lustre_cluster_script.scala; then
+BUILD_OUT="/tmp/test_lustre.build.$$.out"
+orphera playbook lustre_cluster_script.scala 2>&1 | tee "$BUILD_OUT"
+if [ "${PIPESTATUS[0]}" -ne 0 ]; then
   log "FAIL: lustre_cluster_script.scala"
   FAIL=$((FAIL + 1))
   finish
 fi
+# The teardown must have left blank disks, so the build has to format every target. Without this a teardown that
+# wiped nothing would leave the old file system in place and the test would pass without running mkfs.
+N_TARGETS=$((WANT_OST + WANT_MDT + 1))
+formatted=$(grep -cE 'lustre_target\[[^]]*\] +changed' "$BUILD_OUT")
+assert_equals "the build formatted all $N_TARGETS targets (the teardown left them blank)" "$N_TARGETS" "$formatted" "$(grep -E 'lustre_target|FAILED' "$BUILD_OUT")"
+rm -f "$BUILD_OUT"
 
 log "LNet NIDs"
 for n in $SERVERS; do
