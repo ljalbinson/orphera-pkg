@@ -118,7 +118,10 @@ object kafka_cluster extends OrpheraApply:
       ids.forall(_.matches("[0-9]+")) && ids.distinct.size == ids.size,
       s"every Kafka node needs a distinct numeric kafka_id in inventory.yaml: ${allNodes.zip(ids).mkString(", ")}"
     )
-    require(ips.forall(_.nonEmpty), "every Kafka node needs a cluster_ip in inventory.yaml")
+    require(
+      ips.forall(_.nonEmpty),
+      "every Kafka node needs a cluster_ip in inventory.yaml"
+    )
     val id = nodeVar(target.name, "kafka_id")
     val ip = nodeVar(target.name, "cluster_ip")
     val voters =
