@@ -114,21 +114,28 @@ desc=$(run_on kf0 "$B/kafka-topics.sh --bootstrap-server $BOOT --command-config 
 assert_equals "all 6 partitions have 3 replicas in sync" "6" \
   "$(printf '%s\n' "$desc" | grep 'Partition:' | grep -c 'Isr: [0-9],[0-9],[0-9]')" "$desc"
 
-consumed() { run_on "$1" "timeout 60 $B/kafka-console-consumer.sh --bootstrap-server $2 --consumer.config $CC --topic $TOPIC --from-beginning --max-messages $3 --timeout-ms 30000 2>/dev/null | wc -l" | tail -1; }
+# consumed <node> <bootstrap> <count>: how many of the numbers 1..N the consumer printed (other lines, such as a tool's
+# own messages, are not counted). The output stays in /tmp/kafka-consumed.txt on the node; odd_lines shows the lines
+# that are not a number, and numbers seen twice.
+consumed() { run_on "$1" "timeout 60 $B/kafka-console-consumer.sh --bootstrap-server $2 --consumer.config $CC --topic $TOPIC --from-beginning --max-messages $3 --timeout-ms 30000 2>/dev/null > /tmp/kafka-consumed.txt; grep -cE '^[0-9]+\$' /tmp/kafka-consumed.txt" | tail -1; }
+odd_lines() { run_on "$1" "grep -vE '^[0-9]+\$' /tmp/kafka-consumed.txt | head -3; grep -E '^[0-9]+\$' /tmp/kafka-consumed.txt | sort | uniq -d | head -3"; }
 
 log "1000 messages out and in"
 run_on kf0 "seq 1 1000 | $B/kafka-console-producer.sh --bootstrap-server $BOOT --producer.config $CC --topic $TOPIC >/dev/null 2>&1; echo done" >/dev/null
-assert_equals "1000 messages consumed (on kf2)" "1000" "$(consumed kf2 "$BOOT" 1000)"
+got=$(consumed kf2 "$BOOT" 1000)
+assert_equals "1000 messages consumed (on kf2)" "1000" "$got" "$(odd_lines kf2)"
 
 log "kf1 stopped"
 run_on kf1 "systemctl stop kafka" >/dev/null
 run_on kf0 "seq 1001 1500 | $B/kafka-console-producer.sh --bootstrap-server $BOOT_UP --producer.config $CC --topic $TOPIC >/dev/null 2>&1; echo done" >/dev/null
-assert_equals "with kf1 down, all 1500 messages are consumed" "1500" "$(consumed kf2 "$BOOT_UP" 1500)"
+got=$(consumed kf2 "$BOOT_UP" 1500)
+assert_equals "with kf1 down, all 1500 messages are consumed" "1500" "$got" "$(odd_lines kf2)"
 
 log "kf1 started again"
 run_on kf1 "systemctl start kafka" >/dev/null
 assert_equals "after kf1 is back, no partition is under-replicated" "0" "$(wait_in_sync "$BOOT")"
-assert_equals "and all 1500 messages are still there" "1500" "$(consumed kf1 "$BOOT" 1500)"
+got=$(consumed kf1 "$BOOT" 1500)
+assert_equals "and all 1500 messages are still there" "1500" "$got" "$(odd_lines kf1)"
 
 log "rolling restart"
 roll=$(orphera playbook manifests/kafka_rolling_restart.scala 2>&1)
