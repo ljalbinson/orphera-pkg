@@ -1694,7 +1694,13 @@ object ApplyCheck:
         List(
           lnetConfig("tcp0", "10.255.255.254"),
           lustreMount("/orphera-no-such-lustre", "10.255.255.254@tcp", "lfs0"),
-          absentLustreMount("/orphera-no-such-lustre-either")
+          absentLustreMount("/orphera-no-such-lustre-either"),
+          lustreTarget(
+            "ost0",
+            "/dev/orphera-no-such-disk",
+            "lfs0",
+            "10.255.255.254@tcp"
+          )
         ),
         check = true
       )
@@ -1714,6 +1720,15 @@ object ApplyCheck:
           .contains(ApplyOutcome.WouldChange(List("mounted"), Nil)) &&
           outcome(lustre.report, "lustre_mount[/orphera-no-such-lustre-either]")
             .exists(_.isInstanceOf[ApplyOutcome.Unchanged]),
+        ll
+      )
+      check(
+        "local: a Lustre target on a device that does not exist is reported, not formatted",
+        outcome(lustre.report, "lustre_target[ost0 /dev/orphera-no-such-disk]")
+          .exists {
+            case ApplyOutcome.Failed(e) => e.contains("not a block device")
+            case _                      => false
+          },
         ll
       )
       val goneKey = run(
@@ -10084,9 +10099,165 @@ exit 3
         g4.ranScripts.isEmpty && !rg4.report.changed,
       s"${g1.ranScripts} ${g2.ranScripts}"
     )
+    val dev = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_tst48-data1"
+    val ost3 = lustreTarget("ost3", dev, "lfs0", "10.10.5.55@tcp")
+    val mdt1 = lustreTarget("mdt1", dev, "lfs0", "10.10.5.55@tcp")
+    val mgt = lustreTarget("mgt", dev, "lfs0", "10.10.5.55@tcp")
+    def tgt(r: ApplyResource): ApplyResource.LustreTarget =
+      r.asInstanceOf[ApplyResource.LustreTarget]
+    val blank = Map(
+      "device" -> "yes",
+      "resolved" -> "/dev/sdb",
+      "label" -> "-",
+      "sigs" -> "-",
+      "mounted" -> "no"
+    )
+    check(
+      "lustre target: the id names the role and the device, and the mount points follow the playbook",
+      ost3.id == s"lustre_target[ost3 $dev]" &&
+        tgt(ost3).path ==
+        "/lustre/lfs0-ost3" &&
+        tgt(mgt).path ==
+        "/lustre/mgs" &&
+        tgt(lustreTarget("mdt0", dev, "lfs0", "n@tcp", "/srv/mdt0")).path == "/srv/mdt0"
+    )
+    check(
+      "lustre target: a bad role, file system name, NID, device or path is named",
+      problemsOf(lustreTarget("ost", dev, "lfs0", "n@tcp"))
+        .exists(_.contains("mgt, mdtN or ostN")) &&
+        problemsOf(lustreTarget("ost0", dev, "toolongname", "n@tcp"))
+          .exists(_.contains("1 to 8")) &&
+        problemsOf(lustreTarget("ost0", dev, "lfs0", "10.10.5.55"))
+          .exists(_.contains("NID")) &&
+        problemsOf(lustreTarget("ost0", "sdb", "lfs0", "n@tcp"))
+          .exists(_.contains("under /dev")) &&
+        problemsOf(lustreTarget("ost0", "/dev/sd b", "lfs0", "n@tcp"))
+          .exists(_.contains("whitespace")) &&
+        problemsOf(lustreTarget("ost0", dev, "lfs0", "n@tcp", "rel"))
+          .exists(_.contains("absolute")) &&
+        problemsOf(lustreTarget("mgt", dev, "lfs0", "")).isEmpty &&
+        problemsOf(ost3).isEmpty
+    )
+    check(
+      "lustre target: labels are MGS, <fs>-OSTxxxx with the index in hex, and the pre-registration form",
+      Apply.targetLabels(tgt(mgt)) == List("MGS") &&
+        Apply.targetLabels(tgt(lustreTarget("ost10", dev, "lfs0", "n@tcp"))) ==
+        List("lfs0-OST000a", "lfs0:OST000a") &&
+        Apply.targetLabels(tgt(mdt1)) == List("lfs0-MDT0001", "lfs0:MDT0001")
+    )
+    val (f1, rf1) = runOn(blank, ost3)
+    check(
+      "lustre target: a blank device is formatted with the index and MGS NID, then mounted, in one step",
+      f1.ranScripts == Vector(
+        s"mkfs.lustre --fsname=lfs0 --ost --index=3 --mgsnode='10.10.5.55@tcp' '$dev' && mkdir -p -- '/lustre/lfs0-ost3' && mount -t lustre '$dev' '/lustre/lfs0-ost3'"
+      ) && rf1.report.changed,
+      f1.ranScripts.toString
+    )
+    val (f2, _) = runOn(blank, mdt1)
+    val (f3, _) = runOn(blank, mgt)
+    check(
+      "lustre target: an MDT is formatted with --mdt and the MGT with --mgs only",
+      f2.ranScripts.headOption.exists(
+        _.startsWith("mkfs.lustre --fsname=lfs0 --mdt --index=1 --mgsnode=")
+      ) &&
+        f3.ranScripts.headOption.exists(
+          _.startsWith(s"mkfs.lustre --mgs '$dev' && mkdir -p -- '/lustre/mgs'")
+        ),
+      s"${f2.ranScripts} ${f3.ranScripts}"
+    )
+    val formatted =
+      blank ++ Map("label" -> "lfs0-OST0003", "sigs" -> "ldiskfs,")
+    val (a1, ra1) = runOn(formatted, ost3)
+    check(
+      "lustre target: a formatted device is only mounted, never formatted again",
+      a1.ranScripts == Vector(
+        s"mkdir -p -- '/lustre/lfs0-ost3' && mount -t lustre '$dev' '/lustre/lfs0-ost3'"
+      ) && ra1.report.changed,
+      a1.ranScripts.toString
+    )
+    val (a2, _) = runOn(formatted + ("label" -> "lfs0:OST0003"), ost3)
+    check(
+      "lustre target: the label before registration with the MGS counts as formatted",
+      a2.ranScripts.size == 1 && !a2.ranScripts.head.contains("mkfs")
+    )
+    val (a3, ra3) = runOn(
+      formatted ++ Map("mounted" -> "yes", "source" -> "/dev/sdb"),
+      ost3
+    )
+    check(
+      "lustre target: formatted and mounted changes nothing",
+      !ra3.report.changed && a3.ranScripts.isEmpty
+    )
+    val (x1, rx1) = runOn(
+      blank ++ Map("label" -> "-", "sigs" -> "ext4,"),
+      ost3
+    )
+    check(
+      "lustre target: a device with another file system is refused, naming it, and nothing runs",
+      rx1.report.failed && x1.ranScripts.isEmpty &&
+        rx1.lines.mkString("\n").contains(s"$dev already holds ext4"),
+      rx1.lines.mkString("\n")
+    )
+    val (x2, rx2) = runOn(
+      blank ++ Map("label" -> "lfs0-OST0005", "sigs" -> "ldiskfs,"),
+      ost3
+    )
+    check(
+      "lustre target: another target's label is refused and nothing runs",
+      rx2.report.failed && x2.ranScripts.isEmpty &&
+        rx2.lines.mkString("\n").contains("lfs0-OST0005") &&
+        rx2.lines.mkString("\n").contains("not formatted"),
+      rx2.lines.mkString("\n")
+    )
+    val (x3, rx3) = runOn(
+      blank ++ Map("label" -> "old-OST0003", "sigs" -> "ldiskfs,"),
+      ost3
+    )
+    check(
+      "lustre target: the label of another file system is refused",
+      rx3.report.failed && x3.ranScripts.isEmpty,
+      rx3.lines.mkString("\n")
+    )
+    val (x4, rx4) = runOn(blank + ("device" -> "no"), ost3)
+    check(
+      "lustre target: a path that is not a block device is reported and nothing runs",
+      rx4.report.failed && x4.ranScripts.isEmpty &&
+        rx4.lines.mkString("\n").contains("not a block device")
+    )
+    val (x5, rx5) = runOn(
+      formatted ++ Map("mounted" -> "yes", "source" -> "/dev/sdc"),
+      ost3
+    )
+    check(
+      "lustre target: the path mounted from another device is reported and left alone",
+      rx5.report.failed && x5.ranScripts.isEmpty &&
+        rx5.lines.mkString("\n").contains("mounted from /dev/sdc, not"),
+      rx5.lines.mkString("\n")
+    )
+    val (x6, rx6) = runOn(formatted + ("mounted" -> "other"), ost3)
+    check(
+      "lustre target: a mount point of another kind of file system is left alone",
+      rx6.report.failed && x6.ranScripts.isEmpty &&
+        rx6.lines.mkString("\n").contains("not Lustre")
+    )
+    val (x7, rx7) = runOn(
+      blank ++ Map(
+        "mounted" -> "yes",
+        "source" -> "/dev/sdb",
+        "label" -> "lfs0-OST0009",
+        "sigs" -> "ldiskfs,"
+      ),
+      ost3
+    )
+    check(
+      "lustre target: mounted but labelled as another target is reported, not changed",
+      rx7.report.failed && x7.ranScripts.isEmpty,
+      rx7.lines.mkString("\n")
+    )
     check(
       "lustre kinds: they have no typed read, so a Go agent reads them with the observe script",
-      Apply.probe(net).isEmpty && Apply.probe(mnt).isEmpty
+      Apply.probe(net).isEmpty && Apply.probe(mnt).isEmpty &&
+        Apply.probe(ost3).isEmpty
     )
 
   def main(args: Array[String]): Unit =

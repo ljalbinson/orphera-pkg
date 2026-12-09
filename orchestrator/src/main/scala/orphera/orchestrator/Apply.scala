@@ -337,6 +337,30 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A Lustre server target: the device formatted with `mkfs.lustre` and
+    * mounted. `role` is `mgt`, `mdtN` or `ostN` (N the index); the mount point
+    * is `/lustre/mgs` or `/lustre/<fsName>-<role>` unless `path` says
+    * otherwise. A blank device is formatted; a device that already has this
+    * target's label (`MGS`, `<fs>-MDT0001`, or the pre-registration form
+    * `<fs>:MDT0001`) is left alone; a device with any other file system
+    * signature or Lustre label is never formatted: the run fails naming the
+    * device and what it holds. A target is not in /etc/fstab (the playbook that
+    * builds the file system mounts them in an order a boot-time mount cannot
+    * keep).
+    */
+  final case class LustreTarget(
+      role: String,
+      device: String,
+      fsName: String,
+      mgsNid: String,
+      path: String,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"lustre_target[$role $device]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A RabbitMQ vhost and its user on the broker that runs as the container
     * `rabbitmq` on the node, present (the vhost made, the user given `password`
     * and full permissions on it) or gone. The agent runs `rabbitmqctl` itself
@@ -909,6 +933,24 @@ object Resources:
       options: String = ""
   ): ApplyResource =
     LustreMount(path, mgsNid, fsName, options, present = true)
+
+  /** The Lustre target `role` (`mgt`, `mdt0`, `ost3`) of the file system
+    * `fsName` on `device`, formatted if blank and mounted at `path` (default
+    * `/lustre/mgs`, `/lustre/<fsName>-<role>`). `mgsNid` is the MGS the MDTs and
+    * OSTs register with (`10.0.0.1@tcp`).
+    */
+  def lustreTarget(
+      role: String,
+      device: String,
+      fsName: String,
+      mgsNid: String,
+      path: String = ""
+  ): ApplyResource =
+    val mp =
+      if path.nonEmpty then path
+      else if role == "mgt" then "/lustre/mgs"
+      else s"/lustre/$fsName-$role"
+    LustreTarget(role, device, fsName, mgsNid, mp)
 
   /** The Lustre mount at `path` unmounted (a dead one detached). */
   def absentLustreMount(path: String): ApplyResource =
@@ -6293,6 +6335,20 @@ object ApplyPlan:
           problems += s"${n.id}: the network must be tcp or tcpN (LNet here is TCP only)"
         if !n.ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") then
           problems += s"${n.id}: the address must be an IPv4 address"
+      case t: ApplyResource.LustreTarget =>
+        checkPath(t.id, t.path)
+        if !t.role.matches("mgt|mdt[0-9]{1,4}|ost[0-9]{1,4}") then
+          problems += s"${t.id}: the role is mgt, mdtN or ostN (N the index)"
+        if !t.fsName.matches("[A-Za-z0-9_]{1,8}") then
+          problems += s"${t.id}: a file system name is 1 to 8 letters, digits or _"
+        if t.role != "mgt" && !t.mgsNid.contains("@") then
+          problems += s"${t.id}: the MGS NID is like 10.0.0.1@tcp"
+        if !t.device.startsWith("/dev/") then
+          problems += s"${t.id}: the device is a path under /dev"
+        if List(t.device, t.mgsNid, t.path).exists(
+            _.exists(c => c.isWhitespace || c == '\'' || c == '"')
+          )
+        then problems += s"${t.id}: no whitespace or quotes in the device, NID or path"
       case m: ApplyResource.LustreMount =>
         checkPath(m.id, m.path)
         if m.present then
@@ -7333,6 +7389,7 @@ object Apply:
           case m: Mount                  => IO.pure(compareMount(m, seen))
           case n: LnetConfig             => IO.pure(compareLnet(n, seen))
           case m: LustreMount            => IO.pure(compareLustreMount(m, seen))
+          case t: LustreTarget           => IO.pure(compareLustreTarget(t, seen))
           case d: SqlDatabase            => IO.pure(compareSql(d, seen))
           case a: RabbitAccount          => IO.pure(compareRabbit(a, seen))
           case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
@@ -8845,6 +8902,75 @@ object Apply:
             case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
       case other => Left(s"unexpected state: $other")
 
+  /** The label `mkfs.lustre` gives a target, and the form it has before the
+    * target has registered with the MGS.
+    */
+  private[orchestrator] def targetLabels(
+      t: ApplyResource.LustreTarget
+  ): List[String] =
+    if t.role == "mgt" then List("MGS")
+    else
+      val kind = if t.role.startsWith("mdt") then "MDT" else "OST"
+      val n = f"${t.role.drop(3).toInt}%04x"
+      List(s"${t.fsName}-$kind$n", s"${t.fsName}:$kind$n")
+
+  private[orchestrator] def mkfsArgs(t: ApplyResource.LustreTarget): String =
+    if t.role == "mgt" then "--mgs"
+    else
+      val kind = if t.role.startsWith("mdt") then "--mdt" else "--ost"
+      s"--fsname=${t.fsName} $kind --index=${t.role.drop(3).toInt} --mgsnode=${quote(t.mgsNid)}"
+
+  private def compareLustreTarget(
+      t: ApplyResource.LustreTarget,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) =>
+        val dev = quote(t.device)
+        val mp = quote(t.path)
+        val label = kv.getOrElse("label", "-")
+        val sigs = kv.getOrElse("sigs", "-")
+        val mountIt = s"mkdir -p -- $mp && mount -t lustre $dev $mp"
+        val mounted = kv.getOrElse("mounted", "")
+        val resolved = kv.getOrElse("resolved", "")
+        if kv.get("device").contains("no") then
+          Left(s"${t.device} is not a block device: nothing done")
+        else if mounted == "other" then
+          Left(
+            s"${t.path} is a mount point of something that is not Lustre: not changed"
+          )
+        else if mounted == "yes" && kv.getOrElse("source", "") != resolved then
+          Left(
+            s"${t.path} is mounted from ${kv.getOrElse("source", "")}, not ${t.device} ($resolved): not changed"
+          )
+        else if mounted == "yes" then
+          if targetLabels(t).contains(label) then Right(NoDifference)
+          else
+            Left(
+              s"${t.device} is mounted at ${t.path} but is labelled '$label', not ${targetLabels(t).head}: not changed"
+            )
+        else if mounted != "no" then
+          Left(s"unexpected state: ${kv.mkString(" ")}")
+        else if targetLabels(t).contains(label) then
+          Right(Difference(List("mounted"), List(Action.Shell(mountIt)), Nil))
+        else if sigs != "-" then
+          Left(
+            s"${t.device} already holds ${sigs.stripSuffix(",")} (label '${if label == "-" then "" else label}'), not ${targetLabels(t).head}: not formatted. Wipe it first (lustre_teardown.scala wipes the listed disks)"
+          )
+        else
+          Right(
+            Difference(
+              List(s"formatted (${targetLabels(t).head})", "mounted"),
+              List(
+                Action.Shell(
+                  s"mkfs.lustre ${mkfsArgs(t)} $dev && $mountIt"
+                )
+              ),
+              Nil
+            )
+          )
+      case other => Left(s"unexpected state: $other")
+
   /** Applies `plan` to `target` (with `check`: only reads and compares),
     * printing each resource's line through `say`, and returns the report. A
     * resource whose `after` or notifying resource failed is skipped; with
@@ -9076,6 +9202,7 @@ object Apply:
                                   case _: ApplyResource.Package     => 900
                                   case _: ApplyResource.SqlDatabase => 300
                                   case _: ApplyResource.LustreMount => 300
+                                  case _: ApplyResource.LustreTarget => 1800
                                   case c: ApplyResource.ContainerImages =>
                                     c.timeout
                                   case k: ApplyResource.KeystoneEntries =>
@@ -9367,6 +9494,25 @@ object Apply:
          |  if timeout 15 stat -t "$$P" >/dev/null 2>&1; then echo alive=yes; else echo alive=no; fi
          |elif mountpoint -q "$$P" 2>/dev/null; then echo mounted=other
          |else echo mounted=no; fi""".stripMargin
+    def lustreTargetObs(i: Int, t: ApplyResource.LustreTarget): String =
+      val d = quote(t.device)
+      val p = quote(t.path)
+      s"""echo '$Marker$i'
+         |D=$d
+         |P=$p
+         |R=$$(readlink -f "$$D" 2>/dev/null)
+         |echo "resolved=$$R"
+         |if [ -b "$$R" ]; then echo device=yes; else echo device=no; fi
+         |L=$$(blkid -p -s LABEL -o value "$$D" 2>/dev/null || true)
+         |echo "label=$${L:--}"
+         |S=$$(wipefs --noheadings -O TYPE "$$D" 2>/dev/null | tr -d ' ' | tr '\\n' ',' || true)
+         |echo "sigs=$${S:--}"
+         |M=$$(grep -F " $$P lustre " /proc/mounts 2>/dev/null | head -1)
+         |if [ -n "$$M" ]; then
+         |  echo mounted=yes
+         |  echo "source=$$(readlink -f "$${M%% *}")"
+         |elif mountpoint -q "$$P" 2>/dev/null; then echo mounted=other
+         |else echo mounted=no; fi""".stripMargin
     def sqlObs(i: Int, d: ApplyResource.SqlDatabase): String =
       if d.userOnly && d.present then
         val checks = d.hosts
@@ -9494,6 +9640,7 @@ object Apply:
       case (i, m: ApplyResource.Mount)                  => mountObs(i, m)
       case (i, n: ApplyResource.LnetConfig)             => lnetObs(i, n)
       case (i, m: ApplyResource.LustreMount)            => lustreMountObs(i, m)
+      case (i, t: ApplyResource.LustreTarget)           => lustreTargetObs(i, t)
       case (i, d: ApplyResource.SqlDatabase)            => sqlObs(i, d)
       case (i, a: ApplyResource.RabbitAccount)          => rabbitObs(i, a)
       case (i, k: ApplyResource.KeystoneEntries)        => keystoneObs(i, k)
@@ -9670,7 +9817,9 @@ object Apply:
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
     case _: ApplyResource.SystemdReload                             => None
-    case _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount => None
+    case _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount |
+        _: ApplyResource.LustreTarget =>
+      None
     case k: ApplyResource.KeystoneEntries                           =>
       Some(
         if k.present then
@@ -9972,6 +10121,7 @@ object Apply:
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
               _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount |
+              _: ApplyResource.LustreTarget |
               _: ApplyResource.RabbitAccount |
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |
