@@ -71,7 +71,7 @@ import orphera.orchestrator.*
 //   LUSTRE_MGS       the node with the MGT                        default tst43
 //   LUSTRE_SERVERS   every node with targets (space separated)    default tst43-tst48
 //   LUSTRE_CLIENTS   nodes that mount the file system: servers, or Rocky 9
-//                    nodes with no targets                       default tst43 tst50
+//                    nodes with no targets                       default tst43 tst50 lu0 lu1 lu2 lu3
 //   LUSTRE_RELEASE   directory under .../public/lustre/           default lustre-2.17.0
 //   LUSTRE_EL        EL build directory of that release            default el9.7
 //
@@ -95,7 +95,7 @@ object lustre_cluster_script extends OrpheraScript:
   private val mgs = sys.env.getOrElse("LUSTRE_MGS", "tst43")
   private val servers =
     envList("LUSTRE_SERVERS", "tst43 tst44 tst45 tst46 tst47 tst48")
-  private val clients = envList("LUSTRE_CLIENTS", "tst43 tst50")
+  private val clients = envList("LUSTRE_CLIENTS", "tst43 tst50 lu0 lu1 lu2 lu3")
   private val release = sys.env.getOrElse("LUSTRE_RELEASE", "lustre-2.17.0")
   private val el = sys.env.getOrElse("LUSTRE_EL", "el9.7")
 

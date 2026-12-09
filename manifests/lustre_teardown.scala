@@ -40,7 +40,7 @@ object lustre_teardown extends OrpheraScript:
   private val servers =
     envList("LUSTRE_SERVERS", "tst43 tst44 tst45 tst46 tst47 tst48")
   private val clients =
-    (envList("LUSTRE_CLIENTS", "tst43 tst50") ++ envList(
+    (envList("LUSTRE_CLIENTS", "tst43 tst50 lu0 lu1 lu2 lu3") ++ envList(
       "LUSTRE_UBUNTU_CLIENTS",
       "tst49"
     )).distinct

@@ -30,9 +30,17 @@ import orphera.orchestrator.*
 //
 // Test with manifests/test_slurm.sh. Not compiled or run where this was written.
 //
+// Shared storage: every node mounts the Lustre file system (LNet on tcp0 on the interface that holds
+// its cluster_ip, the lustre module, `lustreMount`) at /mnt/<fsname>, so a job sees the same paths on
+// every node. The Lustre client packages and kernel are not installed here: run
+// `orphera playbook manifests/lustre_cluster_script.scala` first (the lu nodes are in its default
+// LUSTRE_CLIENTS). SLURM_SHARED=none leaves Lustre out.
+//
 // Environment: SLURM_NODES (nodes of the cluster), SLURM_CLUSTER (name, default lu),
 // SLURM_CPUS (default 4) and SLURM_MEMORY (MB the compute nodes offer, default 7000: a VM with
-// 8192 MB has less than that to give, and a node that offers more than it has is drained).
+// 8192 MB has less than that to give, and a node that offers more than it has is drained),
+// SLURM_SHARED (default lfs0, the Lustre file system to mount; none for no shared storage) and
+// LUSTRE_MGS (the node with the MGT, default tst43).
 object slurm_cluster extends OrpheraApply:
   import Resources.*
 
@@ -47,6 +55,8 @@ object slurm_cluster extends OrpheraApply:
   private val cluster = env("SLURM_CLUSTER", "lu")
   private val cpus = env("SLURM_CPUS", "4")
   private val memory = env("SLURM_MEMORY", "7000")
+  private val shared = env("SLURM_SHARED", "lfs0")
+  private val mgs = env("LUSTRE_MGS", "tst43")
 
   override def nodes: List[String] = allNodes
 
@@ -207,7 +217,24 @@ object slurm_cluster extends OrpheraApply:
         ).after(slurmPkg).notifies(daemon)
       )
 
-    val common = List(
+    // The shared Lustre file system: LNet, the module, the mount.
+    val sharedStorage: List[ApplyResource] =
+      if shared == "none" then Nil
+      else
+        val ip = nodeVar(target.name, "cluster_ip")
+        val mgsIp = nodeVar(mgs, "cluster_ip")
+        require(ip.nonEmpty, s"${target.name} has no cluster_ip in inventory.yaml")
+        require(
+          mgsIp.nonEmpty,
+          s"$mgs (LUSTRE_MGS) has no cluster_ip in inventory.yaml"
+        )
+        val lnet = lnetConfig("tcp0", ip)
+        val module = kernelModule("lustre", persist = false).after(lnet)
+        val mount =
+          lustreMount(s"/mnt/$shared", s"$mgsIp@tcp", shared).after(module)
+        List(lnet, module, mount)
+
+    val common = sharedStorage ++ List(
       epel,
       crb,
       mungeGroup,

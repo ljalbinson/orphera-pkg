@@ -8,7 +8,9 @@
 #   - a munge credential made on lu0 decodes on every compute node (the keys are the same);
 #   - the three compute nodes come to the state idle, and the cluster is registered in the accounting database;
 #   - `srun -N3 hostname` runs on all three compute nodes;
-#   - a job that writes a file in /tmp on its node is accounted for (sacct lists it).
+#   - a job that writes a file in /tmp on its node is accounted for (sacct lists it);
+#   - the Lustre file system (SLURM_SHARED, default lfs0) is mounted on every node, and a file a job writes on lu1
+#     is read by a job on lu2 and by the controller.
 #
 # Prerequisites: the four VMs exist with an agent (manifests/par-mk-new-and-empty.sh lu0 lu1 lu2 lu3), the secret
 # store exists (`orphera secrets init`), and the nodes reach the Rocky and EPEL repositories.
@@ -113,4 +115,24 @@ done
 assert_equals "sacct lists the completed test job" "1" "$([ "${acct:-0}" -ge 1 ] 2>/dev/null && echo 1 || echo 0)" "$acct"
 
 for n in $COMPUTE; do run_on "$n" "rm -f /tmp/orphera-slurm-test.*" >/dev/null; done
+
+# Shared storage: the Lustre file system is mounted on every node, and a file a job writes on one compute
+# node is read by a job on another (SLURM_SHARED=none skips this).
+SHARED="${SLURM_SHARED:-lfs0}"
+if [ "$SHARED" != none ]; then
+  log "shared storage /mnt/$SHARED"
+  for n in $CTRL $COMPUTE; do
+    out=$(run_on "$n" "grep -c ' /mnt/$SHARED lustre ' /proc/mounts")
+    assert_equals "$n has /mnt/$SHARED mounted (Lustre)" "1" "$(printf '%s\n' "$out" | tail -1)" "$out"
+  done
+  dir="/mnt/$SHARED/orphera-slurm-test"
+  stamp="slurm-$(date +%s)"
+  run_on "$CTRL" "mkdir -p $dir && chmod 777 $dir" >/dev/null
+  run_on "$CTRL" "srun -N1 -w lu1 sh -c 'echo $stamp > $dir/f'" >/dev/null
+  out=$(run_on "$CTRL" "srun -N1 -w lu2 cat $dir/f")
+  assert_equals "a file written by a job on lu1 is read by a job on lu2" "$stamp" "$(printf '%s\n' "$out" | tail -1)" "$out"
+  out=$(run_on "$CTRL" "cat $dir/f")
+  assert_equals "and by the controller" "$stamp" "$(printf '%s\n' "$out" | tail -1)" "$out"
+  run_on "$CTRL" "rm -rf $dir" >/dev/null
+fi
 finish
