@@ -19,7 +19,22 @@ import orphera.orchestrator.*
 //
 // A changed config file or unit is NOT applied by restarting: three nodes restarting at once would lose the
 // quorum. The next rolling restart applies it (manifests/kafka_rolling_restart.scala: one node at a time, each
-// waiting until no partition is under-replicated). Plain PLAINTEXT listeners for now; TLS is the next step.
+// waiting until no partition is under-replicated).
+//
+// TLS (KAFKA_TLS=on, default off): one SSL listener on 9092 for clients and the brokers, SSL on the controller
+// listener 9093, no PLAINTEXT port. The certificates come from manifests/kafka_tls.scala (a lab CA on the first
+// node, a certificate per node naming its host name and address, a PEM keystore and the CA in /etc/kafka/tls),
+// which has to be applied first. The servers prove who they are to every client and to each other; clients and
+// peers do not present certificates (ssl.client.auth=none), so a client that trusts the CA may still connect:
+// this is encryption and server authentication, not yet mutual TLS. /etc/kafka/client.properties (the same
+// file in both modes) is what the Kafka tools on a node take with --command-config, --producer.config or
+// --consumer.config.
+//
+// Changing a running cluster between PLAINTEXT and TLS cannot be a rolling restart: a node with an SSL
+// controller listener cannot reach peers that still speak PLAINTEXT. The change is a short outage:
+//   orphera run systemctl stop kafka --nodes kf0 ; ... kf1 ; ... kf2
+//   KAFKA_TLS=on orphera apply manifests/kafka_cluster.scala     (writes the config and starts the service)
+// Going back is the same with KAFKA_TLS=off. test_kafka_tls.sh does it all.
 //
 //   orphera apply manifests/kafka_cluster.scala --check
 //   orphera apply manifests/kafka_cluster.scala
@@ -29,7 +44,7 @@ import orphera.orchestrator.*
 //
 // Environment: KAFKA_NODES (default kf0 kf1 kf2), KAFKA_VERSION, KAFKA_JAVA, KAFKA_URL (the directory that holds
 // the version directories, default https://downloads.apache.org/kafka; once a version is no longer current it is
-// at https://archive.apache.org/dist/kafka), KAFKA_HEAP_MB (default 2048).
+// at https://archive.apache.org/dist/kafka), KAFKA_HEAP_MB (default 2048), KAFKA_TLS (on or off, default off).
 object kafka_cluster extends OrpheraApply:
   import Resources.*
 
@@ -42,6 +57,17 @@ object kafka_cluster extends OrpheraApply:
   private val javaPackage = env("KAFKA_JAVA", "java-17-openjdk-headless")
   private val baseUrl = env("KAFKA_URL", "https://downloads.apache.org/kafka")
   private val heap = env("KAFKA_HEAP_MB", "2048")
+  private val tlsOn = env("KAFKA_TLS", "off").toLowerCase match
+    case "on"  => true
+    case "off" => false
+    case other =>
+      throw new IllegalArgumentException(
+        s"KAFKA_TLS must be on or off, not '$other'"
+      )
+
+  private val tlsDir = "/etc/kafka/tls"
+  private val keystore = s"$tlsDir/keystore.pem"
+  private val caFile = s"$tlsDir/ca.crt"
 
   private val archiveName = s"kafka_2.13-$version.tgz"
   private val home = s"/opt/kafka_2.13-$version"
@@ -65,17 +91,33 @@ object kafka_cluster extends OrpheraApply:
   private def serverProperties(
       id: String,
       ip: String,
+      fqdn: String,
       voters: String
   ): String =
+    val listeners =
+      if tlsOn then
+        s"""listeners=SSL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+           |advertised.listeners=SSL://$fqdn:9092
+           |controller.listener.names=CONTROLLER
+           |inter.broker.listener.name=SSL
+           |listener.security.protocol.map=CONTROLLER:SSL,SSL:SSL
+           |ssl.keystore.type=PEM
+           |ssl.keystore.location=$keystore
+           |ssl.truststore.type=PEM
+           |ssl.truststore.location=$caFile
+           |ssl.client.auth=none
+           |ssl.endpoint.identification.algorithm=https""".stripMargin
+      else
+        s"""listeners=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+           |advertised.listeners=PLAINTEXT://$ip:9092
+           |controller.listener.names=CONTROLLER
+           |inter.broker.listener.name=PLAINTEXT
+           |listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT""".stripMargin
     s"""# Managed by orphera (manifests/kafka_cluster.scala): changes made here are undone.
        |process.roles=broker,controller
        |node.id=$id
        |controller.quorum.voters=$voters
-       |listeners=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-       |advertised.listeners=PLAINTEXT://$ip:9092
-       |controller.listener.names=CONTROLLER
-       |inter.broker.listener.name=PLAINTEXT
-       |listener.security.protocol.map=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+       |$listeners
        |log.dirs=/var/lib/kafka
        |num.partitions=6
        |default.replication.factor=3
@@ -85,6 +127,18 @@ object kafka_cluster extends OrpheraApply:
        |transaction.state.log.min.isr=2
        |log.retention.hours=168
        |group.initial.rebalance.delay.ms=0
+       |""".stripMargin
+
+  // What the Kafka tools on a node are given: --command-config, --producer.config, --consumer.config.
+  private val clientProperties: String =
+    val body =
+      if tlsOn then
+        s"""security.protocol=SSL
+           |ssl.truststore.type=PEM
+           |ssl.truststore.location=$caFile""".stripMargin
+      else "security.protocol=PLAINTEXT"
+    s"""# Managed by orphera (manifests/kafka_cluster.scala).
+       |$body
        |""".stripMargin
 
   private val unit =
@@ -164,11 +218,27 @@ object kafka_cluster extends OrpheraApply:
       directory("/var/log/kafka", "0750", "kafka", "kafka").after(kafkaUser)
     val conf = file(
       "/etc/kafka/server.properties",
-      serverProperties(id, ip, voters),
+      serverProperties(id, ip, target.host, voters),
       mode = "0644",
       owner = "root",
       group = "root"
     ).after(confDir)
+    val clientConf = file(
+      "/etc/kafka/client.properties",
+      clientProperties,
+      mode = "0644",
+      owner = "root",
+      group = "root"
+    ).after(confDir)
+    // TLS: the files kafka_tls.scala makes must be there before the service is started with them.
+    val tlsFiles = Option.when(tlsOn)(
+      requirePaths(
+        "check the TLS files in /etc/kafka/tls",
+        List(keystore, caFile),
+        hint =
+          "run: orphera cluster-playbook manifests/kafka_tls.scala (after applying this description once without KAFKA_TLS)"
+      )
+    )
     val unitFile = file(
       "/etc/systemd/system/kafka.service",
       unit,
@@ -190,8 +260,9 @@ object kafka_cluster extends OrpheraApply:
         "! systemctl is-active -q firewalld || firewall-cmd --permanent --query-port=9092-9093/tcp >/dev/null 2>&1",
       timeout = 60
     )
-    val kafka =
-      service("kafka").after(formatted, unitFile, ports, link, logDir)
+    val before: List[ApplyResource] =
+      List(formatted, unitFile, ports, link, logDir) ++ tlsFiles.toList
+    val kafka = service("kafka").after(before*)
 
     List(
       java,
@@ -204,8 +275,9 @@ object kafka_cluster extends OrpheraApply:
       dataDir,
       logDir,
       conf,
+      clientConf,
       unitFile,
       formatted,
       ports,
       kafka
-    )
+    ) ++ tlsFiles.toList

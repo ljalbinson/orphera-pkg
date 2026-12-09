@@ -8,7 +8,8 @@ import orphera.orchestrator.*
 // KAFKA_NODES, each restarted and then waited for until it answers on 9092 and no partition in the cluster is
 // under-replicated, before the next node is touched. This is how a changed server.properties or unit file
 // (which `orphera apply manifests/kafka_cluster.scala` writes but does not restart for) takes effect without
-// losing the quorum or a partition's min.insync.replicas. A node that does not come back in time stops the run,
+// losing the quorum or a partition's min.insync.replicas. (It is not how a cluster is switched between PLAINTEXT
+// and TLS: see kafka_cluster.scala.) The Kafka tools get /etc/kafka/client.properties, which says which protocol. A node that does not come back in time stops the run,
 // naming it, with the nodes after it untouched.
 //
 //   orphera apply manifests/kafka_cluster.scala
@@ -36,13 +37,14 @@ object kafka_rolling_restart extends OrpheraScript:
   private def waitScript(ip: String): String =
     s"""fail() { echo "FAILED: $$(hostname -s): $$*"; exit 1; }
        |B=/opt/kafka/bin
+       |C=/etc/kafka/client.properties
        |for i in $$(seq 1 60); do
-       |  timeout 15 $$B/kafka-broker-api-versions.sh --bootstrap-server $ip:9092 >/dev/null 2>&1 && break
+       |  timeout 15 $$B/kafka-broker-api-versions.sh --bootstrap-server $ip:9092 --command-config $$C >/dev/null 2>&1 && break
        |  [ "$$i" = 60 ] && fail "the broker does not answer on $ip:9092 after 5 minutes"
        |  sleep 5
        |done
        |for i in $$(seq 1 60); do
-       |  n=$$(timeout 30 $$B/kafka-topics.sh --bootstrap-server $ip:9092 --describe --under-replicated-partitions 2>/dev/null | grep -c 'Partition:')
+       |  n=$$(timeout 30 $$B/kafka-topics.sh --bootstrap-server $ip:9092 --command-config $$C --describe --under-replicated-partitions 2>/dev/null | grep -c 'Partition:')
        |  [ "$$n" = 0 ] && { echo "$$(hostname -s): back, no under-replicated partitions"; exit 0; }
        |  echo "$$(hostname -s): $$n partition(s) still under-replicated"
        |  sleep 5

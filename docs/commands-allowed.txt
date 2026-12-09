@@ -135,6 +135,7 @@ prod_nova_compute.scala	8	migration, image-derived config, join or bootstrap, te
 prod_nova_compute_discover.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (a copy of nova_compute_discover.scala)
 check_demo.scala	2	migration, image-derived config, join or bootstrap, test, report or demo (a demonstration of apply --check)
 kafka_cluster.scala	3	no typed kind yet: unpacking a release tarball after a checksum, formatting the KRaft storage once (guarded by creates), a firewalld port (guarded by unless)
+kafka_tls.scala	1	no typed kind yet: joining the private key and the certificate chain into one PEM keystore file owned by kafka (guarded by unless)
 prod_trove_datastore.scala	2	guarded product helper, action or large script; migration, image-derived config, join or bootstrap, test, report or demo (a copy of trove_datastore.scala)
 prod_trove_guest_image.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (a copy of trove_guest_image.scala)
 prod_octavia_cluster.scala	9	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo (a copy of octavia_single_node.scala; the certificates are held in the secret store, so mutualTlsCertificates is not used)
