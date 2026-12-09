@@ -9326,8 +9326,10 @@ object Apply:
          |if mountpoint -q ${quote(
           m.path
         )} 2>/dev/null; then echo mounted=yes; else echo mounted=no; fi""".stripMargin
+    // What lnetctl export writes for a network is `net type: tcp` (`tcp1` for tcp1) and its interfaces by
+    // name, not the address, so the saved file is read for those two lines.
     def lnetObs(i: Int, n: ApplyResource.LnetConfig): String =
-      val nid = nidOf(n.net, n.ip)
+      val nidType = nidOf(n.net, n.ip).dropWhile(_ != '@').drop(1)
       s"""echo '$Marker$i'
          |IF=$$(ip -o -4 addr show 2>/dev/null | awk -v ip=${quote(
           n.ip
@@ -9336,9 +9338,9 @@ object Apply:
          |echo "nids=$$(lctl list_nids 2>/dev/null | tr '\\n' ',')"
          |W=$$(printf 'options lnet networks="%s(%s)"' ${quote(n.net)} "$$IF")
          |if [ -n "$$IF" ] && [ "$$(cat $LnetModprobeFile 2>/dev/null)" = "$$W" ]; then echo options=yes; else echo options=no; fi
-         |if grep -qF -- ${quote(
-          nid
-        )} /etc/lnet.conf 2>/dev/null; then echo saved=yes; else echo saved=no; fi
+         |if [ -n "$$IF" ] && grep -qE ${quote(
+          s"net type: $nidType *$$"
+        )} /etc/lnet.conf 2>/dev/null && grep -qE "^ +[0-9]+: $$IF *$$" /etc/lnet.conf 2>/dev/null; then echo saved=yes; else echo saved=no; fi
          |if ! systemctl cat lnet.service >/dev/null 2>&1; then echo enabled=na
          |elif systemctl is-enabled -q lnet.service 2>/dev/null; then echo enabled=yes; else echo enabled=no; fi
          |if systemctl is-active -q firewalld 2>/dev/null; then
