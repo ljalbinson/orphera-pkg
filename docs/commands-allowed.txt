@@ -106,7 +106,7 @@ rpm_cache.scala	2	check or wait against an API or an image
 rpm_cache_clients.scala	2	demonstration, or a rename with no typed kind; migration, image-derived config, join or bootstrap, test, report or demo
 rpm_cache_teardown.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
 skyline_single_node.scala	3	typed kind designed but not built (apt repository / download); typed kind designed but not built (wait for port/HTTP); typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
-slurm_cluster.scala	2	no typed kind yet: a dnf repository (crb enable) and a firewalld port (guarded by onlyIf/unless)
+slurm_cluster.scala	2	no typed kind yet: a dnf repository (crb enable) and a firewalld port (guarded by unless)
 telemetry_prometheus.scala	2	migration, image-derived config, join or bootstrap, test, report or demo; check or wait against an API or an image
 telemetry_single_node.scala	4	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 telemetry_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo

@@ -179,9 +179,9 @@ object slurm_cluster extends OrpheraApply:
     val ports = command(
       "open the Slurm ports in firewalld",
       "firewall-cmd -q --permanent --add-port=6817-6819/tcp && firewall-cmd -q --reload",
-      onlyIf = "systemctl is-active -q firewalld",
+      // Nothing to do without firewalld, or when the ports are already open.
       unless =
-        "firewall-cmd --permanent --query-port=6817-6819/tcp >/dev/null 2>&1",
+        "! systemctl is-active -q firewalld || firewall-cmd --permanent --query-port=6817-6819/tcp >/dev/null 2>&1",
       timeout = 60
     )
 
