@@ -33,10 +33,12 @@ exec > >(tee -a "$LOG") 2>&1
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 
 # run_on <node> <command>: --quiet, so only the command's own output comes back.
-run_on() { orphera run sh -c "$2" --nodes "$1" --quiet 2>&1; }
+# The "[node] " prefix of each line is removed.
+run_on() { orphera run sh -c "$2" --nodes "$1" --quiet 2>&1 | sed 's/^\[[a-z0-9]*\] //'; }
 
 # value_of <KEY> <text>: the value printed as KEY=value in the output.
-value_of() { printf '%s\n' "$2" | grep -o "$1=[^ ]*" | tail -1 | cut -d= -f2; }
+# Everything after the first = (a munge credential ends in = signs).
+value_of() { printf '%s\n' "$2" | grep -o "$1=[^ ]*" | tail -1 | sed 's/^[^=]*=//'; }
 
 # assert_equals <description> <want> <got> [output to show on failure]
 assert_equals() {
