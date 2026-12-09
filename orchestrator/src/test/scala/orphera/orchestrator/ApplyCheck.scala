@@ -1702,8 +1702,9 @@ object ApplyCheck:
       check(
         "local: LNet on an address no interface holds is reported by name, not guessed at",
         outcome(lustre.report, "lnet[tcp0 10.255.255.254]").exists {
-          case ApplyOutcome.Failed(e) => e.contains("no interface has 10.255.255.254")
-          case _                      => false
+          case ApplyOutcome.Failed(e) =>
+            e.contains("no interface has 10.255.255.254")
+          case _ => false
         },
         ll
       )
@@ -9853,10 +9854,13 @@ exit 3
     )
 
   // A node whose script-read resources answer with the given facts; it records the scripts and files it is asked to change.
-  private class FactsTarget(facts: Map[String, String]) extends TypedTarget(Map.empty):
+  private class FactsTarget(facts: Map[String, String])
+      extends TypedTarget(Map.empty):
     var ranScripts: Vector[String] = Vector.empty
     var files: Vector[(String, String)] = Vector.empty
-    override def observe(rs: List[(Int, ApplyResource)]): IO[Map[Int, Observed]] =
+    override def observe(
+        rs: List[(Int, ApplyResource)]
+    ): IO[Map[Int, Observed]] =
       IO.pure(rs.map((i, _) => i -> Observed.Facts(facts)).toMap)
     override def write(
         path: String,
@@ -9869,7 +9873,10 @@ exit 3
       IO { ranScripts :+= script }
 
   private def lustreChecks(): Unit =
-    def runOn(facts: Map[String, String], r: ApplyResource): (FactsTarget, Ran) =
+    def runOn(
+        facts: Map[String, String],
+        r: ApplyResource
+    ): (FactsTarget, Ran) =
       val t = new FactsTarget(facts)
       (t, applyTo(t, List(r)))
     def problemsOf(r: ApplyResource): List[String] = problems(List(r))
@@ -9889,7 +9896,9 @@ exit 3
     )
     check(
       "lnet: only TCP networks and IPv4 addresses are accepted",
-      problemsOf(lnetConfig("o2ib0", "10.10.5.60")).exists(_.contains("TCP only")) &&
+      problemsOf(lnetConfig("o2ib0", "10.10.5.60")).exists(
+        _.contains("TCP only")
+      ) &&
         problemsOf(lnetConfig("tcp0", "ens3")).exists(_.contains("IPv4")) &&
         problemsOf(lnetConfig("tcp1", "10.10.5.60")).isEmpty
     )
@@ -9906,16 +9915,26 @@ exit 3
       r0.lines.mkString("\n")
     )
     val (t1, _) = runOn(
-      Map("iface" -> "ens3", "nids" -> "", "options" -> "no", "saved" -> "no", "enabled" -> "no", "firewall" -> "no"),
+      Map(
+        "iface" -> "ens3",
+        "nids" -> "",
+        "options" -> "no",
+        "saved" -> "no",
+        "enabled" -> "no",
+        "firewall" -> "no"
+      ),
       net
     )
     check(
       "lnet: a bare node gets the options file, the network, the saved configuration, the unit and the port",
-      t1.files == Vector("/etc/modprobe.d/lustre.conf" -> "options lnet networks=\"tcp0(ens3)\"\n") &&
+      t1.files == Vector(
+        "/etc/modprobe.d/lustre.conf" -> "options lnet networks=\"tcp0(ens3)\"\n"
+      ) &&
         t1.ranScripts.size == 4 &&
         t1.ranScripts(0).contains("lnetctl net add --net 'tcp0' --if 'ens3'") &&
         t1.ranScripts(0).contains("grep -qx '10.10.5.60@tcp'") &&
-        t1.ranScripts(1).contains("lnetctl export --backup > /etc/lnet.conf.new") &&
+        t1.ranScripts(1)
+          .contains("lnetctl export --backup > /etc/lnet.conf.new") &&
         t1.ranScripts(2) == "systemctl enable -q lnet.service" &&
         t1.ranScripts(3).contains("--add-port=988/tcp"),
       s"${t1.files} ${t1.ranScripts}"
@@ -9923,7 +9942,8 @@ exit 3
     val (t2, _) = runOn(whole ++ Map("saved" -> "no"), net)
     check(
       "lnet: a running network that is not saved is saved, and nothing else is touched",
-      t2.ranScripts.size == 1 && t2.ranScripts.head.contains("lnetctl export") && t2.files.isEmpty,
+      t2.ranScripts.size == 1 && t2.ranScripts.head
+        .contains("lnetctl export") && t2.files.isEmpty,
       t2.ranScripts.toString
     )
     val (t3, _) = runOn(whole ++ Map("options" -> "no"), net)
@@ -9932,12 +9952,16 @@ exit 3
       t3.files.size == 1 && t3.ranScripts.isEmpty,
       s"${t3.files} ${t3.ranScripts}"
     )
-    val (t4, _) = runOn(whole ++ Map("firewall" -> "no"), lnetConfig("tcp0", "10.10.5.60", openPort = false))
+    val (t4, _) = runOn(
+      whole ++ Map("firewall" -> "no"),
+      lnetConfig("tcp0", "10.10.5.60", openPort = false)
+    )
     check(
       "lnet: with openPort off the firewall is not touched",
       t4.ranScripts.isEmpty
     )
-    val (t5, r5) = runOn(whole ++ Map("firewall" -> "na", "enabled" -> "na"), net)
+    val (t5, r5) =
+      runOn(whole ++ Map("firewall" -> "na", "enabled" -> "na"), net)
     check(
       "lnet: no firewalld and no lnet.service on the node are nothing to do",
       !r5.report.changed && t5.ranScripts.isEmpty
@@ -9957,41 +9981,81 @@ exit 3
     )
     check(
       "lustre mount: a bad NID, file system name or path is named",
-      problemsOf(lustreMount("/mnt/x", "10.10.5.60", "lfs0")).exists(_.contains("NID")) &&
-        problemsOf(lustreMount("/mnt/x", "10.10.5.60@tcp", "toolongname")).exists(_.contains("1 to 8")) &&
-        problemsOf(lustreMount("mnt/x", "10.10.5.60@tcp", "lfs0")).exists(_.contains("absolute")) &&
-        problemsOf(lustreMount("/mnt/x y", "10.10.5.60@tcp", "lfs0")).exists(_.contains("whitespace")) &&
-        problemsOf(lustreMount("/mnt/x", "10.10.5.60@tcp", "lfs0", "flock")).isEmpty
+      problemsOf(lustreMount("/mnt/x", "10.10.5.60", "lfs0"))
+        .exists(_.contains("NID")) &&
+        problemsOf(lustreMount("/mnt/x", "10.10.5.60@tcp", "toolongname"))
+          .exists(_.contains("1 to 8")) &&
+        problemsOf(lustreMount("mnt/x", "10.10.5.60@tcp", "lfs0"))
+          .exists(_.contains("absolute")) &&
+        problemsOf(lustreMount("/mnt/x y", "10.10.5.60@tcp", "lfs0"))
+          .exists(_.contains("whitespace")) &&
+        problemsOf(
+          lustreMount("/mnt/x", "10.10.5.60@tcp", "lfs0", "flock")
+        ).isEmpty
     )
     val (m1, _) = runOn(Map("mounted" -> "no"), mnt)
     check(
       "lustre mount: not mounted means mkdir and mount of mgs:/fs",
-      m1.ranScripts == Vector("mkdir -p -- '/mnt/lfs0' && mount -t lustre '10.10.5.60@tcp:/lfs0' '/mnt/lfs0'"),
+      m1.ranScripts == Vector(
+        "mkdir -p -- '/mnt/lfs0' && mount -t lustre '10.10.5.60@tcp:/lfs0' '/mnt/lfs0'"
+      ),
       m1.ranScripts.toString
     )
-    val (m2, _) = runOn(Map("mounted" -> "no"), lustreMount("/mnt/lfs0", "10.10.5.60@tcp", "lfs0", "flock,noatime"))
+    val (m2, _) = runOn(
+      Map("mounted" -> "no"),
+      lustreMount("/mnt/lfs0", "10.10.5.60@tcp", "lfs0", "flock,noatime")
+    )
     check(
       "lustre mount: options are passed to mount -o",
-      m2.ranScripts.headOption.exists(_.contains("mount -t lustre -o 'flock,noatime' '10.10.5.60@tcp:/lfs0'")),
+      m2.ranScripts.headOption.exists(
+        _.contains("mount -t lustre -o 'flock,noatime' '10.10.5.60@tcp:/lfs0'")
+      ),
       m2.ranScripts.toString
     )
-    val (m3, r3) = runOn(Map("mounted" -> "yes", "source" -> "10.10.5.60@tcp:/lfs0", "alive" -> "yes"), mnt)
+    val (m3, r3) = runOn(
+      Map(
+        "mounted" -> "yes",
+        "source" -> "10.10.5.60@tcp:/lfs0",
+        "alive" -> "yes"
+      ),
+      mnt
+    )
     check(
       "lustre mount: a live mount from the right source changes nothing",
       !r3.report.changed && m3.ranScripts.isEmpty
     )
-    val (m4, _) = runOn(Map("mounted" -> "yes", "source" -> "10.10.5.60@tcp:/lfs0", "alive" -> "no"), mnt)
+    val (m4, _) = runOn(
+      Map(
+        "mounted" -> "yes",
+        "source" -> "10.10.5.60@tcp:/lfs0",
+        "alive" -> "no"
+      ),
+      mnt
+    )
     check(
       "lustre mount: a dead mount is detached lazily and mounted again, in one step",
       m4.ranScripts.size == 1 &&
-        m4.ranScripts.head.startsWith("umount -l '/mnt/lfs0' && mkdir -p -- '/mnt/lfs0' && mount -t lustre"),
+        m4.ranScripts.head.startsWith(
+          "umount -l '/mnt/lfs0' && mkdir -p -- '/mnt/lfs0' && mount -t lustre"
+        ),
       m4.ranScripts.toString
     )
-    val (m5, r5b) = runOn(Map("mounted" -> "yes", "source" -> "10.10.5.61@tcp:/other", "alive" -> "yes"), mnt)
+    val (m5, r5b) = runOn(
+      Map(
+        "mounted" -> "yes",
+        "source" -> "10.10.5.61@tcp:/other",
+        "alive" -> "yes"
+      ),
+      mnt
+    )
     check(
       "lustre mount: another source is reported with both names and nothing is unmounted",
       r5b.report.failed && m5.ranScripts.isEmpty &&
-        r5b.lines.mkString("\n").contains("mounted from 10.10.5.61@tcp:/other, not 10.10.5.60@tcp:/lfs0"),
+        r5b.lines
+          .mkString("\n")
+          .contains(
+            "mounted from 10.10.5.61@tcp:/other, not 10.10.5.60@tcp:/lfs0"
+          ),
       r5b.lines.mkString("\n")
     )
     val (m6, r6b) = runOn(Map("mounted" -> "other"), mnt)
@@ -10002,8 +10066,14 @@ exit 3
       r6b.lines.mkString("\n")
     )
     val gone = absentLustreMount("/mnt/lfs0")
-    val (g1, _) = runOn(Map("mounted" -> "yes", "alive" -> "yes", "source" -> "x@tcp:/lfs0"), gone)
-    val (g2, _) = runOn(Map("mounted" -> "yes", "alive" -> "no", "source" -> "x@tcp:/lfs0"), gone)
+    val (g1, _) = runOn(
+      Map("mounted" -> "yes", "alive" -> "yes", "source" -> "x@tcp:/lfs0"),
+      gone
+    )
+    val (g2, _) = runOn(
+      Map("mounted" -> "yes", "alive" -> "no", "source" -> "x@tcp:/lfs0"),
+      gone
+    )
     val (g3, rg3) = runOn(Map("mounted" -> "no"), gone)
     val (g4, rg4) = runOn(Map("mounted" -> "other"), gone)
     check(

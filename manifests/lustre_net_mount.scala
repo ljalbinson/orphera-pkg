@@ -43,9 +43,13 @@ object lustre_net_mount extends OrpheraApply:
     val ip = nodeVar(target.name, "cluster_ip")
     val mgsIp = nodeVar(mgs, "cluster_ip")
     require(ip.nonEmpty, s"${target.name} has no cluster_ip in inventory.yaml")
-    require(mgsIp.nonEmpty, s"$mgs (LUSTRE_MGS) has no cluster_ip in inventory.yaml")
+    require(
+      mgsIp.nonEmpty,
+      s"$mgs (LUSTRE_MGS) has no cluster_ip in inventory.yaml"
+    )
     val lnet = lnetConfig("tcp0", ip)
     // The module is loaded for this run only: the playbooks do not list it for boot either.
     val module = kernelModule("lustre", persist = false).after(lnet)
-    val mount = lustreMount(s"/mnt/$fsName", s"$mgsIp@tcp", fsName).after(module)
+    val mount =
+      lustreMount(s"/mnt/$fsName", s"$mgsIp@tcp", fsName).after(module)
     List(lnet, module, mount)

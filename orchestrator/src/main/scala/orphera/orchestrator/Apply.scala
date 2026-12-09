@@ -6303,7 +6303,8 @@ object ApplyPlan:
         if List(m.path, m.mgsNid, m.options).exists(
             _.exists(c => c.isWhitespace || c == '\'' || c == '"')
           )
-        then problems += s"${m.id}: no whitespace or quotes in the path, NID or options"
+        then
+          problems += s"${m.id}: no whitespace or quotes in the path, NID or options"
       case c: ApplyResource.ContainerAbsent =>
         if c.container.isEmpty then problems += s"${c.id}: no container"
       case c: ApplyResource.ContainerImages =>
@@ -8711,7 +8712,9 @@ object Apply:
 
   /** The NID suffix of a network: `tcp0` is `@tcp`, `tcp1` is `@tcp1`. */
   private[orchestrator] def nidOf(net: String, ip: String): String =
-    s"$ip@${if net.endsWith("0") && net.length == 4 then net.dropRight(1) else net}"
+    s"$ip@${
+        if net.endsWith("0") && net.length == 4 then net.dropRight(1) else net
+      }"
 
   private val LnetModprobeFile = "/etc/modprobe.d/lustre.conf"
   private val LnetPort = 988
@@ -8771,7 +8774,10 @@ object Apply:
               )
             ),
             Option.when(enabled == "no")(
-              ("lnet.service enabled", Action.Shell("systemctl enable -q lnet.service"))
+              (
+                "lnet.service enabled",
+                Action.Shell("systemctl enable -q lnet.service")
+              )
             ),
             Option.when(n.openPort && fw == "no")(
               (
@@ -8807,20 +8813,24 @@ object Apply:
                 )
               )
             case "no" | "other" => Right(NoDifference)
-            case _              => Left(s"unexpected state: ${kv.mkString(" ")}")
+            case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
         else
           val source = s"${m.mgsNid}:/${m.fsName}"
-          val opts = if m.options.isEmpty then "" else s"-o ${quote(m.options)} "
-          val mountIt = s"mkdir -p -- $p && mount -t lustre $opts${quote(source)} $p"
+          val opts =
+            if m.options.isEmpty then "" else s"-o ${quote(m.options)} "
+          val mountIt =
+            s"mkdir -p -- $p && mount -t lustre $opts${quote(source)} $p"
           state match
             case "other" =>
-              Left(s"${m.path} is a mount point of something that is not Lustre: not changed")
+              Left(
+                s"${m.path} is a mount point of something that is not Lustre: not changed"
+              )
             case "yes" if kv.getOrElse("source", "") != source =>
               Left(
                 s"${m.path} is mounted from ${kv.getOrElse("source", "")}, not $source: not changed (unmount it first)"
               )
             case "yes" if alive => Right(NoDifference)
-            case "yes" =>
+            case "yes"          =>
               Right(
                 Difference(
                   List("dead mount detached and mounted again"),
@@ -9659,9 +9669,9 @@ object Apply:
       Some(Probe("container", c.container))
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
-    case _: ApplyResource.SystemdReload   => None
+    case _: ApplyResource.SystemdReload                             => None
     case _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount => None
-    case k: ApplyResource.KeystoneEntries =>
+    case k: ApplyResource.KeystoneEntries                           =>
       Some(
         if k.present then
           Probe(
