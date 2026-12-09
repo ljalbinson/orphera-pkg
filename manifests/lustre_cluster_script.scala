@@ -411,14 +411,16 @@ object lustre_cluster_script extends OrpheraScript:
         .void
 
     // The targets of `roles` on every node that has any: formatted if blank, mounted.
-    def targets(nodes: Nodes, name: String, roles: String => Boolean): IO[Unit] =
-      nodes
-        .each { node =>
-          val rs = targetResources(node.name, roles)
-          if rs.isEmpty then IO.unit
-          else node.apply(s"format and mount $name", rs).void
-        }
-        .void
+    def targets(
+        nodes: Nodes,
+        name: String,
+        roles: String => Boolean
+    ): IO[Unit] =
+      nodes.each { node =>
+        val rs = targetResources(node.name, roles)
+        if rs.isEmpty then IO.unit
+        else node.apply(s"format and mount $name", rs).void
+      }.void
 
     for
       _ <- IO.raiseUnless(missingVars.isEmpty)(
@@ -491,13 +493,20 @@ object lustre_cluster_script extends OrpheraScript:
       _ <- serverNodes
         .each(node =>
           Apply
-            .plan("check the target disks", targetResources(node.name, _ => true))
+            .plan(
+              "check the target disks",
+              targetResources(node.name, _ => true)
+            )
             .flatMap(plan => node.apply(plan, check = true))
         )
         .void
       // MGT and MDT0 first (the other MDTs register behind MDT0), then the other
       // MDTs, then the OSTs: each formatted if blank, then mounted.
-      _ <- targets(serverNodes, "the MGT and MDT0", r => r == "mgt" || r == "mdt0")
+      _ <- targets(
+        serverNodes,
+        "the MGT and MDT0",
+        r => r == "mgt" || r == "mdt0"
+      )
       _ <- targets(
         serverNodes,
         "the other MDTs",

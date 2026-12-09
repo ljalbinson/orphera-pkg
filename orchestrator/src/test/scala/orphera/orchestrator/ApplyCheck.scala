@@ -10291,13 +10291,18 @@ exit 3
       d1.ranScripts.toString
     )
     val (d2, _) = runOn(
-      blank ++ Map("label" -> "lfs0-OST0003", "sigs" -> "ldiskfs,", "busy" -> "no"),
+      blank ++ Map(
+        "label" -> "lfs0-OST0003",
+        "sigs" -> "ldiskfs,",
+        "busy" -> "no"
+      ),
       gone3
     )
     val (d3, rd3) = runOn(blank + ("busy" -> "no"), gone3)
     check(
       "absent lustre target: an unmounted one with signatures is wiped; a blank one is nothing to do",
-      d2.ranScripts.size == 1 && d2.ranScripts.head.startsWith("wipefs -a -q") &&
+      d2.ranScripts.size == 1 && d2.ranScripts.head
+        .startsWith("wipefs -a -q") &&
         !d2.ranScripts.head.contains("umount") &&
         d3.ranScripts.isEmpty && !rd3.report.changed,
       d2.ranScripts.toString

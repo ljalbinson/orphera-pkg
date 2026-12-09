@@ -300,11 +300,10 @@ object ApplyResource:
     * interface, the NIDs `lctl list_nids` shows, /etc/modprobe.d/lustre.conf,
     * whether /etc/lnet.conf holds the NID, whether lnet.service is enabled and,
     * with `openPort` and firewalld (or an active ufw) running, whether port
-    * 988/tcp is open.
-    * Changed: the modprobe options written, the network added to the running
-    * LNet (`lnetctl net add`), the running configuration saved to
-    * /etc/lnet.conf, the unit enabled and the port opened. The Lustre packages
-    * and kernel are not this resource's concern.
+    * 988/tcp is open. Changed: the modprobe options written, the network added
+    * to the running LNet (`lnetctl net add`), the running configuration saved
+    * to /etc/lnet.conf, the unit enabled and the port opened. The Lustre
+    * packages and kernel are not this resource's concern.
     */
   final case class LnetConfig(
       net: String,
@@ -956,9 +955,9 @@ object Resources:
       else s"/lustre/$fsName-$role"
     LustreTarget(role, device, fsName, mgsNid, mp)
 
-  /** The target `role` on `device` unmounted and its signatures wiped (all
-    * data on it is lost). `fsName` names the default mount point. The device is
-    * only wiped when it is a block device that is not mounted anywhere else.
+  /** The target `role` on `device` unmounted and its signatures wiped (all data
+    * on it is lost). `fsName` names the default mount point. The device is only
+    * wiped when it is a block device that is not mounted anywhere else.
     */
   def absentLustreTarget(
       role: String,
@@ -8996,8 +8995,7 @@ object Apply:
               s"${t.device} ($resolved) is mounted elsewhere: not wiped"
             )
           else if sigs == "-" then Right(NoDifference)
-          else
-            Right(Difference(List("wiped"), List(Action.Shell(wipe)), Nil))
+          else Right(Difference(List("wiped"), List(Action.Shell(wipe)), Nil))
         else if mounted == "other" then
           Left(
             s"${t.path} is a mount point of something that is not Lustre: not changed"

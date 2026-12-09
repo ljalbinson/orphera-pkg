@@ -198,19 +198,17 @@ object lustre_client extends OrpheraScript:
       _ <- stage("check OS and the source package", preflightScript, 120)
       _ <- stage("build and install the Lustre client", buildScript, 3600)
       // The module is loaded for this run only, as the script did.
-      _ <- nodes
-        .each { node =>
-          val lnet =
-            Resources.lnetConfig("tcp0", nodeVar(node.name, "cluster_ip"))
-          node.apply(
-            "LNet on tcp0",
-            List(
-              lnet,
-              Resources.kernelModule("lustre", persist = false).after(lnet)
-            )
+      _ <- nodes.each { node =>
+        val lnet =
+          Resources.lnetConfig("tcp0", nodeVar(node.name, "cluster_ip"))
+        node.apply(
+          "LNet on tcp0",
+          List(
+            lnet,
+            Resources.kernelModule("lustre", persist = false).after(lnet)
           )
-        }
-        .void
+        )
+      }.void
       _ <- stage("reach the MGS over LNet", lnetPingScript, 120)
       _ <- nodes
         .each(node =>
