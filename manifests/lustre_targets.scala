@@ -80,9 +80,8 @@ object lustre_targets extends OrpheraApply:
       pairs.nonEmpty,
       s"${target.name} has no lustre_targets in inventory.yaml"
     )
-    val built = pairs.map((role, disk) =>
-      lustreTarget(role, disk, fsName, s"$mgsIp@tcp")
-    )
+    val built =
+      pairs.map((role, disk) => lustreTarget(role, disk, fsName, s"$mgsIp@tcp"))
     // Each target after the one before it, so they are mounted in that order.
     built.zip(None :: built.map(Some(_))).map {
       case (t, Some(prev)) => t.after(prev)

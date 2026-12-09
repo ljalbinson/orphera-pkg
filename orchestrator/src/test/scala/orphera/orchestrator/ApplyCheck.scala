@@ -10119,7 +10119,9 @@ exit 3
         "/lustre/lfs0-ost3" &&
         tgt(mgt).path ==
         "/lustre/mgs" &&
-        tgt(lustreTarget("mdt0", dev, "lfs0", "n@tcp", "/srv/mdt0")).path == "/srv/mdt0"
+        tgt(
+          lustreTarget("mdt0", dev, "lfs0", "n@tcp", "/srv/mdt0")
+        ).path == "/srv/mdt0"
     )
     check(
       "lustre target: a bad role, file system name, NID, device or path is named",

@@ -936,8 +936,8 @@ object Resources:
 
   /** The Lustre target `role` (`mgt`, `mdt0`, `ost3`) of the file system
     * `fsName` on `device`, formatted if blank and mounted at `path` (default
-    * `/lustre/mgs`, `/lustre/<fsName>-<role>`). `mgsNid` is the MGS the MDTs and
-    * OSTs register with (`10.0.0.1@tcp`).
+    * `/lustre/mgs`, `/lustre/<fsName>-<role>`). `mgsNid` is the MGS the MDTs
+    * and OSTs register with (`10.0.0.1@tcp`).
     */
   def lustreTarget(
       role: String,
@@ -6348,7 +6348,8 @@ object ApplyPlan:
         if List(t.device, t.mgsNid, t.path).exists(
             _.exists(c => c.isWhitespace || c == '\'' || c == '"')
           )
-        then problems += s"${t.id}: no whitespace or quotes in the device, NID or path"
+        then
+          problems += s"${t.id}: no whitespace or quotes in the device, NID or path"
       case m: ApplyResource.LustreMount =>
         checkPath(m.id, m.path)
         if m.present then
@@ -7383,21 +7384,21 @@ object Apply:
           case u: User    => IO.pure(compareUser(u, seen))
           case g: Group   => IO.pure(compareGroup(g, seen))
           case v: Sysctl  => IO.pure(compareSysctl(v, seen))
-          case m: KernelModule           => IO.pure(compareModule(m, seen))
-          case l: LineInFile             => IO.pure(compareLine(l, seen))
-          case k: AuthorizedKey          => IO.pure(compareKey(k, seen))
-          case m: Mount                  => IO.pure(compareMount(m, seen))
-          case n: LnetConfig             => IO.pure(compareLnet(n, seen))
-          case m: LustreMount            => IO.pure(compareLustreMount(m, seen))
-          case t: LustreTarget           => IO.pure(compareLustreTarget(t, seen))
-          case d: SqlDatabase            => IO.pure(compareSql(d, seen))
-          case a: RabbitAccount          => IO.pure(compareRabbit(a, seen))
-          case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
-          case f: OpenstackFlavor        => IO.pure(compareFlavor(f, seen))
-          case k: OpenstackKeypair       => IO.pure(compareKeypair(k, seen))
-          case i: OpenstackImage         => IO.pure(compareImage(i, seen))
-          case w: WaitFor                => IO.pure(compareWait(w, seen))
-          case n: OpenstackNetwork       => IO.pure(compareNetwork(n, seen))
+          case m: KernelModule     => IO.pure(compareModule(m, seen))
+          case l: LineInFile       => IO.pure(compareLine(l, seen))
+          case k: AuthorizedKey    => IO.pure(compareKey(k, seen))
+          case m: Mount            => IO.pure(compareMount(m, seen))
+          case n: LnetConfig       => IO.pure(compareLnet(n, seen))
+          case m: LustreMount      => IO.pure(compareLustreMount(m, seen))
+          case t: LustreTarget     => IO.pure(compareLustreTarget(t, seen))
+          case d: SqlDatabase      => IO.pure(compareSql(d, seen))
+          case a: RabbitAccount    => IO.pure(compareRabbit(a, seen))
+          case k: KeystoneEntries  => IO.pure(compareKeystone(k, seen))
+          case f: OpenstackFlavor  => IO.pure(compareFlavor(f, seen))
+          case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
+          case i: OpenstackImage   => IO.pure(compareImage(i, seen))
+          case w: WaitFor          => IO.pure(compareWait(w, seen))
+          case n: OpenstackNetwork => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
             IO.pure(compareSecurityGroup(g, seen))
           case c: ContainerAbsent => IO.pure(compareContainer(c, seen))
@@ -8958,7 +8959,9 @@ object Apply:
           Right(Difference(List("mounted"), List(Action.Shell(mountIt)), Nil))
         else if sigs != "-" then
           Left(
-            s"${t.device} already holds ${sigs.stripSuffix(",")} (label '${if label == "-" then "" else label}'), not ${wantLabel(t)}: not formatted. Wipe it first (lustre_teardown.scala wipes the listed disks)"
+            s"${t.device} already holds ${sigs.stripSuffix(",")} (label '${
+                if label == "-" then "" else label
+              }'), not ${wantLabel(t)}: not formatted. Wipe it first (lustre_teardown.scala wipes the listed disks)"
           )
         else
           Right(
@@ -9205,7 +9208,7 @@ object Apply:
                                   case _: ApplyResource.Package     => 900
                                   case _: ApplyResource.SqlDatabase => 300
                                   case _: ApplyResource.LustreMount => 300
-                                  case _: ApplyResource.LustreTarget => 1800
+                                  case _: ApplyResource.LustreTarget    => 1800
                                   case c: ApplyResource.ContainerImages =>
                                     c.timeout
                                   case k: ApplyResource.KeystoneEntries =>
@@ -9819,11 +9822,11 @@ object Apply:
       Some(Probe("container", c.container))
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
-    case _: ApplyResource.SystemdReload                             => None
+    case _: ApplyResource.SystemdReload => None
     case _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount |
         _: ApplyResource.LustreTarget =>
       None
-    case k: ApplyResource.KeystoneEntries                           =>
+    case k: ApplyResource.KeystoneEntries =>
       Some(
         if k.present then
           Probe(
@@ -10124,8 +10127,7 @@ object Apply:
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
               _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount |
-              _: ApplyResource.LustreTarget |
-              _: ApplyResource.RabbitAccount |
+              _: ApplyResource.LustreTarget | _: ApplyResource.RabbitAccount |
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
