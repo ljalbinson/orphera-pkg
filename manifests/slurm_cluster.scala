@@ -223,7 +223,10 @@ object slurm_cluster extends OrpheraApply:
       else
         val ip = nodeVar(target.name, "cluster_ip")
         val mgsIp = nodeVar(mgs, "cluster_ip")
-        require(ip.nonEmpty, s"${target.name} has no cluster_ip in inventory.yaml")
+        require(
+          ip.nonEmpty,
+          s"${target.name} has no cluster_ip in inventory.yaml"
+        )
         require(
           mgsIp.nonEmpty,
           s"$mgs (LUSTRE_MGS) has no cluster_ip in inventory.yaml"
