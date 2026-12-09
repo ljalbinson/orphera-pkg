@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import cats.effect.IO
+
 import orphera.orchestrator.*
-import orphera.orchestrator.ClusterPlaybookDsl.*
 
 // Lustre clients on Ubuntu 24.04, for the file system lustre_cluster_script.scala
 // builds (run that first). Default client: tst49, mounting lfs0 at /mnt/lfs0.
 //
-// Run:   orphera cluster-playbook manifests/lustre_client.scala
+// Run:   orphera playbook manifests/lustre_client.scala
+//        (a script: the shell stages are scripts, "lnet" and "mount" are apply
+//        descriptions, LnetConfig and LustreMount in docs/APPLY-DESIGN.md)
 //
 // Whamcloud's Ubuntu client modules are built for one Ubuntu kernel, which the
 // lab VMs (kept up to date by dist-upgrade) are not running. So the client is
@@ -26,7 +29,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 //               kernel without the modules; after a kernel change made anyway,
 //               re-running this playbook rebuilds.
 //   lnet        LNet on tcp0, on the interface that holds cluster_ip; port
-//               988/tcp opened when ufw is active
+//               988/tcp opened when ufw is active (apply description)
 //   lnet-ping   reaches the MGS over LNet
 //   mount       /mnt/<fsname> (not in /etc/fstab, like the servers: re-run this
 //               playbook after the servers are back)
@@ -44,7 +47,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 //
 // Not compiled where this was written; the first run on scala0 is the first
 // compile.
-object lustre_client extends OrpheraClusterPlaybook:
+object lustre_client extends OrpheraScript:
 
   private def envList(name: String, default: String): List[String] =
     sys.env
@@ -70,9 +73,12 @@ object lustre_client extends OrpheraClusterPlaybook:
   private val repo =
     s"https://downloads.whamcloud.com/public/lustre/lustre-$version/ubuntu2404/client/"
   private val srcDeb = s"lustre-source_$version-1_all.deb"
-  private val mgsNid = s"{{{nodes.$mgs.cluster_ip}}}@tcp"
+  // Each node's own vars from inventory.yaml, read here: a script's strings are sent as written.
+  private def nodeVar(node: String, key: String): String =
+    Inventory.varsFor(node).getOrElse(key, "").trim
+  private val mgsNid = s"${nodeVar(mgs, "cluster_ip")}@tcp"
   private val allTargets =
-    servers.map(n => s"{{{nodes.$n.lustre_targets}}}").mkString(",")
+    servers.map(nodeVar(_, "lustre_targets")).mkString(",")
 
   private def fill(script: String): String =
     ("""fail() { echo "FAILED: $(hostname -s): $*"; exit 1; }
@@ -142,23 +148,6 @@ object lustre_client extends OrpheraClusterPlaybook:
       |echo "built and installed Lustre @VERSION@ client for $KV; held:${held:- nothing}"""".stripMargin
   )
 
-  private val lnetScript = fill(
-    """set -e
-      |IF=$(ip -o -4 addr show | awk -v ip='{{{cluster_ip}}}' '{ split($4, a, "/"); if (a[1] == ip) print $2 }' | head -1)
-      |[ -n "$IF" ] || fail "no interface has {{{cluster_ip}}}"
-      |printf 'options lnet networks="tcp0(%s)"\n' "$IF" > /etc/modprobe.d/lustre.conf
-      |if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
-      |  ufw allow 988/tcp >/dev/null
-      |fi
-      |if ! lctl list_nids 2>/dev/null | grep -qx '{{{cluster_ip}}}@tcp'; then
-      |  modprobe lnet
-      |  lnetctl lnet configure --all
-      |fi
-      |modprobe lustre
-      |lctl list_nids | grep -qx '{{{cluster_ip}}}@tcp' || fail "LNet NIDs are '$(lctl list_nids | tr '\n' ' ')', expected {{{cluster_ip}}}@tcp"
-      |echo "$(hostname -s): LNet up on $IF, NID {{{cluster_ip}}}@tcp"""".stripMargin
-  )
-
   private val lnetPingScript = fill(
     """for _ in 1 2 3 4 5 6; do
       |  lctl ping @MGSNID@ >/dev/null 2>&1 && { echo "$(hostname -s) reaches the MGS at @MGSNID@"; exit 0; }
@@ -166,21 +155,6 @@ object lustre_client extends OrpheraClusterPlaybook:
       |done
       |fail "lctl ping @MGSNID@ failed (LNet down on the MGS, or port 988/tcp blocked)"""".stripMargin
   )
-
-  private val mountScript = fill("""set -e
-      |MP=/mnt/@FSNAME@
-      |# A Lustre mount whose root cannot be read within 15 s is dead (the client was
-      |# evicted, or the file system was rebuilt or force-unmounted under it): detach
-      |# it and remount. stat on such a mount can block instead of failing, hence the
-      |# timeout; and the lazy unmount, which does not wait for the servers.
-      |if grep -q " $MP lustre " /proc/mounts; then
-      |  if timeout 15 stat -t "$MP" >/dev/null 2>&1; then echo "$MP already mounted"; exit 0; fi
-      |  echo "$MP is a dead Lustre mount: detaching it (umount -l)"
-      |  umount -l "$MP" || fail "cannot detach the dead mount at $MP"
-      |fi
-      |mkdir -p "$MP"
-      |mount -t lustre @MGSNID@:/@FSNAME@ "$MP" || fail "mount of @MGSNID@:/@FSNAME@ failed (dmesg | tail)"
-      |echo "mounted @MGSNID@:/@FSNAME@ at /mnt/@FSNAME@"""".stripMargin)
 
   private val verifyScript = fill(
     """ALL='@ALL_TARGETS@'
@@ -201,27 +175,50 @@ object lustre_client extends OrpheraClusterPlaybook:
       |echo "@FSNAME@: $mdt MDT(s), $ost OST(s), mounted at /mnt/@FSNAME@ on $(hostname -s) (Lustre $(lctl get_param -n version 2>/dev/null | head -1))"""".stripMargin
   )
 
-  private def sh(script: String, timeout: Int = 60): Task =
-    Task.RunCommand(List("sh", "-c", script), timeoutSeconds = timeout)
+  def script(using orphera: Orphera): IO[Unit] =
+    val nodes = orphera.nodes(clients*)
 
-  val playbook: ClusterPlaybook =
-    clusterPlaybook("lustre-client")(
-      stage("preflight", clients*)
-        .task("check OS and the source package")(sh(preflightScript, 120))
-        .build,
-      stage("build", clients*)
-        .task("build and install the Lustre client")(sh(buildScript, 3600))
-        .build,
-      stage("lnet", clients*)
-        .task("LNet on tcp0")(sh(lnetScript, 120))
-        .build,
-      stage("lnet-ping", clients*)
-        .task("reach the MGS over LNet")(sh(lnetPingScript, 120))
-        .build,
-      stage("mount", clients*)
-        .task(s"mount $fsName at /mnt/$fsName")(sh(mountScript, 300))
-        .build,
-      stage("verify", clients*)
-        .task("every MDT and OST is visible")(sh(verifyScript, 300))
-        .build
-    )
+    def stage(name: String, script: String, timeout: Int): IO[Unit] =
+      nodes.each(node => node.sh(name, script, timeout)).void
+
+    val missing =
+      clients
+        .filter(nodeVar(_, "cluster_ip").isEmpty)
+        .map(n => s"$n has no cluster_ip") ++
+        (if nodeVar(mgs, "cluster_ip").isEmpty then
+           List(s"$mgs (LUSTRE_MGS) has no cluster_ip")
+         else Nil)
+
+    for
+      _ <- IO.raiseUnless(missing.isEmpty)(
+        new IllegalStateException(
+          s"inventory.yaml: ${missing.mkString("; ")}"
+        )
+      )
+      _ <- stage("check OS and the source package", preflightScript, 120)
+      _ <- stage("build and install the Lustre client", buildScript, 3600)
+      // The module is loaded for this run only, as the script did.
+      _ <- nodes
+        .each { node =>
+          val lnet =
+            Resources.lnetConfig("tcp0", nodeVar(node.name, "cluster_ip"))
+          node.apply(
+            "LNet on tcp0",
+            List(
+              lnet,
+              Resources.kernelModule("lustre", persist = false).after(lnet)
+            )
+          )
+        }
+        .void
+      _ <- stage("reach the MGS over LNet", lnetPingScript, 120)
+      _ <- nodes
+        .each(node =>
+          node.apply(
+            s"mount $fsName at /mnt/$fsName",
+            List(Resources.lustreMount(s"/mnt/$fsName", mgsNid, fsName))
+          )
+        )
+        .void
+      _ <- stage("every MDT and OST is visible", verifyScript, 300)
+    yield ()

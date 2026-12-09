@@ -73,7 +73,7 @@ finish() {
 }
 
 log "teardown (wipes the target disks)"
-orphera cluster-playbook lustre_teardown.scala || true
+orphera playbook lustre_teardown.scala || true
 
 log "build"
 if ! orphera playbook lustre_cluster_script.scala; then
@@ -147,10 +147,13 @@ log "re-run (idempotence)"
 rerun=$(orphera playbook lustre_cluster_script.scala 2>&1)
 rc=$?
 assert_equals "lustre_cluster_script.scala re-run succeeds" "0" "$rc" "$(printf '%s\n' "$rerun" | tail -20)"
-# Count the formatter's own report lines ("<role> on <disk>: already formatted"),
-# not the script text the playbook runner prints, which contains the phrase too.
-skipped=$(printf '%s\n' "$rerun" | grep -c 'on /dev/.*: already formatted (')
-assert_equals "re-run leaves all $((WANT_OST + WANT_MDT + 1)) targets alone" "$((WANT_OST + WANT_MDT + 1))" "$skipped" "$(printf '%s\n' "$rerun" | grep -E 'mkfs.lustre|formatted|FAILED')"
+# Each target is reported twice on a re-run, as `unchanged`: by the read-only "check the target disks"
+# stage and by the stage that formats and mounts it. Nothing may be changed, formatted or failed.
+N=$((WANT_OST + WANT_MDT + 1))
+unchanged=$(printf '%s\n' "$rerun" | grep -cE 'lustre_target\[[^]]*\] +unchanged')
+assert_equals "re-run leaves all $N targets alone (each reported unchanged twice)" "$((2 * N))" "$unchanged" "$(printf '%s\n' "$rerun" | grep -E 'lustre_target|FAILED')"
+touched=$(printf '%s\n' "$rerun" | grep -cE 'lustre_target\[[^]]*\] +(changed|would change|failed)')
+assert_equals "re-run formats and mounts nothing" "0" "$touched" "$(printf '%s\n' "$rerun" | grep -E 'lustre_target|FAILED')"
 out=$(run_on "$CLIENT" "echo AFTER=\$(md5sum < $DIR/data | cut -d' ' -f1)")
 assert_equals "test file unchanged after the re-run" "$written" "$(value_of AFTER "$out")" "$out"
 

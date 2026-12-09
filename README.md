@@ -3269,11 +3269,11 @@ from the Rocky vault when it has left the current repositories. SELinux is left 
     manifests/par-mk-new-and-empty.sh -q -j 7 tst43 tst44 tst45 tst46 tst47 tst48 tst50
     orphera playbook manifests/lustre_cluster_script.scala      # build (repeatable)
     manifests/test_lustre.sh                                     # teardown, build, checks (wipes the disks)
-    orphera cluster-playbook manifests/lustre_teardown.scala    # unmount and wipe; packages stay
+    orphera playbook manifests/lustre_teardown.scala            # unmount and wipe; packages stay
 
     # Ubuntu client, once the servers are built
     manifests/par-mk-new-and-empty.sh -q tst49
-    orphera cluster-playbook manifests/lustre_client.scala      # build the client, mount (repeatable)
+    orphera playbook manifests/lustre_client.scala              # build the client, mount (repeatable)
     manifests/test_lustre_client.sh                              # client checks; servers left alone
 
 Whamcloud's Ubuntu client modules are built for one Ubuntu kernel, not the one an up-to-date VM runs, so

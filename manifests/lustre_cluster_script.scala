@@ -42,13 +42,17 @@ import orphera.orchestrator.*
 //                    `dnf upgrade` cannot move them apart
 //   reboot           only the nodes not already running that kernel; "is a reboot
 //                    needed" is a query whose answer decides, with an `if`
-//   LNet on tcp0     on the interface that holds cluster_ip; port 988/tcp opened when
-//                    firewalld is running
+//   LNet on tcp0     an apply description (LnetConfig, docs/APPLY-DESIGN.md): on the
+//                    interface that holds cluster_ip; port 988/tcp opened when firewalld
+//                    or ufw is active; only what differs is changed
 //   reach the MGS over LNet   every node reaches the MGS
-//   mkfs.lustre the blank targets   see below
-//   mount the MGT, then MDT0; mount the other MDTs (MDT0 first, so they register
-//                    behind it); mount the OSTs
-//   wait for MDT and OST recovery, then the client mount
+//   check the target disks   every target read (LustreTarget in check mode): a disk that
+//                    holds anything other than its own target stops the run, before
+//                    anything is formatted
+//   format and mount the MGT and MDT0; the other MDTs (MDT0 first, so they register
+//                    behind it); the OSTs   apply descriptions (LustreTarget): mkfs.lustre
+//                    of a blank disk, then the mount
+//   wait for MDT and OST recovery, then the client mount (LustreMount)
 //   every MDT and OST is visible to the client   the client sees every target in the inventory
 //
 // Repeatable. A target whose disk already carries the expected Lustre label is
@@ -294,34 +298,6 @@ object lustre_cluster_script extends OrpheraScript:
   private val needsRebootScript =
     """[ "$(grubby --default-kernel 2>/dev/null)" = "/boot/vmlinuz-$(uname -r)" ] && echo no || echo yes"""
 
-  private val lnetScript = fill(
-    helpers +
-      """set -e
-      |[ "$(grubby --default-kernel)" = "/boot/vmlinuz-$(uname -r)" ] ||
-      |  fail "running $(uname -r), not the Lustre kernel $(grubby --default-kernel)"
-      |IF=$(ip -o -4 addr show | awk -v ip='@CLUSTER_IP@' '{ split($4, a, "/"); if (a[1] == ip) print $2 }' | head -1)
-      |[ -n "$IF" ] || fail "no interface has @CLUSTER_IP@"
-      |printf 'options lnet networks="tcp0(%s)"\n' "$IF" > /etc/modprobe.d/lustre.conf
-      |if systemctl is-active -q firewalld; then
-      |  firewall-cmd -q --permanent --add-port=988/tcp
-      |  firewall-cmd -q --reload
-      |fi
-      |# lnet.service (enabled below) starts LNet at boot from /etc/lnet.conf, with no
-      |# network if that file has none; `lnet configure --all` then does nothing, as
-      |# LNet is already up. So add tcp0 explicitly, and save it for the next boot.
-      |if ! lctl list_nids 2>/dev/null | grep -qx '@CLUSTER_IP@@tcp'; then
-      |  modprobe lnet
-      |  lnetctl lnet configure 2>/dev/null || true
-      |  lnetctl net del --net tcp0 2>/dev/null || true
-      |  lnetctl net add --net tcp0 --if "$IF"
-      |  lnetctl export --backup > /etc/lnet.conf.new && mv /etc/lnet.conf.new /etc/lnet.conf
-      |fi
-      |modprobe lustre
-      |systemctl enable -q lnet.service 2>/dev/null || true
-      |lctl list_nids | grep -qx '@CLUSTER_IP@@tcp' || fail "LNet NIDs are '$(lctl list_nids | tr '\n' ' ')', expected @CLUSTER_IP@@tcp"
-      |echo "$(hostname -s): LNet up on $IF, NID @CLUSTER_IP@@tcp"""".stripMargin
-  )
-
   private val lnetPingScript = fill(
     helpers +
       """for i in 1 2 3 4 5 6; do
@@ -329,50 +305,6 @@ object lustre_cluster_script extends OrpheraScript:
       |  sleep 5
       |done
       |fail "lctl ping @MGSNID@ failed (LNet down on the MGS, or port 988/tcp blocked)"""".stripMargin
-  )
-
-  // Formats each listed target that is blank. The ldiskfs label is MGS for the
-  // MGT and <fsname>:<TYPE><index hex> until the target first registers with
-  // the MGS, <fsname>-<TYPE><index hex> after; either means "already done".
-  private val formatScript = fill(
-    helpers +
-      """set -e
-      |targets | while read -r role dev; do
-      |  case "$role" in
-      |    mgt)  want=MGS; alt=MGS; set -- --mgs ;;
-      |    mdt*) n=$(printf '%04x' "${role#mdt}"); want="@FSNAME@-MDT$n"; alt="@FSNAME@:MDT$n"
-      |          set -- --fsname=@FSNAME@ --mdt --index="${role#mdt}" --mgsnode=@MGSNID@ ;;
-      |    ost*) n=$(printf '%04x' "${role#ost}"); want="@FSNAME@-OST$n"; alt="@FSNAME@:OST$n"
-      |          set -- --fsname=@FSNAME@ --ost --index="${role#ost}" --mgsnode=@MGSNID@ ;;
-      |  esac
-      |  label=$(blkid -p -s LABEL -o value "$dev" 2>/dev/null || true)
-      |  if [ "$label" = "$want" ] || [ "$label" = "$alt" ]; then
-      |    echo "$role on $dev: already formatted ($label), left alone"
-      |    continue
-      |  fi
-      |  sigs=$(wipefs --noheadings -O TYPE "$dev" 2>/dev/null | tr '\n' ' ')
-      |  [ -z "$sigs" ] || fail "$dev (for $role) already holds: $sigs(label '$label'); not formatting it. lustre_teardown.scala wipes the listed disks"
-      |  echo "$role on $dev: mkfs.lustre $*"
-      |  out=$(mkfs.lustre "$@" "$dev" 2>&1) || { printf '%s\n' "$out"; fail "mkfs.lustre failed for $role on $dev"; }
-      |  echo "$role on $dev: formatted ($(blkid -p -s LABEL -o value "$dev"))"
-      |done""".stripMargin
-  )
-
-  // Mounts this node's targets whose role starts with one of `roles`, in that
-  // order, at /lustre/<fsname>-<role> (/lustre/mgs for the MGT).
-  private def mountScript(roles: String): String = fill(
-    helpers +
-      """set -e
-      |for want in @ROLES@; do
-      |  targets | while read -r role dev; do
-      |    case "$role" in "$want"*) ;; *) continue ;; esac
-      |    if [ "$role" = mgt ]; then mp=/lustre/mgs; else mp="/lustre/@FSNAME@-$role"; fi
-      |    mkdir -p "$mp"
-      |    if mountpoint -q "$mp"; then echo "$role: already mounted at $mp"; continue; fi
-      |    mount -t lustre "$dev" "$mp" || fail "mount -t lustre $dev $mp failed (dmesg | tail)"
-      |    echo "$role: mounted at $mp"
-      |  done
-      |done""".stripMargin.replace("@ROLES@", roles)
   )
 
   // After a restart, each MDT and OST waits for the clients it knew to come
@@ -397,24 +329,6 @@ object lustre_cluster_script extends OrpheraScript:
       |done""".stripMargin
   )
 
-  private val clientMountScript = fill(
-    helpers +
-      """set -e
-      |MP=/mnt/@FSNAME@
-      |# A Lustre mount whose root cannot be read within 15 s is dead (the client was
-      |# evicted, or the file system was rebuilt or force-unmounted under it): detach
-      |# it and remount. stat on such a mount can block instead of failing, hence the
-      |# timeout; and the lazy unmount, which does not wait for the servers.
-      |if grep -q " $MP lustre " /proc/mounts; then
-      |  if timeout 15 stat -t "$MP" >/dev/null 2>&1; then echo "$MP already mounted"; exit 0; fi
-      |  echo "$MP is a dead Lustre mount: detaching it (umount -l)"
-      |  umount -l "$MP" || fail "cannot detach the dead mount at $MP"
-      |fi
-      |mkdir -p "$MP"
-      |mount -t lustre @MGSNID@:/@FSNAME@ "$MP" || fail "client mount of @MGSNID@:/@FSNAME@ failed"
-      |echo "mounted @MGSNID@:/@FSNAME@ at /mnt/@FSNAME@"""".stripMargin
-  )
-
   // Waits up to two minutes for every inventory target to show in `lfs df`.
   private val verifyScript = fill(
     helpers +
@@ -433,6 +347,45 @@ object lustre_cluster_script extends OrpheraScript:
       |  fail "the client sees $mdt MDT(s) and $ost OST(s); inventory has $want_mdt and $want_ost"
       |echo "@FSNAME@: $mdt MDT(s), $ost OST(s), mounted at /mnt/@FSNAME@ on $(hostname -s)"""".stripMargin
   )
+
+  // LNet on tcp0 and the Lustre module, as apply resources (LnetConfig reads the
+  // node and changes only what differs; port 988/tcp is opened when firewalld
+  // or ufw is active). The module is loaded for this run only, as before.
+  private def lnetResources(node: String): List[ApplyResource] =
+    val lnet = Resources.lnetConfig("tcp0", nodeVar(node, "cluster_ip"))
+    List(lnet, Resources.kernelModule("lustre", persist = false).after(lnet))
+
+  // The node's `<role>:<disk>` pairs.
+  private def rolesOf(node: String): List[(String, String)] =
+    nodeVar(node, "lustre_targets")
+      .split(",")
+      .toList
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .flatMap { p =>
+        val i = p.indexOf(':')
+        if i > 0 then Some((p.take(i), p.drop(i + 1))) else None
+      }
+
+  // The node's targets whose role `wanted` accepts, as apply resources: formatted
+  // if blank and mounted, each after the one before (MGT, MDTs, OSTs, by index).
+  private def targetResources(
+      node: String,
+      wanted: String => Boolean
+  ): List[ApplyResource] =
+    def order(role: String): (Int, Int) =
+      val n = role.drop(3).toIntOption.getOrElse(0)
+      if role == "mgt" then (0, 0)
+      else if role.startsWith("mdt") then (1, n)
+      else (2, n)
+    val built = rolesOf(node)
+      .filter((role, _) => wanted(role))
+      .sortBy((role, _) => order(role))
+      .map((role, disk) => Resources.lustreTarget(role, disk, fsName, mgsNid))
+    built.zip(None :: built.map(Some(_))).map {
+      case (t, Some(prev)) => t.after(prev)
+      case (t, None)       => t
+    }
 
   // A node's script, with its own values put in.
   private def forNode(script: String, node: String): String =
@@ -455,6 +408,16 @@ object lustre_cluster_script extends OrpheraScript:
     ): IO[Unit] =
       nodes
         .each(node => node.sh(name, forNode(script, node.name), timeout))
+        .void
+
+    // The targets of `roles` on every node that has any: formatted if blank, mounted.
+    def targets(nodes: Nodes, name: String, roles: String => Boolean): IO[Unit] =
+      nodes
+        .each { node =>
+          val rs = targetResources(node.name, roles)
+          if rs.isEmpty then IO.unit
+          else node.apply(s"format and mount $name", rs).void
+        }
         .void
 
     for
@@ -519,34 +482,44 @@ object lustre_cluster_script extends OrpheraScript:
           else IO.unit
         }
       }
-      _ <- stage(everyNode, "LNet on tcp0", lnetScript, 120)
+      _ <- everyNode
+        .each(node => node.apply("LNet on tcp0", lnetResources(node.name)))
+        .void
       _ <- stage(everyNode, "reach the MGS over LNet", lnetPingScript, 120)
-      _ <- stage(
+      // Before anything is formatted: read every target and stop if a disk holds
+      // something that is not this target (nothing is changed by this stage).
+      _ <- serverNodes
+        .each(node =>
+          Apply
+            .plan("check the target disks", targetResources(node.name, _ => true))
+            .flatMap(plan => node.apply(plan, check = true))
+        )
+        .void
+      // MGT and MDT0 first (the other MDTs register behind MDT0), then the other
+      // MDTs, then the OSTs: each formatted if blank, then mounted.
+      _ <- targets(serverNodes, "the MGT and MDT0", r => r == "mgt" || r == "mdt0")
+      _ <- targets(
         serverNodes,
-        "mkfs.lustre the blank targets",
-        formatScript,
-        1800
+        "the other MDTs",
+        r => r.startsWith("mdt") && r != "mdt0"
       )
-      _ <- stage(
-        serverNodes,
-        "mount the MGT, then MDT0",
-        mountScript("mgt mdt0"),
-        600
-      )
-      _ <- stage(serverNodes, "mount the other MDTs", mountScript("mdt"), 600)
-      _ <- stage(serverNodes, "mount the OSTs", mountScript("ost"), 600)
+      _ <- targets(serverNodes, "the OSTs", _.startsWith("ost"))
       _ <- stage(
         serverNodes,
         "wait for MDT and OST recovery",
         recoveryScript,
         1200
       )
-      _ <- stage(
-        clientNodes,
-        s"mount $fsName at /mnt/$fsName",
-        clientMountScript,
-        300
-      )
+      _ <- clientNodes
+        .each(node =>
+          node.apply(
+            s"mount $fsName at /mnt/$fsName",
+            List(
+              Resources.lustreMount(s"/mnt/$fsName", mgsNid, fsName)
+            )
+          )
+        )
+        .void
       _ <- stage(
         clientNodes,
         "every MDT and OST is visible to the client",

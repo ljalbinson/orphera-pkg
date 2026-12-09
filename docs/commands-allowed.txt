@@ -80,8 +80,6 @@ kvm_vm_reboot.scala	1	guarded product helper, action or large script
 kvm_vm_start.scala	1	guarded product helper, action or large script
 kvm_vm_stop.scala	1	guarded product helper, action or large script
 kvm_zfs_vm_provision.scala	5	guarded product helper, action or large script
-lustre_client.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
-lustre_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 magnum_single_node.scala	9	typed kind designed but not built (apt repository / download); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 magnum_teardown.scala	1	guarded product helper, action or large script
 manila_single_node.scala	6	guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo

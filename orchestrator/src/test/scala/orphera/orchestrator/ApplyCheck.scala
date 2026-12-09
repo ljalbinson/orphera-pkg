@@ -9989,6 +9989,23 @@ exit 3
       r6.lines.mkString("\n")
     )
 
+    val (u1, ru1) = runOn(whole ++ Map("ufw" -> "no"), net)
+    check(
+      "lnet: an active ufw that does not allow 988/tcp gets `ufw allow 988/tcp`, and nothing else changes",
+      u1.ranScripts == Vector("ufw allow 988/tcp >/dev/null") &&
+        ru1.report.changed,
+      u1.ranScripts.toString
+    )
+    val (u2, ru2) = runOn(whole ++ Map("ufw" -> "yes"), net)
+    val (u3, _) = runOn(
+      whole ++ Map("ufw" -> "no"),
+      lnetConfig("tcp0", "10.10.5.60", openPort = false)
+    )
+    check(
+      "lnet: ufw already allowing the port, or openPort off, changes nothing",
+      !ru2.report.changed && u2.ranScripts.isEmpty && u3.ranScripts.isEmpty
+    )
+
     val mnt = lustreMount("/mnt/lfs0", "10.10.5.60@tcp", "lfs0")
     check(
       "lustre mount: the id is the path",
@@ -10255,6 +10272,55 @@ exit 3
       "lustre target: mounted but labelled as another target is reported, not changed",
       rx7.report.failed && x7.ranScripts.isEmpty,
       rx7.lines.mkString("\n")
+    )
+    val gone3 = absentLustreTarget("ost3", dev, "lfs0")
+    val mountedHere = Map(
+      "device" -> "yes",
+      "resolved" -> "/dev/sdb",
+      "label" -> "lfs0-OST0003",
+      "sigs" -> "ldiskfs,",
+      "mounted" -> "yes",
+      "source" -> "/dev/sdb"
+    )
+    val (d1, rd1) = runOn(mountedHere, gone3)
+    check(
+      "absent lustre target: a mounted one is unmounted, then wiped and its mount point removed, in one step",
+      d1.ranScripts == Vector(
+        s"(umount '/lustre/lfs0-ost3' || umount -f '/lustre/lfs0-ost3') && wipefs -a -q '$dev'; rmdir -- '/lustre/lfs0-ost3' 2>/dev/null || true"
+      ) && rd1.report.changed,
+      d1.ranScripts.toString
+    )
+    val (d2, _) = runOn(
+      blank ++ Map("label" -> "lfs0-OST0003", "sigs" -> "ldiskfs,", "busy" -> "no"),
+      gone3
+    )
+    val (d3, rd3) = runOn(blank + ("busy" -> "no"), gone3)
+    check(
+      "absent lustre target: an unmounted one with signatures is wiped; a blank one is nothing to do",
+      d2.ranScripts.size == 1 && d2.ranScripts.head.startsWith("wipefs -a -q") &&
+        !d2.ranScripts.head.contains("umount") &&
+        d3.ranScripts.isEmpty && !rd3.report.changed,
+      d2.ranScripts.toString
+    )
+    val (d4, rd4) = runOn(
+      blank ++ Map("sigs" -> "ext4,", "busy" -> "yes"),
+      gone3
+    )
+    val (d5, rd5) = runOn(mountedHere + ("source" -> "/dev/sdc"), gone3)
+    val (d6, rd6) = runOn(mountedHere + ("device" -> "no"), gone3)
+    check(
+      "absent lustre target: a device mounted elsewhere, a path mounted from another device and a missing device are reported and nothing runs",
+      rd4.report.failed && d4.ranScripts.isEmpty &&
+        rd4.lines.mkString("\n").contains("mounted elsewhere") &&
+        rd5.report.failed && d5.ranScripts.isEmpty &&
+        rd6.report.failed && d6.ranScripts.isEmpty,
+      List(rd4, rd5, rd6).flatMap(_.lines).mkString("\n")
+    )
+    check(
+      "absent lustre target: it needs no MGS NID and a bad role is still named",
+      problemsOf(gone3).isEmpty &&
+        problemsOf(absentLustreTarget("x", dev, "lfs0"))
+          .exists(_.contains("mgt, mdtN or ostN"))
     )
     check(
       "lustre kinds: they have no typed read, so a Go agent reads them with the observe script",

@@ -299,7 +299,8 @@ object ApplyResource:
     * that holds `ip`, so that `<ip>@tcp` is one of the node's NIDs. Read: the
     * interface, the NIDs `lctl list_nids` shows, /etc/modprobe.d/lustre.conf,
     * whether /etc/lnet.conf holds the NID, whether lnet.service is enabled and,
-    * with `openPort` and firewalld running, whether port 988/tcp is open.
+    * with `openPort` and firewalld (or an active ufw) running, whether port
+    * 988/tcp is open.
     * Changed: the modprobe options written, the network added to the running
     * LNet (`lnetctl net add`), the running configuration saved to
     * /etc/lnet.conf, the unit enabled and the port opened. The Lustre packages
@@ -346,7 +347,9 @@ object ApplyResource:
     * signature or Lustre label is never formatted: the run fails naming the
     * device and what it holds. A target is not in /etc/fstab (the playbook that
     * builds the file system mounts them in an order a boot-time mount cannot
-    * keep).
+    * keep). Absent (`absentLustreTarget`): unmounted and its signatures wiped
+    * (`wipefs -a`); a device that is mounted from somewhere else, or at another
+    * path than the target's, is never touched.
     */
   final case class LustreTarget(
       role: String,
@@ -354,6 +357,7 @@ object ApplyResource:
       fsName: String,
       mgsNid: String,
       path: String,
+      present: Boolean = true,
       needs: List[String] = Nil,
       triggers: List[String] = Nil
   ) extends ApplyResource:
@@ -951,6 +955,22 @@ object Resources:
       else if role == "mgt" then "/lustre/mgs"
       else s"/lustre/$fsName-$role"
     LustreTarget(role, device, fsName, mgsNid, mp)
+
+  /** The target `role` on `device` unmounted and its signatures wiped (all
+    * data on it is lost). `fsName` names the default mount point. The device is
+    * only wiped when it is a block device that is not mounted anywhere else.
+    */
+  def absentLustreTarget(
+      role: String,
+      device: String,
+      fsName: String,
+      path: String = ""
+  ): ApplyResource =
+    val mp =
+      if path.nonEmpty then path
+      else if role == "mgt" then "/lustre/mgs"
+      else s"/lustre/$fsName-$role"
+    LustreTarget(role, device, fsName, "", mp, present = false)
 
   /** The Lustre mount at `path` unmounted (a dead one detached). */
   def absentLustreMount(path: String): ApplyResource =
@@ -6341,7 +6361,7 @@ object ApplyPlan:
           problems += s"${t.id}: the role is mgt, mdtN or ostN (N the index)"
         if !t.fsName.matches("[A-Za-z0-9_]{1,8}") then
           problems += s"${t.id}: a file system name is 1 to 8 letters, digits or _"
-        if t.role != "mgt" && !t.mgsNid.contains("@") then
+        if t.present && t.role != "mgt" && !t.mgsNid.contains("@") then
           problems += s"${t.id}: the MGS NID is like 10.0.0.1@tcp"
         if !t.device.startsWith("/dev/") then
           problems += s"${t.id}: the device is a path under /dev"
@@ -8795,6 +8815,7 @@ object Apply:
           val saved = kv.get("saved").contains("yes")
           val enabled = kv.getOrElse("enabled", "na")
           val fw = kv.getOrElse("firewall", "na")
+          val ufw = kv.getOrElse("ufw", "na")
           val parts = List(
             Option.when(!optionsOk)(
               (
@@ -8843,6 +8864,12 @@ object Apply:
                 Action.Shell(
                   s"firewall-cmd -q --permanent --add-port=$LnetPort/tcp && firewall-cmd -q --reload"
                 )
+              )
+            ),
+            Option.when(n.openPort && ufw == "no")(
+              (
+                s"port $LnetPort/tcp opened in ufw",
+                Action.Shell(s"ufw allow $LnetPort/tcp >/dev/null")
               )
             )
           ).flatten
@@ -8937,8 +8964,40 @@ object Apply:
         val mountIt = s"mkdir -p -- $mp && mount -t lustre $dev $mp"
         val mounted = kv.getOrElse("mounted", "")
         val resolved = kv.getOrElse("resolved", "")
+        val wipe = s"wipefs -a -q $dev; rmdir -- $mp 2>/dev/null || true"
         if kv.get("device").contains("no") then
           Left(s"${t.device} is not a block device: nothing done")
+        else if !t.present then
+          if mounted == "other" then
+            Left(
+              s"${t.path} is a mount point of something that is not Lustre: not changed"
+            )
+          else if mounted == "yes" && kv.getOrElse("source", "") != resolved
+          then
+            Left(
+              s"${t.path} is mounted from ${kv.getOrElse("source", "")}, not ${t.device} ($resolved): not changed"
+            )
+          else if mounted == "yes" then
+            Right(
+              Difference(
+                List("unmounted", "wiped"),
+                List(
+                  Action.Shell(
+                    s"(umount $mp || umount -f $mp) && $wipe"
+                  )
+                ),
+                Nil
+              )
+            )
+          else if mounted != "no" then
+            Left(s"unexpected state: ${kv.mkString(" ")}")
+          else if kv.get("busy").contains("yes") then
+            Left(
+              s"${t.device} ($resolved) is mounted elsewhere: not wiped"
+            )
+          else if sigs == "-" then Right(NoDifference)
+          else
+            Right(Difference(List("wiped"), List(Action.Shell(wipe)), Nil))
         else if mounted == "other" then
           Left(
             s"${t.path} is a mount point of something that is not Lustre: not changed"
@@ -9488,7 +9547,10 @@ object Apply:
          |elif systemctl is-enabled -q lnet.service 2>/dev/null; then echo enabled=yes; else echo enabled=no; fi
          |if systemctl is-active -q firewalld 2>/dev/null; then
          |  if firewall-cmd --permanent --query-port=$LnetPort/tcp >/dev/null 2>&1; then echo firewall=yes; else echo firewall=no; fi
-         |else echo firewall=na; fi""".stripMargin
+         |else echo firewall=na; fi
+         |if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+         |  if ufw status | grep -qE '^$LnetPort/tcp +ALLOW'; then echo ufw=yes; else echo ufw=no; fi
+         |else echo ufw=na; fi""".stripMargin
     def lustreMountObs(i: Int, m: ApplyResource.LustreMount): String =
       val p = quote(m.path)
       s"""echo '$Marker$i'
@@ -9518,7 +9580,10 @@ object Apply:
          |  echo mounted=yes
          |  echo "source=$$(readlink -f "$${M%% *}")"
          |elif mountpoint -q "$$P" 2>/dev/null; then echo mounted=other
-         |else echo mounted=no; fi""".stripMargin
+         |else
+         |  echo mounted=no
+         |  if [ -n "$$R" ] && grep -q "^$$R " /proc/mounts 2>/dev/null; then echo busy=yes; else echo busy=no; fi
+         |fi""".stripMargin
     def sqlObs(i: Int, d: ApplyResource.SqlDatabase): String =
       if d.userOnly && d.present then
         val checks = d.hosts
