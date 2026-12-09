@@ -295,6 +295,48 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** LNet on a Lustre node: the TCP network `net` (`tcp0`) on the interface
+    * that holds `ip`, so that `<ip>@tcp` is one of the node's NIDs. Read: the
+    * interface, the NIDs `lctl list_nids` shows, /etc/modprobe.d/lustre.conf,
+    * whether /etc/lnet.conf holds the NID, whether lnet.service is enabled and,
+    * with `openPort` and firewalld running, whether port 988/tcp is open.
+    * Changed: the modprobe options written, the network added to the running
+    * LNet (`lnetctl net add`), the running configuration saved to
+    * /etc/lnet.conf, the unit enabled and the port opened. The Lustre packages
+    * and kernel are not this resource's concern.
+    */
+  final case class LnetConfig(
+      net: String,
+      ip: String,
+      openPort: Boolean,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"lnet[$net $ip]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
+  /** A Lustre client mount of `mgsNid:/fsName` at `path`, present or gone. It
+    * is not in /etc/fstab (the file system is mounted by the playbook that
+    * builds it, in an order a boot-time mount cannot keep). A mount whose root
+    * cannot be read within 15 s is dead (the client was evicted, or the file
+    * system was rebuilt under it) and is detached with `umount -l` and mounted
+    * again. A path that is mounted from another source, or is another kind of
+    * mount, is reported and left alone.
+    */
+  final case class LustreMount(
+      path: String,
+      mgsNid: String,
+      fsName: String,
+      options: String,
+      present: Boolean,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"lustre_mount[$path]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A RabbitMQ vhost and its user on the broker that runs as the container
     * `rabbitmq` on the node, present (the vhost made, the user given `password`
     * and full permissions on it) or gone. The agent runs `rabbitmqctl` itself
@@ -846,6 +888,31 @@ object Resources:
   /** The mount unmounted and its fstab entry removed. */
   def absentMount(path: String): ApplyResource =
     Mount(path, "", "", "", None, present = false)
+
+  /** LNet on `net` (`tcp0`) on the interface that holds `ip`; `openPort` opens
+    * 988/tcp when firewalld runs.
+    */
+  def lnetConfig(
+      net: String,
+      ip: String,
+      openPort: Boolean = true
+  ): ApplyResource =
+    LnetConfig(net, ip, openPort)
+
+  /** The Lustre file system `fsName` of the MGS `mgsNid` (`10.0.0.1@tcp`)
+    * mounted at `path`; a dead mount is detached and mounted again.
+    */
+  def lustreMount(
+      path: String,
+      mgsNid: String,
+      fsName: String,
+      options: String = ""
+  ): ApplyResource =
+    LustreMount(path, mgsNid, fsName, options, present = true)
+
+  /** The Lustre mount at `path` unmounted (a dead one detached). */
+  def absentLustreMount(path: String): ApplyResource =
+    LustreMount(path, "", "", "", present = false)
 
   /** A shell command (`sh -c`), made by `Command`. `label` names it in the plan
     * and in `after`/`notifies`, so it must be unique within a description.
@@ -6221,6 +6288,22 @@ object ApplyPlan:
             _.exists(_.isWhitespace)
           )
         then problems += s"${m.id}: no whitespace in an fstab field"
+      case n: ApplyResource.LnetConfig =>
+        if !n.net.matches("tcp[0-9]*") then
+          problems += s"${n.id}: the network must be tcp or tcpN (LNet here is TCP only)"
+        if !n.ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") then
+          problems += s"${n.id}: the address must be an IPv4 address"
+      case m: ApplyResource.LustreMount =>
+        checkPath(m.id, m.path)
+        if m.present then
+          if m.mgsNid.isEmpty || !m.mgsNid.contains("@") then
+            problems += s"${m.id}: the MGS NID is like 10.0.0.1@tcp"
+          if !m.fsName.matches("[A-Za-z0-9_-]{1,8}") then
+            problems += s"${m.id}: a file system name is 1 to 8 letters, digits, - or _"
+        if List(m.path, m.mgsNid, m.options).exists(
+            _.exists(c => c.isWhitespace || c == '\'' || c == '"')
+          )
+        then problems += s"${m.id}: no whitespace or quotes in the path, NID or options"
       case c: ApplyResource.ContainerAbsent =>
         if c.container.isEmpty then problems += s"${c.id}: no container"
       case c: ApplyResource.ContainerImages =>
@@ -7247,6 +7330,8 @@ object Apply:
           case l: LineInFile             => IO.pure(compareLine(l, seen))
           case k: AuthorizedKey          => IO.pure(compareKey(k, seen))
           case m: Mount                  => IO.pure(compareMount(m, seen))
+          case n: LnetConfig             => IO.pure(compareLnet(n, seen))
+          case m: LustreMount            => IO.pure(compareLustreMount(m, seen))
           case d: SqlDatabase            => IO.pure(compareSql(d, seen))
           case a: RabbitAccount          => IO.pure(compareRabbit(a, seen))
           case k: KeystoneEntries        => IO.pure(compareKeystone(k, seen))
@@ -8624,6 +8709,132 @@ object Apply:
           done(List(fstabPart, mountPart).flatten)
       case other => Left(s"unexpected state: $other")
 
+  /** The NID suffix of a network: `tcp0` is `@tcp`, `tcp1` is `@tcp1`. */
+  private[orchestrator] def nidOf(net: String, ip: String): String =
+    s"$ip@${if net.endsWith("0") && net.length == 4 then net.dropRight(1) else net}"
+
+  private val LnetModprobeFile = "/etc/modprobe.d/lustre.conf"
+  private val LnetPort = 988
+
+  private def compareLnet(
+      n: ApplyResource.LnetConfig,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) =>
+        val iface = kv.getOrElse("iface", "")
+        if iface.isEmpty then Left(s"no interface has ${n.ip}")
+        else if !iface.matches("[A-Za-z0-9_.:@-]+") then
+          Left(s"the interface name '$iface' is not one this resource accepts")
+        else
+          val nid = nidOf(n.net, n.ip)
+          val wantedOptions = s"""options lnet networks="${n.net}($iface)""""
+          val optionsOk = kv.get("options").contains("yes")
+          val running = kv.getOrElse("nids", "").split(",").contains(nid)
+          val saved = kv.get("saved").contains("yes")
+          val enabled = kv.getOrElse("enabled", "na")
+          val fw = kv.getOrElse("firewall", "na")
+          val parts = List(
+            Option.when(!optionsOk)(
+              (
+                s"options written to $LnetModprobeFile",
+                Action.Write(
+                  LnetModprobeFile,
+                  wantedOptions + "\n",
+                  "",
+                  "",
+                  Mode0644,
+                  "",
+                  true
+                )
+              )
+            ),
+            Option.when(!running)(
+              (
+                s"$nid added on $iface",
+                Action.Shell(
+                  s"""set -e
+                     |modprobe lnet
+                     |lnetctl lnet configure 2>/dev/null || true
+                     |lnetctl net del --net ${quote(n.net)} 2>/dev/null || true
+                     |lnetctl net add --net ${quote(n.net)} --if ${quote(iface)}
+                     |lctl list_nids | grep -qx ${quote(nid)}""".stripMargin
+                )
+              )
+            ),
+            Option.when(!running || !saved)(
+              (
+                "running configuration saved to /etc/lnet.conf",
+                Action.Shell(
+                  "set -e; lnetctl export --backup > /etc/lnet.conf.new && mv /etc/lnet.conf.new /etc/lnet.conf"
+                )
+              )
+            ),
+            Option.when(enabled == "no")(
+              ("lnet.service enabled", Action.Shell("systemctl enable -q lnet.service"))
+            ),
+            Option.when(n.openPort && fw == "no")(
+              (
+                s"port $LnetPort/tcp opened in firewalld",
+                Action.Shell(
+                  s"firewall-cmd -q --permanent --add-port=$LnetPort/tcp && firewall-cmd -q --reload"
+                )
+              )
+            )
+          ).flatten
+          if parts.isEmpty then Right(NoDifference)
+          else Right(Difference(parts.map(_._1), parts.map(_._2), Nil))
+      case other => Left(s"unexpected state: $other")
+
+  private def compareLustreMount(
+      m: ApplyResource.LustreMount,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) =>
+        val state = kv.getOrElse("mounted", "")
+        val alive = kv.get("alive").contains("yes")
+        val p = quote(m.path)
+        val detach = s"umount -l $p"
+        if !m.present then
+          state match
+            case "yes" =>
+              Right(
+                Difference(
+                  List(if alive then "unmounted" else "dead mount detached"),
+                  List(Action.Shell(if alive then s"umount $p" else detach)),
+                  Nil
+                )
+              )
+            case "no" | "other" => Right(NoDifference)
+            case _              => Left(s"unexpected state: ${kv.mkString(" ")}")
+        else
+          val source = s"${m.mgsNid}:/${m.fsName}"
+          val opts = if m.options.isEmpty then "" else s"-o ${quote(m.options)} "
+          val mountIt = s"mkdir -p -- $p && mount -t lustre $opts${quote(source)} $p"
+          state match
+            case "other" =>
+              Left(s"${m.path} is a mount point of something that is not Lustre: not changed")
+            case "yes" if kv.getOrElse("source", "") != source =>
+              Left(
+                s"${m.path} is mounted from ${kv.getOrElse("source", "")}, not $source: not changed (unmount it first)"
+              )
+            case "yes" if alive => Right(NoDifference)
+            case "yes" =>
+              Right(
+                Difference(
+                  List("dead mount detached and mounted again"),
+                  List(Action.Shell(s"$detach && $mountIt")),
+                  Nil
+                )
+              )
+            case "no" =>
+              Right(
+                Difference(List("mounted"), List(Action.Shell(mountIt)), Nil)
+              )
+            case _ => Left(s"unexpected state: ${kv.mkString(" ")}")
+      case other => Left(s"unexpected state: $other")
+
   /** Applies `plan` to `target` (with `check`: only reads and compares),
     * printing each resource's line through `say`, and returns the report. A
     * resource whose `after` or notifying resource failed is skipped; with
@@ -8854,6 +9065,7 @@ object Apply:
                                   case c: ApplyResource.Command     => c.timeout
                                   case _: ApplyResource.Package     => 900
                                   case _: ApplyResource.SqlDatabase => 300
+                                  case _: ApplyResource.LustreMount => 300
                                   case c: ApplyResource.ContainerImages =>
                                     c.timeout
                                   case k: ApplyResource.KeystoneEntries =>
@@ -9114,6 +9326,35 @@ object Apply:
          |if mountpoint -q ${quote(
           m.path
         )} 2>/dev/null; then echo mounted=yes; else echo mounted=no; fi""".stripMargin
+    def lnetObs(i: Int, n: ApplyResource.LnetConfig): String =
+      val nid = nidOf(n.net, n.ip)
+      s"""echo '$Marker$i'
+         |IF=$$(ip -o -4 addr show 2>/dev/null | awk -v ip=${quote(
+          n.ip
+        )} '{ split($$4, a, "/"); if (a[1] == ip) print $$2 }' | head -1)
+         |echo "iface=$$IF"
+         |echo "nids=$$(lctl list_nids 2>/dev/null | tr '\\n' ',')"
+         |W=$$(printf 'options lnet networks="%s(%s)"' ${quote(n.net)} "$$IF")
+         |if [ -n "$$IF" ] && [ "$$(cat $LnetModprobeFile 2>/dev/null)" = "$$W" ]; then echo options=yes; else echo options=no; fi
+         |if grep -qF -- ${quote(
+          nid
+        )} /etc/lnet.conf 2>/dev/null; then echo saved=yes; else echo saved=no; fi
+         |if ! systemctl cat lnet.service >/dev/null 2>&1; then echo enabled=na
+         |elif systemctl is-enabled -q lnet.service 2>/dev/null; then echo enabled=yes; else echo enabled=no; fi
+         |if systemctl is-active -q firewalld 2>/dev/null; then
+         |  if firewall-cmd --permanent --query-port=$LnetPort/tcp >/dev/null 2>&1; then echo firewall=yes; else echo firewall=no; fi
+         |else echo firewall=na; fi""".stripMargin
+    def lustreMountObs(i: Int, m: ApplyResource.LustreMount): String =
+      val p = quote(m.path)
+      s"""echo '$Marker$i'
+         |P=$p
+         |M=$$(grep -F " $$P lustre " /proc/mounts 2>/dev/null | head -1)
+         |if [ -n "$$M" ]; then
+         |  echo mounted=yes
+         |  echo "source=$${M%% *}"
+         |  if timeout 15 stat -t "$$P" >/dev/null 2>&1; then echo alive=yes; else echo alive=no; fi
+         |elif mountpoint -q "$$P" 2>/dev/null; then echo mounted=other
+         |else echo mounted=no; fi""".stripMargin
     def sqlObs(i: Int, d: ApplyResource.SqlDatabase): String =
       if d.userOnly && d.present then
         val checks = d.hosts
@@ -9239,6 +9480,8 @@ object Apply:
       case (i, l: ApplyResource.LineInFile)             => lineObs(i, l)
       case (i, k: ApplyResource.AuthorizedKey)          => keyObs(i, k)
       case (i, m: ApplyResource.Mount)                  => mountObs(i, m)
+      case (i, n: ApplyResource.LnetConfig)             => lnetObs(i, n)
+      case (i, m: ApplyResource.LustreMount)            => lustreMountObs(i, m)
       case (i, d: ApplyResource.SqlDatabase)            => sqlObs(i, d)
       case (i, a: ApplyResource.RabbitAccount)          => rabbitObs(i, a)
       case (i, k: ApplyResource.KeystoneEntries)        => keystoneObs(i, k)
@@ -9415,6 +9658,7 @@ object Apply:
     case c: ApplyResource.ContainerImages =>
       Some(Probe("container_images", c.images.mkString(",")))
     case _: ApplyResource.SystemdReload   => None
+    case _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount => None
     case k: ApplyResource.KeystoneEntries =>
       Some(
         if k.present then
@@ -9715,6 +9959,7 @@ object Apply:
           case _: ApplyResource.Sysctl | _: ApplyResource.KernelModule |
               _: ApplyResource.LineInFile | _: ApplyResource.AuthorizedKey |
               _: ApplyResource.Mount | _: ApplyResource.SqlDatabase |
+              _: ApplyResource.LnetConfig | _: ApplyResource.LustreMount |
               _: ApplyResource.RabbitAccount |
               _: ApplyResource.KeystoneEntries |
               _: ApplyResource.OpenstackFlavor |

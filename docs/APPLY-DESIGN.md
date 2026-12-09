@@ -108,6 +108,8 @@ write for part of a node.
 | `line` | path and line | a line present (replacing the first match of a pattern) or absent | `awk` counts of equal and matching lines |
 | `authorized_key` | user and key | a public key present or absent | `awk` on the user's `authorized_keys` |
 | `mount` | path | the fstab entry, mounted or not | `/etc/fstab`, `mountpoint` |
+| `lnet` | network and address | the TCP network on the interface that holds the address: the modprobe options file, the network in the running LNet, `/etc/lnet.conf`, `lnet.service` enabled, port 988/tcp open when firewalld runs | the observe script: `ip`, `lctl list_nids`, the files, `systemctl`, `firewall-cmd` |
+| `lustre_mount` | path | a Lustre client mount of `<MGS NID>:/<fsname>`, not in fstab; a dead mount (root unreadable in 15 s) is detached with `umount -l` and mounted again; another source or another file system at the path is reported and left alone. Absent: unmounted | the observe script: `/proc/mounts`, `stat` with a timeout, `mountpoint` |
 | `command` | a label | a shell command, guarded by `onlyIf` / `unless` (a command whose exit code decides) or `creates` (a path), or run only when notified (`onChangeOnly`) | runs the guard |
 
 `command` is the way out for anything without a kind of its own, but it must say when it is needed: an
