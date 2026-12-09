@@ -8914,6 +8914,9 @@ object Apply:
       val n = f"${t.role.drop(3).toInt}%04x"
       List(s"${t.fsName}-$kind$n", s"${t.fsName}:$kind$n")
 
+  private def wantLabel(t: ApplyResource.LustreTarget): String =
+    targetLabels(t).headOption.getOrElse("")
+
   private[orchestrator] def mkfsArgs(t: ApplyResource.LustreTarget): String =
     if t.role == "mgt" then "--mgs"
     else
@@ -8947,7 +8950,7 @@ object Apply:
           if targetLabels(t).contains(label) then Right(NoDifference)
           else
             Left(
-              s"${t.device} is mounted at ${t.path} but is labelled '$label', not ${targetLabels(t).head}: not changed"
+              s"${t.device} is mounted at ${t.path} but is labelled '$label', not ${wantLabel(t)}: not changed"
             )
         else if mounted != "no" then
           Left(s"unexpected state: ${kv.mkString(" ")}")
@@ -8955,12 +8958,12 @@ object Apply:
           Right(Difference(List("mounted"), List(Action.Shell(mountIt)), Nil))
         else if sigs != "-" then
           Left(
-            s"${t.device} already holds ${sigs.stripSuffix(",")} (label '${if label == "-" then "" else label}'), not ${targetLabels(t).head}: not formatted. Wipe it first (lustre_teardown.scala wipes the listed disks)"
+            s"${t.device} already holds ${sigs.stripSuffix(",")} (label '${if label == "-" then "" else label}'), not ${wantLabel(t)}: not formatted. Wipe it first (lustre_teardown.scala wipes the listed disks)"
           )
         else
           Right(
             Difference(
-              List(s"formatted (${targetLabels(t).head})", "mounted"),
+              List(s"formatted (${wantLabel(t)})", "mounted"),
               List(
                 Action.Shell(
                   s"mkfs.lustre ${mkfsArgs(t)} $dev && $mountIt"
