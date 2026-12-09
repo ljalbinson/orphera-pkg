@@ -9905,7 +9905,7 @@ exit 3
       !r0.report.changed && !r0.report.failed && t0.ranScripts.isEmpty && t0.files.isEmpty,
       r0.lines.mkString("\n")
     )
-    val (t1, r1) = runOn(
+    val (t1, _) = runOn(
       Map("iface" -> "ens3", "nids" -> "", "options" -> "no", "saved" -> "no", "enabled" -> "no", "firewall" -> "no"),
       net
     )
