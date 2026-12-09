@@ -55,7 +55,7 @@ grep -q "orphera secrets get prod/keystone/admin" "$RC";                        
 openssl x509 -in "$CA" -noout -subject 2>&1 | grep -q prod-test-ca;                       ok "the CA file is the certificate from the secret" $? "$(cat "$CA")"
 
 # what sourcing does, in a clean shell
-res=$(env -i HOME="$T/home" PATH="/usr/bin:/bin:$T/bin" bash -c "before=\$PATH; . '$RC'; echo \"url=\$OS_AUTH_URL user=\$OS_USERNAME pw=\$OS_PASSWORD ca=\$OS_CACERT project=\$OS_PROJECT_NAME\"; echo \"path=\${PATH%%:*}\"; deactivate-openstack; echo \"after=\${OS_PASSWORD:-unset} \${OS_AUTH_URL:-unset} samepath=\$([ \"\$PATH\" = \"\$before\" ] && echo yes || echo no) fn=\$(type -t deactivate-openstack || echo gone)\"")
+res=$(env -i HOME="$T/home" PATH="$T/bin:/usr/bin:/bin" bash -c "before=\$PATH; . '$RC'; echo \"url=\$OS_AUTH_URL user=\$OS_USERNAME pw=\$OS_PASSWORD ca=\$OS_CACERT project=\$OS_PROJECT_NAME\"; echo \"path=\${PATH%%:*}\"; deactivate-openstack; echo \"after=\${OS_PASSWORD:-unset} \${OS_AUTH_URL:-unset} samepath=\$([ \"\$PATH\" = \"\$before\" ] && echo yes || echo no) fn=\$(type -t deactivate-openstack || echo gone)\"")
 [[ $res == *"url=$SITE_URL user=admin pw=s3cret-admin-pw ca=$CA project=admin"* ]];       ok "sourcing sets the variables" $? "$res"
 [[ $res == *"path=$T/venv/bin"* ]];                                                       ok "sourcing puts the client first on the PATH" $? "$res"
 [[ $res == *"after=unset unset samepath=yes fn=gone"* ]];                                ok "deactivate-openstack undoes all of it" $? "$res"
