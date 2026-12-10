@@ -796,7 +796,8 @@ _prod_build_steps() {
   echo "${steps:-vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi magnum e2e}"
 }
 
-# The scripts of utils/ that start and check the prod cloud, and the two that select nodes.
+# The scripts of utils/ that start and check the prod cloud, stop and start the lab stacks (Slurm, Kafka, Lustre),
+# and the two that select nodes.
 _prod_script_completions() {
   local cur prev words cword
   _init_completion || return
@@ -805,6 +806,7 @@ _prod_script_completions() {
   case "$prev" in
     --from|--only) COMPREPLY=($(compgen -W "$(_prod_build_steps "${words[0]}")" -- "$cur")); return 0 ;;
     --bootstrap) COMPREPLY=($(compgen -W "$(_prod_control_nodes)" -- "$cur")); return 0 ;;
+    --stacks) _vm_complete_list "$cur" slurm kafka lustre; return 0 ;;
     --image|-I|--inventory) _filedir; return 0 ;;
     --network|--count|--timeout) COMPREPLY=(); return 0 ;;
     --nodes|--exclude-nodes) _orphera_complete_nodelist "$cur"; return 0 ;;
@@ -816,10 +818,13 @@ _prod_script_completions() {
     prod-startup) opts="--yes --start-vms --bootstrap" ;;
     prod-shutdown) opts="--yes --poweroff --allow-instances" ;;
     prod-cloud-test) opts="--image --network --keep" ;;
+    lab-shutdown) opts="--yes --poweroff --stacks --allow-jobs" ;;
+    lab-startup) opts="--yes --start-vms --stacks" ;;
     sync-never-reboot) opts="--apply --prune -I --inventory" ;;
     fping-nodes) opts="--nodes --node-groups --exclude-nodes --count --timeout --alive --unreachable --cluster-ip" ;;
   esac
   COMPREPLY=($(compgen -W "$opts --help" -- "$cur"))
 }
 complete -F _prod_script_completions $(_vm_names prod-build) $(_vm_names prod-startup) $(_vm_names prod-shutdown) \
-  $(_vm_names prod-cloud-test) $(_vm_names sync-never-reboot) $(_vm_names fping-nodes)
+  $(_vm_names prod-cloud-test) $(_vm_names lab-shutdown) $(_vm_names lab-startup) $(_vm_names sync-never-reboot) \
+  $(_vm_names fping-nodes)

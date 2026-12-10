@@ -101,6 +101,11 @@ eq "prod-build.sh: steps read from the script that was typed" "$(p "$tmp/prod-bu
 eq "prod-build.sh: not found: the built-in steps" "$(cd "$tmp" && PATH=/usr/bin:/bin p 'nonesuch/prod-build.sh --only e')" "e2e"
 has "prod-startup.sh: the options" "$(p 'utils/prod-startup.sh --')" --yes --start-vms --bootstrap
 has "prod-shutdown.sh: the options" "$(p 'utils/prod-shutdown.sh --')" --yes --poweroff --allow-instances
+has "lab-shutdown.sh: the options" "$(p 'utils/lab-shutdown.sh --')" --yes --poweroff --stacks --allow-jobs
+has "lab-startup.sh: the options" "$(p 'utils/lab-startup.sh --')" --yes --start-vms --stacks
+eq "lab-shutdown.sh --stacks: the stacks" "$(p 'utils/lab-shutdown.sh --stacks ')" "slurm kafka lustre"
+eq "lab-startup.sh --stacks: by prefix" "$(p 'utils/lab-startup.sh --stacks ku')" ""
+eq "lab-startup.sh --stacks: a second stack, the first not offered again" "$(p 'utils/lab-startup.sh --stacks lustre,')" "lustre,slurm lustre,kafka"
 has "prod-cloud-test.sh: the options" "$(p 'utils/prod-cloud-test.sh --')" --image --network --keep
 has "sync-never-reboot.sh: the options" "$(p 'utils/sync-never-reboot.sh -')" --apply --prune -I
 has "fping-nodes.sh: the options" "$(p 'utils/fping-nodes.sh --')" --nodes --node-groups --exclude-nodes --count --alive --unreachable --cluster-ip
