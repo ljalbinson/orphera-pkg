@@ -72,7 +72,8 @@ object ipa_client extends OrpheraApply:
   def describe(target: Node): List[ApplyResource] =
     val node = target.name
     val fqdn = s"$node.$domain"
-    val servers = (server :: replicas).map(s => s"--server=$s.$domain").mkString(" ")
+    val servers =
+      (server :: replicas).map(s => s"--server=$s.$domain").mkString(" ")
     val ubuntu = ubuntuClients.contains(node)
 
     val packages =
