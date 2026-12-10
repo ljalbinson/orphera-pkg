@@ -37,14 +37,23 @@ import orphera.orchestrator.*
 // binary path (/usr/bin/patroni) and the repository RPM address are from the PGDG documentation, not confirmed
 // on the nodes.
 //
-// Environment: PG_NODES (default pg0 pg1 pg2), PG_MAJOR (default 16), PG_CLUSTER (the Patroni scope, default
+// Settings: config/pg-site.env (the file PG_SITE names), or the same names in the environment, which win:
+// PG_NODES (default pg0 pg1 pg2), PG_MAJOR (default 16), PG_CLUSTER (the Patroni scope, default
 // pgcluster), PG_NETWORK (the network that may connect, in pg_hba.conf, default 10.10.1.0/24), PG_SHARED_BUFFERS
 // (default 1GB), PG_SECRET_PREFIX (default pg), ETCD_VERSION (default v3.5.21).
 object pg_cluster extends OrpheraApply:
   import Resources.*
 
+  // config/pg-site.env (or the file $PG_SITE names), shared with the other pg manifest and the test; a variable
+  // of the same name in the environment wins, and a key the file does not have takes the default given here.
+  private val site = SiteFile.load("pg-site.env", "PG_SITE")
   private def env(key: String, default: String): String =
-    sys.env.get(key).map(_.trim).filter(_.nonEmpty).getOrElse(default)
+    sys.env
+      .get(key)
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .orElse(site.get(key).map(_.trim).filter(_.nonEmpty))
+      .getOrElse(default)
 
   private val allNodes =
     env("PG_NODES", "pg0 pg1 pg2").split("[ ,]+").toList.filter(_.nonEmpty)

@@ -24,7 +24,8 @@
 # the secret store (`orphera secrets init`), and the nodes reach the Rocky, EPEL and PostgreSQL (PGDG) repositories
 # and github.com (etcd).
 #
-# Environment (as for the manifests): PG_NODES, PG_MAJOR, PG_VIP, PG_CLUSTER, PG_SECRET_PREFIX.
+# Settings (as for the manifests): config/pg-site.env, or the same names in the environment, which win: PG_NODES,
+# PG_MAJOR, PG_VIP, PG_CLUSTER, PG_SECRET_PREFIX.
 #
 # Run from scala0, in orphera-pkg:   manifests/test_pg.sh
 # Exit code: 0 if every assertion passes, 1 otherwise.
@@ -33,6 +34,16 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
+# The settings: config/pg-site.env (or the file PG_SITE names, in the config directory ORPHERA_CONFIG_DIR); a variable
+# already in the environment wins over the file, as it does in the manifests.
+SITE="${PG_SITE:-${ORPHERA_CONFIG_DIR:-config}/pg-site.env}"
+if [ -r "$SITE" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in ''|'#'*|*[!A-Z0-9_]*) continue ;; esac
+    v="${v%\"}"; v="${v#\"}"
+    [ -n "${!k:-}" ] || export "$k=$v"
+  done < "$SITE"
+fi
 NODES="${PG_NODES:-pg0 pg1 pg2}"
 NODES="${NODES//,/ }"
 MAJOR="${PG_MAJOR:-16}"

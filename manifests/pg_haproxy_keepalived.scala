@@ -28,14 +28,23 @@ import orphera.orchestrator.*
 //
 // Test with manifests/test_pg.sh. Not compiled or run where this was written.
 //
-// Environment: PG_NODES (default pg0 pg1 pg2), PG_VIP (default 10.10.1.63), PG_NETWORK (the network the VIP is on,
+// Settings: config/pg-site.env (the file PG_SITE names), or the same names in the environment, which win:
+// PG_NODES (default pg0 pg1 pg2), PG_VIP (default 10.10.1.63), PG_NETWORK (the network the VIP is on,
 // default 10.10.1.0/24: only its prefix length is used, for the VIP's mask), PG_VRID (the VRRP router id, default
 // 63), PG_SECRET_PREFIX (default pg).
 object pg_haproxy_keepalived extends OrpheraApply:
   import Resources.*
 
+  // config/pg-site.env (or the file $PG_SITE names), shared with the other pg manifest and the test; a variable
+  // of the same name in the environment wins, and a key the file does not have takes the default given here.
+  private val site = SiteFile.load("pg-site.env", "PG_SITE")
   private def env(key: String, default: String): String =
-    sys.env.get(key).map(_.trim).filter(_.nonEmpty).getOrElse(default)
+    sys.env
+      .get(key)
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .orElse(site.get(key).map(_.trim).filter(_.nonEmpty))
+      .getOrElse(default)
 
   private val allNodes =
     env("PG_NODES", "pg0 pg1 pg2").split("[ ,]+").toList.filter(_.nonEmpty)
