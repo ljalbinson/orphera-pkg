@@ -222,7 +222,7 @@ object pg_cluster extends OrpheraApply:
       "switch off the distribution's postgresql module",
       "dnf -qy module disable postgresql",
       unless =
-        "dnf module list --disabled postgresql 2>/dev/null | grep -qi postgresql",
+        "dnf -q module list --disabled postgresql 2>/dev/null | grep -q '^postgresql[[:space:]]'",
       timeout = 180
     ).after(pgdg)
     val server = pkg(s"postgresql$major-server").after(module)
