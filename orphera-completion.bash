@@ -814,7 +814,7 @@ _prod_script_completions() {
   case "$prev" in
     --from|--only) COMPREPLY=($(compgen -W "$(_prod_build_steps "${words[0]}")" -- "$cur")); return 0 ;;
     --bootstrap) COMPREPLY=($(compgen -W "$(_prod_control_nodes)" -- "$cur")); return 0 ;;
-    --stacks) _vm_complete_list "$cur" slurm kafka lustre; return 0 ;;
+    --stacks) _vm_complete_list "$cur" slurm kafka lustre postgres; return 0 ;;
     --image|-I|--inventory) _filedir; return 0 ;;
     --network|--count|--timeout) COMPREPLY=(); return 0 ;;
     --nodes|--exclude-nodes) _orphera_complete_nodelist "$cur"; return 0 ;;

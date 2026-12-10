@@ -6,12 +6,14 @@
 #     stand-in `findmnt`, `blkid` and `umount`: each kind unmounts only its own targets (the OSTs; every MDT but
 #     MDT0000; MDT0000; the MGS), client mounts are never touched by the target scripts and only they are touched by
 #     the client script, and a mount that will not unmount fails the script;
-#   - the dry runs list the stages in the order the design needs (Slurm, Kafka, Lustre clients, OSTs, MDT1, MDT0, MGS
-#     going down; the reverse coming up), --stacks narrows them, bad options are refused;
+#   - the dry runs list the stages in the order the design needs (Slurm, Kafka, PostgreSQL, Lustre clients, OSTs, MDT1,
+#     MDT0, MGS going down; the reverse coming up), --stacks narrows them, bad options are refused;
 #   - --yes runs against a stand-in `orphera` that records what it is asked and plays the nodes: the order of the
 #     calls, nodes that are off being skipped, running jobs refusing the shutdown (and --allow-jobs going on), Lustre
 #     refusing to stop under a running Slurm, the power-off order, a Lustre server that is off stopping the start,
 #     the clients handed to lustre_cluster_script.scala, a node Slurm has down being resumed.
+#   - the PostgreSQL scripts (stop Patroni only where /replica answers 200, no postgres process left, the wait for one
+#     leader and every replica in sync) run against stand-in `curl`, `systemctl`, `pgrep` and `sleep`.
 # The output of every command that is meant to fail is captured and asserted on; nothing is printed for it.
 #
 #   utils/test-lab-power.sh
@@ -78,16 +80,21 @@ out=$(STUB_BUSY=/mnt/lfs0 PATH="$T/bin:$PATH" sh -c "$LAB_UMOUNT_CLIENTS" 2>&1);
 # --- 2. the dry runs
 down=$("$repo/utils/lab-shutdown.sh" 2>&1); echo "$down" > "$T/down"
 order "$T/down" "stage: Slurm: no running jobs" "stage: Slurm compute nodes (lu1,lu2,lu3)" "stage: Slurm controller" \
-  "stage: Kafka on kf2" "stage: Kafka on kf1" "stage: Kafka on kf0" "stage: Lustre clients" \
-  "stage: Lustre targets: the OSTs" "stage: Lustre targets: every MDT but MDT0000" "stage: Lustre targets: MDT0000" "stage: Lustre targets: the MGS"; ok "shutdown dry run: Slurm, Kafka (kf2 first), clients, OSTs, MDT1, MDT0, MGS" $? "$down"
+  "stage: Kafka on kf2" "stage: Kafka on kf1" "stage: Kafka on kf0" "stage: PostgreSQL client access" \
+  "stage: PostgreSQL: Patroni on the replicas" "stage: PostgreSQL: Patroni on the leader" "stage: PostgreSQL: no postgres process" "stage: PostgreSQL: etcd" \
+  "stage: Lustre clients" \
+  "stage: Lustre targets: the OSTs" "stage: Lustre targets: every MDT but MDT0000" "stage: Lustre targets: MDT0000" "stage: Lustre targets: the MGS"; ok "shutdown dry run: Slurm, Kafka (kf2 first), PostgreSQL, clients, OSTs, MDT1, MDT0, MGS" $? "$down"
 [[ $down == *"dry run: nothing was stopped"* ]]; ok "shutdown dry run says nothing was stopped" $? "$down"
 up=$("$repo/utils/lab-startup.sh" --start-vms 2>&1); echo "$up" > "$T/up"
 order "$T/up" "stage: start the VMs" "stage: Lustre: every server answers" "lustre_cluster_script.scala (modules" "lustre_client.scala for the Ubuntu" \
-  "stage: Kafka (kf0,kf1,kf2)" "stage: Slurm: /mnt/lfs0 is mounted" "stage: munge" "stage: Slurm controller" "stage: Slurm compute nodes" "stage: Slurm: every compute node is idle"; ok "startup dry run: VMs, Lustre, Kafka, Slurm (controller, then compute)" $? "$up"
+  "stage: Kafka (kf0,kf1,kf2)" "stage: PostgreSQL: etcd (pg0,pg1,pg2)" "stage: PostgreSQL: etcd answers" "stage: PostgreSQL: Patroni (pg0,pg1,pg2)" \
+  "stage: PostgreSQL: one leader" "stage: PostgreSQL client access" "stage: Slurm: /mnt/lfs0 is mounted" "stage: munge" "stage: Slurm controller" "stage: Slurm compute nodes" "stage: Slurm: every compute node is idle"; ok "startup dry run: VMs, Lustre, Kafka, PostgreSQL, Slurm (controller, then compute)" $? "$up"
 out=$("$repo/utils/lab-shutdown.sh" --stacks kafka 2>&1)
-[[ $out == *"Kafka on kf0"* && $out != *"Lustre"* && $out != *"Slurm"* ]];            ok "--stacks kafka: only Kafka" $? "$out"
+[[ $out == *"Kafka on kf0"* && $out != *"Lustre"* && $out != *"Slurm"* && $out != *"PostgreSQL"* ]]; ok "--stacks kafka: only Kafka" $? "$out"
+out=$("$repo/utils/lab-shutdown.sh" --stacks postgres 2>&1)
+[[ $out == *"PostgreSQL: etcd"* && $out != *"Kafka"* && $out != *"Lustre"* && $out != *"Slurm"* ]]; ok "--stacks postgres: only PostgreSQL" $? "$out"
 out=$("$repo/utils/lab-startup.sh" --stacks lustre 2>&1)
-[[ $out == *"lustre_cluster_script.scala"* && $out != *"Kafka"* && $out != *"Slurm controller"* ]]; ok "startup --stacks lustre: only Lustre" $? "$out"
+[[ $out == *"lustre_cluster_script.scala"* && $out != *"Kafka"* && $out != *"PostgreSQL"* && $out != *"Slurm controller"* ]]; ok "startup --stacks lustre: only Lustre" $? "$out"
 out=$("$repo/utils/lab-shutdown.sh" --stacks hdfs 2>&1); rc=$?
 [ "$rc" -eq 2 ] && [[ $out == *"unknown stack: hdfs"* ]];                           ok "an unknown stack is refused" $? "$out"
 out=$("$repo/utils/lab-shutdown.sh" --poweroff 2>&1); rc=$?
@@ -126,9 +133,11 @@ out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --poweroff); rc=$?
 [ "$rc" -eq 0 ]; ok "shutdown --yes --poweroff succeeds" $? "$out"
 order "$STUB_CALLS" "run|lu0|.*squeue" "run|lu1,lu2,lu3|.*stopping slurmd" "run|lu0|.*stopping slurmctld.*stopping slurmdbd.*stopping mariadb" \
   "run|kf2|.*stopping kafka" "run|kf1|.*stopping kafka" "run|kf0|.*stopping kafka" \
+  "run|pg0,pg1,pg2|.*stopping keepalived.*stopping haproxy" "run|pg0,pg1,pg2|.*a replica, stopping patroni" "run|pg0,pg1,pg2|.*systemctl cat patroni.service" \
+  "run|pg0,pg1,pg2|.*PostgreSQL is stopped" "run|pg0,pg1,pg2|.*stopping etcd" \
   "client mount(s) unmounted" "kind=ost" "kind=mdt1" "kind=mdt0" "kind=mgs"; ok "shutdown --yes: the commands go out in the designed order" $? "$(cat "$STUB_CALLS")"
 po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
-[ "$po" = "lu3 lu2 lu1 lu0 kf2 kf1 kf0 tst50 tst49 tst48 tst47 tst46 tst45 tst44 tst43 " ]; ok "the VMs power off: Slurm, Kafka, the other clients, the Lustre servers last" $? "$po"
+[ "$po" = "lu3 lu2 lu1 lu0 kf2 kf1 kf0 pg2 pg1 pg0 tst50 tst49 tst48 tst47 tst46 tst45 tst44 tst43 " ]; ok "the VMs power off: Slurm, Kafka, PostgreSQL, the other clients, the Lustre servers last" $? "$po"
 
 out=$(STUB_OFF="tst49 kf1" yes_run "$repo/utils/lab-shutdown.sh" --yes --poweroff); rc=$?
 po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
@@ -149,10 +158,12 @@ out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --stacks lustre); rc=$?
 # startup
 out=$(yes_run "$repo/utils/lab-startup.sh" --yes --start-vms); rc=$?
 [ "$rc" -eq 0 ]; ok "startup --yes --start-vms succeeds" $? "$out"
-order "$STUB_CALLS" "vmctl|tst43,tst44,tst45,tst46,tst47,tst48" "vmctl|tst50,tst49,kf0,kf1,kf2,lu0,lu1,lu2,lu3" \
+order "$STUB_CALLS" "vmctl|tst43,tst44,tst45,tst46,tst47,tst48" "vmctl|tst50,tst49,kf0,kf1,kf2,pg0,pg1,pg2,lu0,lu1,lu2,lu3" \
   "playbook|manifests/lustre_cluster_script.scala" "playbook|manifests/lustre_client.scala" "findmnt.*mounted" \
-  "run|kf0,kf1,kf2|.*starting kafka" "run|kf0|.*KAFKA-STATE" "run|lu0,lu1,lu2,lu3|.*starting munge" \
-  "run|lu0|.*starting mariadb.*starting slurmdbd.*starting slurmctld" "run|lu1,lu2,lu3|.*starting slurmd" "run|lu0|.*SLURM-STATE"; ok "startup: VMs, Lustre, Kafka, Slurm in the designed order" $? "$(cat "$STUB_CALLS")"
+  "run|kf0,kf1,kf2|.*starting kafka" "run|kf0|.*KAFKA-STATE" \
+  "run|pg0,pg1,pg2|.*starting etcd" "run|pg0,pg1,pg2|.*etcdctl" "run|pg0,pg1,pg2|.*starting patroni" "run|pg0|.*PG-STATE" \
+  "run|pg0,pg1,pg2|.*starting haproxy.*starting keepalived" "run|lu0,lu1,lu2,lu3|.*starting munge" \
+  "run|lu0|.*starting mariadb.*starting slurmdbd.*starting slurmctld" "run|lu1,lu2,lu3|.*starting slurmd" "run|lu0|.*SLURM-STATE"; ok "startup: VMs, Lustre, Kafka, PostgreSQL, Slurm in the designed order" $? "$(cat "$STUB_CALLS")"
 grep -q 'playbook|manifests/lustre_cluster_script.scala|clients=tst43 tst50 lu0 lu1 lu2 lu3|' "$STUB_CALLS"; ok "lustre_cluster_script.scala gets the clients that answer, without the Ubuntu one" $? "$(grep '^playbook' "$STUB_CALLS")"
 grep -q 'playbook|manifests/lustre_client.scala|clients=unset|ubuntu=tst49' "$STUB_CALLS"; ok "lustre_client.scala gets the Ubuntu client" $? "$(grep '^playbook' "$STUB_CALLS")"
 
@@ -209,5 +220,65 @@ kscript=${kscript//\/opt\/kafka\/bin/$T/kafka/bin}; kscript=${kscript//\/etc\/ka
 out=$(sh -c "$kscript" 2>&1);                          [[ $out == *"KAFKA-STATE"*" ok" ]];                    ok "a broker that answers with nothing under-replicated is ready" $? "$out"
 out=$(STUB_UNDER=1 sh -c "$kscript" 2>&1); rc=$?;      [ "$rc" -ne 0 ] && [[ $out == *"still under-replicated"* ]]; ok "under-replicated partitions fail the wait" $? "$out"
 out=$(STUB_NO_BROKER=1 sh -c "$kscript" 2>&1); rc=$?;  [ "$rc" -ne 0 ] && [[ $out == *"the broker does not answer on kf0.ljalbinson.com:9092"* ]]; ok "a broker that does not answer fails the wait, naming its address" $? "$out"
+
+# --- 6. the PostgreSQL scripts, against stand-in curl, systemctl, pgrep
+. "$repo/utils/lab-site.sh"
+src=$(sed -n "/^PG_REPLICAS='/,/^fi'\$/p" "$repo/utils/lab-shutdown.sh")
+[ -n "$src" ] || { echo "FAIL: the PG_REPLICAS script was not found in utils/lab-shutdown.sh"; exit 1; }
+eval "$src"
+src=$(sed -n "/^PG_CHECK='/,/^echo \"\$(hostname -s): PostgreSQL is stopped\"'\$/p" "$repo/utils/lab-shutdown.sh")
+[ -n "$src" ] || { echo "FAIL: the PG_CHECK script was not found in utils/lab-shutdown.sh"; exit 1; }
+eval "$src"
+src=$(sed -n "/^PG_WAIT='/,/^echo \"\$(hostname -s): the PostgreSQL cluster is not ready: \$last\" >&2; exit 1'\$/p" "$repo/utils/lab-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the PG_WAIT script was not found in utils/lab-startup.sh"; exit 1; }
+eval "$src"
+cat > "$T/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+# the /replica probe answers STUB_REPLICA_CODE; the /cluster call prints $STUB_PG_JSON
+case "$*" in
+  *"/replica"*) printf '%s' "${STUB_REPLICA_CODE:-503}" ;;
+  *"/cluster"*) cat "${STUB_PG_JSON:-/dev/null}" 2>/dev/null ;;
+esac
+STUB
+cat > "$T/bin/systemctl" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in is-active) [ -z "${STUB_PATRONI_DOWN:-}" ] ;; stop) echo "stop $2" >> "$STUB_SYSTEMCTL" ;; esac
+STUB
+cat > "$T/bin/pgrep" <<'STUB'
+#!/usr/bin/env bash
+[ -n "${STUB_POSTGRES_UP:-}" ]
+STUB
+chmod +x "$T/bin/curl" "$T/bin/systemctl" "$T/bin/pgrep"
+export STUB_SYSTEMCTL="$T/systemctl-calls"
+: > "$STUB_SYSTEMCTL"; out=$(STUB_REPLICA_CODE=200 PATH="$T/bin:$PATH" sh -c "$PG_REPLICAS" 2>&1)
+[ "$(cat "$STUB_SYSTEMCTL")" = "stop patroni.service" ];                                ok "a replica (/replica answers 200) has Patroni stopped" $? "$out"
+: > "$STUB_SYSTEMCTL"; out=$(STUB_REPLICA_CODE=503 PATH="$T/bin:$PATH" sh -c "$PG_REPLICAS" 2>&1)
+[ ! -s "$STUB_SYSTEMCTL" ] && [[ $out == *"not a running replica"* ]];                    ok "the leader (/replica answers 503) is left for the next stage" $? "$out"
+: > "$STUB_SYSTEMCTL"; out=$(STUB_REPLICA_CODE=200 STUB_PATRONI_DOWN=1 PATH="$T/bin:$PATH" sh -c "$PG_REPLICAS" 2>&1)
+[ ! -s "$STUB_SYSTEMCTL" ];                                                              ok "a node whose Patroni is not running is left alone" $? "$out"
+out=$(PATH="$T/bin:$PATH" sh -c "$PG_CHECK" 2>&1);                                       [[ $out == *"PostgreSQL is stopped"* ]]; ok "no postgres process: the check passes" $? "$out"
+out=$(STUB_POSTGRES_UP=1 PATH="$T/bin:$PATH" sh -c "$PG_CHECK" 2>&1); rc=$?;             [ "$rc" -ne 0 ] && [[ $out == *"a postgres process is still running"* ]]; ok "a postgres process still running fails the check" $? "$out"
+
+pg_wait_script=${PG_WAIT//@TRIES@/1}; pg_wait_script=${pg_wait_script//@NODES@/3}; pg_wait_script=${pg_wait_script//\/tmp\/pg-wait/$T/pg-wait}
+pg_json() { # pg_json <leader state> <replica1 state:lag> <replica2 state:lag>: the /cluster answer
+  python3 - "$@" > "$T/cluster.json" <<'PY'
+import json, sys
+a = sys.argv[1:]
+m = []
+if a[0] != "none":
+    m.append({"name": "pg0", "role": "leader", "state": a[0]})
+for i, r in enumerate(a[1:], 1):
+    st, lag = r.split(":")
+    m.append({"name": "pg%d" % i, "role": "replica", "state": st, "lag": int(lag)})
+print(json.dumps({"members": m}))
+PY
+}
+pgw() { PATH="$T/bin:$PATH" STUB_PG_JSON="$T/cluster.json" sh -c "$pg_wait_script" 2>&1; }
+pg_json running streaming:0 streaming:0; out=$(pgw);                  [[ $out == *"PG-STATE ok leader pg0"* ]]; ok "one leader and two replicas in sync is ready" $? "$out"
+pg_json running streaming:0 streaming:4096; out=$(pgw); rc=$?;        [ "$rc" -ne 0 ] && [[ $out == *"1 replica(s) in sync"* ]]; ok "a replica with lag is not ready" $? "$out"
+pg_json none streaming:0 streaming:0; out=$(pgw); rc=$?;              [ "$rc" -ne 0 ] && [[ $out == *"0 leader(s)"* ]]; ok "no leader is not ready" $? "$out"
+pg_json running streaming:0; out=$(pgw); rc=$?;                       [ "$rc" -ne 0 ] && [[ $out == *"2 member(s) of 3"* ]]; ok "fewer members than nodes is not ready" $? "$out"
+pg_json running "starting:0" streaming:0; out=$(pgw); rc=$?;          [ "$rc" -ne 0 ]; ok "a replica that is still starting is not ready" $? "$out"
+rm -f "$T/cluster.json"; out=$(pgw); rc=$?;                           [ "$rc" -ne 0 ] && [[ $out == *"Patroni does not answer"* ]]; ok "no answer from Patroni is not ready" $? "$out"
 
 if [ "$fails" -eq 0 ]; then echo "test-lab-power: all $passes checks passed"; else echo "test-lab-power: $fails failed, $passes passed"; exit 1; fi
