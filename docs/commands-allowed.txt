@@ -40,6 +40,9 @@ glance_single_node.scala	2	migration, image-derived config, join or bootstrap, t
 handlers_demo.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 heat_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 horizon_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
+ipa_client.scala	2	no typed kind yet: ipa-client-install (an enrolment that needs the administrator password) and a DNS check (each guarded by unless)
+ipa_replica.scala	5	no typed kind yet: ipa-client-install and ipa-replica-install, a host name, a DNS check and a firewalld service (each guarded by unless)
+ipa_server.scala	4	no typed kind yet: ipa-server-install, a host name, a DNS check and a firewalld service (each guarded by unless)
 iperf3_test.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_alertmanager.scala	4	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_api_vip.scala	3	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo

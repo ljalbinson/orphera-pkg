@@ -468,6 +468,18 @@ nodes:
     vars:
       cluster_ip: "10.10.1.62"
 
+  # FreeIPA on Rocky 9 (manifests/ipa_server.scala, ipa_replica.scala, ipa_client.scala): ipa0 is the server, ipa1 a
+  # replica; the clients are listed in config/ipa-site.env.
+  - name: ipa0
+    host: ipa0.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.64"
+
+  - name: ipa1
+    host: ipa1.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.65"
+
   - name: fs0
     host: fs0.ljalbinson.com
     never-reboot: false
@@ -517,6 +529,8 @@ groups:
     members: [kf0, kf1, kf2]
   - name: postgres
     members: [pg0, pg1, pg2]
+  - name: ipa
+    members: [ipa0, ipa1]
   - name: prod
     members: [prod0, prod1, prod2, prod3, prod4]
   - name: prod-compute
@@ -534,4 +548,4 @@ groups:
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
       tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5,
-      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2]
+      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1]
