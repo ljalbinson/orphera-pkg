@@ -207,6 +207,19 @@ t list-vms --nodes gs1 --nodes gs2
 t list-vms --nodes gsdown
 t list-vms gs1
 t list-vms --nodes
+t list-vms --node-groups web
+t list-vms --node-groups mixed --exclude-nodes badvm
+t list-vms --node-groups mixed --exclude-nodes badvm,silentvm,tst3
+t list-vms --node-groups web --nodes gs1
+t list-vms --node-groups web,mixed --nodes gs1,gsdown
+t list-vms --node-groups nosuch
+t list-vms --exclude-nodes tst1
+t list-vms --node-groups
+t list-vms --hypervisor gs1
+t list-vms --hypervisor gs1 --hypervisor gs2
+t list-vms --hypervisor gs1,gs2 --node-groups web
+t list-vms --hypervisor
+t list-vms --hypervisor --nodes gs1
 
 # --parallel must overlap the runs: four VMs that each take 1 s, 4 at a time, in well under 4 s.
 slow=0
