@@ -85,10 +85,7 @@ finish() {
   exit $?
 }
 
-PW=$(orphera secrets get "$SECRET_PREFIX/postgres" 2>/dev/null) || {
-  log "FAIL: the secret $SECRET_PREFIX/postgres is not in the secret store (run an apply of pg_cluster.scala first, or orphera secrets init)"
-  exit 1
-}
+PW=""   # read after the applies: the first apply makes the secret
 
 # sql <node> <host> <port> <statement>: the statement run with psql on <node> against <host>:<port>, one bare value.
 sql() {
@@ -150,6 +147,11 @@ if ! orphera apply manifests/pg_haproxy_keepalived.scala; then
   FAIL=$((FAIL + 1))
   finish
 fi
+
+PW=$(orphera secrets get "$SECRET_PREFIX/postgres" 2>/dev/null) || {
+  log "FAIL: the secret $SECRET_PREFIX/postgres is not in the secret store after the apply"
+  exit 1
+}
 
 log "a second apply has nothing to change"
 for f in pg_cluster pg_haproxy_keepalived; do
