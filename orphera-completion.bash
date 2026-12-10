@@ -714,15 +714,16 @@ _vm_script_completions() {
 }
 complete -F _vm_script_completions $(_vm_names start-vm) $(_vm_names stop-vm) $(_vm_names reboot-vm)
 
-# list-vms --nodes <hypervisors>.
+# list-vms --nodes or --hypervisor <hypervisors>, --node-groups <groups>, --exclude-nodes <VMs>.
 _list_vms_completions() {
   local cur prev words cword
   _init_completion || return
-  if [[ "$prev" == --nodes ]]; then
-    _vm_complete_list "$cur" $(_vmctl_hypervisors)
-  else
-    COMPREPLY=($(compgen -W "--nodes --help" -- "$cur"))
-  fi
+  case "$prev" in
+    --nodes|--hypervisor) _vm_complete_list "$cur" $(_vmctl_hypervisors) ;;
+    --node-groups) _vm_complete_list "$cur" $(_orphera_groups) ;;
+    --exclude-nodes) _vm_complete_list "$cur" $(_vmctl_vms) ;;
+    *) COMPREPLY=($(compgen -W "--nodes --hypervisor --node-groups --exclude-nodes --help" -- "$cur")) ;;
+  esac
 }
 complete -F _list_vms_completions $(_vm_names list-vms)
 
