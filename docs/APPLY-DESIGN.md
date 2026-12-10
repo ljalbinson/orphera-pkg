@@ -147,7 +147,7 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 
 `x509Ca` makes a test CA once; `x509Certificate` makes a server key and a certificate signed by it and reissues the pair when the certificate stops fitting (no longer verifies, not for the key, a name missing, near its end). Both are for a lab: the CA's key sits on the node that signs.
 
-`x509Request` (a key kept once and a request for it) and `x509Sign` (a request signed by a CA on the node, signed again when it stops fitting; `subCa` for a sub-CA) are the two ends of the cross-node flow: the request is made on the target node, moved by `DistributeFile` to the CA node, signed there, and moved back. The CA's key never leaves its node.
+`x509Request` (a key kept once and a request for it) and `x509Sign` (a request signed by a CA on the node, signed again when it stops fitting; `subCa` for a sub-CA, `clientAuth` for a certificate that is also good for TLS clients, as mutual TLS needs) are the two ends of the cross-node flow: the request is made on the target node, moved by `DistributeFile` to the CA node, signed there, and moved back. The CA's key never leaves its node.
 
 `contentStamp` notes the hashes of files a service reads only at start (a certificate and key, say) and reports `changed` when they differ, which is what a `notifies` restart needs; `bindRndcKey` makes the key BIND and `rndc` share, once.
 

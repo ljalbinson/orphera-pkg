@@ -4,10 +4,16 @@ package agent
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/ljalbinson/orphera-pkg/agent-go/internal/pb"
 )
 
 func TestCertFlow(t *testing.T) {
@@ -110,6 +116,36 @@ func TestCertFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ok, why := checkSigned(bare); !ok {
+		t.Fatal(why)
+	}
+	// ClientAuth: a certificate signed for servers only is not current when clients are wanted too, and is signed
+	// again with both usages; without it nothing about clients is asked or changed.
+	if c0, _, _ := readCert(sg.Cert); hasExtKeyUsage(c0, x509.ExtKeyUsageClientAuth) || !hasExtKeyUsage(c0, x509.ExtKeyUsageServerAuth) {
+		t.Fatal("a certificate signed without ClientAuth must have serverAuth only")
+	}
+	both := bare
+	both.Cert, both.ClientAuth = filepath.Join(d, "both.crt"), true
+	if ok, _ := checkSigned(both); ok {
+		t.Fatal("no certificate yet, yet current")
+	}
+	if err := ensureSigned(both); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := checkSigned(both); !ok {
+		t.Fatal(why)
+	}
+	if c1, _, _ := readCert(both.Cert); !hasExtKeyUsage(c1, x509.ExtKeyUsageServerAuth) || !hasExtKeyUsage(c1, x509.ExtKeyUsageClientAuth) {
+		t.Fatal("the certificate is not good for both servers and clients")
+	}
+	wants := bare
+	wants.ClientAuth = true
+	if ok, why := checkSigned(wants); ok || !strings.Contains(why, "clientAuth") {
+		t.Fatalf("a server-only certificate was current although clients were wanted (%v, %q)", ok, why)
+	}
+	if err := ensureSigned(wants); err != nil {
+		t.Fatal(err)
+	}
+	if ok, why := checkSigned(wants); !ok {
 		t.Fatal(why)
 	}
 	sub := signSpec{Csr: rq.Csr, Cert: filepath.Join(d, "sub.crt"), CaCert: caCert, CaKey: caKey, Days: 825, RenewDays: 30, SubCa: true}
@@ -227,5 +263,36 @@ func TestValidate(t *testing.T) {
 	}
 	if (serverCertSpec{Key: "/k", Cert: "/c", CaCert: "/a", CaKey: "/b", CommonName: "x", DNSNames: []string{"a b"}, Days: 10, RenewDays: 1, KeyBits: 2048}).validate() == nil {
 		t.Fatal("dns")
+	}
+}
+
+// TestSignClientAuthOnTheWire checks the field added to the protocol by hand-edited generated code: it is in the
+// descriptor under its number and survives a round trip, and the spec built from it carries it.
+func TestSignClientAuthOnTheWire(t *testing.T) {
+	m := &pb.SignCertificateRequest{Csr: "/a.csr", Cert: "/a.crt", DnsNames: []string{"a.example"}, SubCa: false, ClientAuth: true}
+	f := m.ProtoReflect().Descriptor().Fields().ByName("client_auth")
+	if f == nil || f.Number() != 11 || f.Kind().String() != "bool" {
+		t.Fatalf("client_auth is not field 11 of type bool in the descriptor: %v", f)
+	}
+	raw, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back pb.SignCertificateRequest
+	if err := proto.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !back.ClientAuth || back.Csr != "/a.csr" || len(back.DnsNames) != 1 {
+		t.Fatalf("round trip: %+v", &back)
+	}
+	if !signFromPb(&back).ClientAuth || signFromPb(&pb.SignCertificateRequest{}).ClientAuth {
+		t.Fatal("signFromPb does not carry ClientAuth")
+	}
+	a := certObservation("x509_signed", "/a.crt", map[string]string{"csr": "/a.csr", "client_auth": "yes"})
+	if !a.GetSignRequest().GetClientAuth() {
+		t.Fatal("an x509_signed observation with client_auth=yes does not ask for clientAuth")
+	}
+	if certObservation("x509_signed", "/a.crt", map[string]string{"csr": "/a.csr"}).GetSignRequest().GetClientAuth() {
+		t.Fatal("an x509_signed observation without client_auth asks for clientAuth")
 	}
 }

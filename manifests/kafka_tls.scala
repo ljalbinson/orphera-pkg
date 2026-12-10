@@ -29,9 +29,10 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // Result on each node, in /etc/kafka/tls: server.key, server.csr, server.crt, ca.crt, server-chain.crt,
 // keystore.pem. ca.crt is also the trust store (ssl.truststore.type=PEM).
 //
-// The certificates carry the extended key usage serverAuth only (what the certificate kinds sign), so they
-// identify servers; Java refuses one as a client certificate, which is why kafka_cluster.scala does not ask clients
-// and peers for certificates.
+// The certificates carry the extended key usage serverAuth and clientAuth (clientAuth = true in the signing), so a
+// node's certificate identifies it as a server to clients and as a client to the other brokers, and clients can
+// present the same kind of certificate: mutual TLS (kafka_cluster.scala, ssl.client.auth=required). A certificate
+// signed earlier for servers only is signed again at the next run.
 //
 // Environment: KAFKA_NODES (default kf0 kf1 kf2), KAFKA_CA_NODE (default the first of them).
 //
@@ -129,7 +130,8 @@ object kafka_tls extends OrpheraClusterPlaybook:
           s"$caDir/ca.key",
           dnsNames = List(hostOf(node), node),
           ipAddresses = List(nodeVar(node, "cluster_ip")),
-          caCopy = s"$dir/ca.crt"
+          caCopy = s"$dir/ca.crt",
+          clientAuth = true
         )
       )
     )

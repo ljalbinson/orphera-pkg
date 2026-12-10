@@ -95,7 +95,7 @@ func requestFromPb(m *pb.EnsureCertificateRequest) requestSpec {
 
 func signFromPb(m *pb.SignCertificateRequest) signSpec {
 	return signSpec{Csr: m.Csr, Cert: m.Cert, CaCert: m.CaCert, CaKey: m.CaKey, CaCopy: m.CaCopy,
-		DNSNames: m.DnsNames, IPAddresses: m.IpAddresses, Days: int(m.Days), RenewDays: int(m.RenewDays), SubCa: m.SubCa}
+		DNSNames: m.DnsNames, IPAddresses: m.IpAddresses, Days: int(m.Days), RenewDays: int(m.RenewDays), SubCa: m.SubCa, ClientAuth: m.ClientAuth}
 }
 
 func chainFromPb(m *pb.EnsureCertificateChain) chainSpec {
@@ -187,7 +187,8 @@ func certObservation(kind, target string, args map[string]string) *pb.CertAction
 	case "x509_signed":
 		return &pb.CertAction{Action: &pb.CertAction_SignRequest{SignRequest: &pb.SignCertificateRequest{
 			Cert: target, Csr: args["csr"], CaCert: args["ca_cert"], CaCopy: args["ca_copy"],
-			DnsNames: listArg(args, "dns_names"), IpAddresses: listArg(args, "ip_addresses"), RenewDays: int32(intArg(args, "renew_days"))}}}
+			DnsNames: listArg(args, "dns_names"), IpAddresses: listArg(args, "ip_addresses"), RenewDays: int32(intArg(args, "renew_days")),
+			ClientAuth: args["client_auth"] == "yes"}}}
 	case "x509_chain":
 		return &pb.CertAction{Action: &pb.CertAction_EnsureChain{EnsureChain: &pb.EnsureCertificateChain{
 			Chain: target, Cert: args["cert"], Ca: args["ca"], Key: args["key"], CaCopy: args["ca_copy"]}}}

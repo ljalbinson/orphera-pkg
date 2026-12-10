@@ -1471,13 +1471,16 @@ object Resources:
     val run = s"missing=0\n$reports\nexit $$missing"
     command(label, run, unless = unless)
 
-  // The extensions of a server certificate: the names it is good for, no CA, for a TLS server.
+  // The extensions of a server certificate: the names it is good for, no CA, for a TLS server (and, with
+  // `clientAuth`, for a TLS client too).
   private def serverExtensions(
       dnsNames: List[String],
-      ipAddresses: List[String]
+      ipAddresses: List[String],
+      clientAuth: Boolean = false
   ): String =
     val names = dnsNames.map(d => s"DNS:$d") ++ ipAddresses.map(i => s"IP:$i")
-    s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth"
+    val usage = if clientAuth then "serverAuth,clientAuth" else "serverAuth"
+    s"subjectAltName=${names.mkString(",")}\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=$usage"
 
   // Shell tests that the certificate at `quotedCert` names every one of the given names (and no name only by its start).
   private def namesCovered(
@@ -1711,7 +1714,10 @@ object Resources:
     * to the key in the request, verifies against the CA, names every name, has
     * at least `renewDays` left and the copy is the CA certificate; otherwise a
     * new certificate is signed for the request. A request that does not verify
-    * fails the step.
+    * fails the step. With `clientAuth` the certificate is good for TLS clients
+    * as well as servers (extended key usage serverAuth and clientAuth), as
+    * mutual TLS needs; a certificate signed without it is then not current and
+    * is signed again.
     */
   def x509Sign(
       label: String,
@@ -1724,7 +1730,8 @@ object Resources:
       days: Int = 825,
       renewDays: Int = 30,
       caCopy: String = "",
-      subCa: Boolean = false
+      subCa: Boolean = false,
+      clientAuth: Boolean = false
   ): ApplyResource =
     (List(csr, cert, caCert, caKey) ++ List(caCopy).filter(_.nonEmpty))
       .foreach(absoluteClean("path", _))
@@ -1737,6 +1744,7 @@ object Resources:
       !subCa || (dnsNames.isEmpty && ipAddresses.isEmpty),
       "x509Sign: a sub-CA certificate has no names"
     )
+    require(!(subCa && clientAuth), "x509Sign: a sub-CA certificate has no clientAuth")
     require(
       days >= 1 && days <= 36500 && renewDays >= 0 && renewDays < days,
       s"x509Sign: days $days and renewDays $renewDays out of range"
@@ -1748,7 +1756,13 @@ object Resources:
     val ext =
       if subCa then
         "basicConstraints = critical, CA:TRUE, pathlen:0\nkeyUsage = critical, keyCertSign, cRLSign\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid,issuer"
-      else serverExtensions(dnsNames, ipAddresses)
+      else serverExtensions(dnsNames, ipAddresses, clientAuth)
+    val clientTest =
+      if clientAuth then
+        List(
+          s"""openssl x509 -in $c -noout -text | grep -q "TLS Web Client Authentication""""
+        )
+      else Nil
     val copyTest =
       if caCopy.isEmpty then Nil
       else List(s"cmp -s $ca ${Apply.quote(caCopy)}")
@@ -1757,7 +1771,8 @@ object Resources:
       s"""[ "$$(openssl x509 -in $c -noout -pubkey)" = "$$(openssl req -in $r -noout -pubkey)" ]""",
       s"openssl verify -CAfile $ca $c >/dev/null 2>&1",
       s"openssl x509 -in $c -noout -checkend ${renewDays * 86400} >/dev/null"
-    ) ++ namesCovered(c, dnsNames, ipAddresses) ++ copyTest).mkString(" && ")
+    ) ++ namesCovered(c, dnsNames, ipAddresses) ++ clientTest ++ copyTest)
+      .mkString(" && ")
     val work = Apply.quote(s"$cert.work")
     val copy =
       if caCopy.isEmpty then "" else s"cp $ca ${Apply.quote(caCopy)}\n"
@@ -1791,7 +1806,8 @@ object Resources:
         ipAddresses,
         days,
         renewDays,
-        subCa
+        subCa,
+        clientAuth
       )
     )(label, run, unless = unless, timeout = 120)
 
@@ -6747,7 +6763,8 @@ enum CertSpec:
       ipAddresses: List[String],
       days: Int,
       renewDays: Int,
-      subCa: Boolean
+      subCa: Boolean,
+      clientAuth: Boolean
   )
   case Chain(
       cert: String,
@@ -9821,7 +9838,7 @@ object Apply:
         )
       case CertSpec.Request(key, csr, _, _, _, _) =>
         Probe("x509_request", csr, "", Map("key" -> key))
-      case CertSpec.Sign(csr, cert, caCert, _, caCopy, dns, ips, _, renew, _) =>
+      case CertSpec.Sign(csr, cert, caCert, _, caCopy, dns, ips, _, renew, _, clientAuth) =>
         Probe(
           "x509_signed",
           cert,
@@ -9832,7 +9849,8 @@ object Apply:
             "ca_copy" -> caCopy,
             "dns_names" -> lines(dns),
             "ip_addresses" -> lines(ips),
-            "renew_days" -> renew.toString
+            "renew_days" -> renew.toString,
+            "client_auth" -> (if clientAuth then "yes" else "no")
           )
         )
       case CertSpec.Chain(cert, ca, chain, key, caCopy, _) =>

@@ -8551,6 +8551,54 @@ exit 3
           caCopy = p("issued-ca.crt")
         )
       )
+    // clientAuth: the certificate is good for TLS clients too, and one signed for servers only is signed again.
+    def signBoth(clientAuth: Boolean): ApplyResource.Command =
+      cmd(
+        x509Sign(
+          "sign both",
+          p("server.csr"),
+          p("both.crt"),
+          p("ca.crt"),
+          p("ca.key"),
+          dnsNames = List("host.example.org"),
+          clientAuth = clientAuth
+        )
+      )
+    def usages: String =
+      sh(s"openssl x509 -in ${p("both.crt")} -noout -text")._2
+    val serversOnly = signBoth(false)
+    sh(serversOnly.run)
+    check(
+      "x509Sign: without clientAuth the certificate is for servers only",
+      usages.contains("TLS Web Server Authentication") &&
+        !usages.contains("TLS Web Client Authentication")
+    )
+    val bothWays = signBoth(true)
+    check(
+      "x509Sign: a servers-only certificate is not current when clientAuth is asked",
+      sh(serversOnly.unless)._1 == 0 && sh(bothWays.unless)._1 != 0
+    )
+    val resigned = sh(bothWays.run)
+    check("x509Sign: clientAuth: the run succeeds", resigned._1 == 0, resigned.toString)
+    check(
+      "x509Sign: clientAuth: the certificate is good for servers and clients",
+      usages.contains("TLS Web Server Authentication") &&
+        usages.contains("TLS Web Client Authentication") &&
+        sh(s"openssl verify -CAfile ${p("ca.crt")} ${p("both.crt")}")._1 == 0
+    )
+    check(
+      "x509Sign: clientAuth: and then it is current",
+      sh(bothWays.unless)._1 == 0
+    )
+    check(
+      "x509Sign: a sub-CA with clientAuth is refused",
+      scala.util
+        .Try(
+          x509Sign("x", "/a", "/b", "/c", "/d", subCa = true, clientAuth = true)
+        )
+        .isFailure
+    )
+
     val sc = sign()
     check(
       "x509Sign: the description is valid",

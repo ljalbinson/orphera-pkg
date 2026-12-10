@@ -76,6 +76,8 @@ type signSpec struct {
 	DNSNames, IPAddresses            []string
 	Days, RenewDays                  int
 	SubCa                            bool
+	// ClientAuth: the certificate is also good for TLS clients (extended key usage serverAuth and clientAuth).
+	ClientAuth bool
 }
 
 type chainSpec struct {
@@ -730,6 +732,16 @@ func ensureRequest(r requestSpec) error {
 
 // ---- x509Sign: a request signed with a CA on the node ----
 
+// hasExtKeyUsage reports whether the certificate lists the extended key usage.
+func hasExtKeyUsage(c *x509.Certificate, u x509.ExtKeyUsage) bool {
+	for _, have := range c.ExtKeyUsage {
+		if have == u {
+			return true
+		}
+	}
+	return false
+}
+
 func checkSigned(s signSpec) (bool, string) {
 	cert, _, err := readCert(s.Cert)
 	if err != nil {
@@ -754,6 +766,9 @@ func checkSigned(s signSpec) (bool, string) {
 	}
 	if m := missingNames(cert, s.DNSNames, s.IPAddresses); len(m) > 0 {
 		return false, "it does not name " + strings.Join(m, ", ")
+	}
+	if s.ClientAuth && !hasExtKeyUsage(cert, x509.ExtKeyUsageClientAuth) {
+		return false, "it is not good for TLS clients (no clientAuth)"
 	}
 	if s.CaCopy != "" {
 		have, err := os.ReadFile(s.CaCopy)
@@ -806,6 +821,9 @@ func ensureSigned(s signSpec) error {
 			return err
 		}
 		tmpl.Subject = req.Subject
+		if s.ClientAuth {
+			tmpl.ExtKeyUsage = append(tmpl.ExtKeyUsage, x509.ExtKeyUsageClientAuth)
+		}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, req.PublicKey, caKey)
 	if err != nil {

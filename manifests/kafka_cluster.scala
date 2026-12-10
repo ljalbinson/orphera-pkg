@@ -24,11 +24,12 @@ import orphera.orchestrator.*
 // TLS (KAFKA_TLS=on, default off): one SSL listener on 9092 for clients and the brokers, SSL on the controller
 // listener 9093, no PLAINTEXT port. The certificates come from manifests/kafka_tls.scala (a lab CA on the first
 // node, a certificate per node naming its host name and address, a PEM keystore and the CA in /etc/kafka/tls),
-// which has to be applied first. The servers prove who they are to every client and to each other; clients and
-// peers do not present certificates (ssl.client.auth=none), so a client that trusts the CA may still connect:
-// this is encryption and server authentication, not yet mutual TLS. /etc/kafka/client.properties (the same
-// file in both modes) is what the Kafka tools on a node take with --command-config, --producer.config or
-// --consumer.config.
+// which has to be applied first. It is mutual TLS (ssl.client.auth=required): the servers prove who they are to
+// every client and to each other, and every client and every peer has to present a certificate signed by the
+// same CA (the node certificates carry serverAuth and clientAuth), so a client that merely trusts the CA is
+// refused. /etc/kafka/client.properties (the same file in both modes) is what the Kafka tools on a node take
+// with --command-config, --producer.config or --consumer.config; with TLS it holds the node's keystore too (the
+// tools run as root on the node, and the keystore is readable by kafka and root only).
 //
 // Changing a running cluster between PLAINTEXT and TLS cannot be a rolling restart: a node with an SSL
 // controller listener cannot reach peers that still speak PLAINTEXT. The change is a short outage:
@@ -105,7 +106,7 @@ object kafka_cluster extends OrpheraApply:
            |ssl.keystore.location=$keystore
            |ssl.truststore.type=PEM
            |ssl.truststore.location=$caFile
-           |ssl.client.auth=none
+           |ssl.client.auth=required
            |ssl.endpoint.identification.algorithm=https""".stripMargin
       else
         s"""listeners=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
@@ -134,7 +135,9 @@ object kafka_cluster extends OrpheraApply:
     val body =
       if tlsOn then s"""security.protocol=SSL
            |ssl.truststore.type=PEM
-           |ssl.truststore.location=$caFile""".stripMargin
+           |ssl.truststore.location=$caFile
+           |ssl.keystore.type=PEM
+           |ssl.keystore.location=$keystore""".stripMargin
       else "security.protocol=PLAINTEXT"
     s"""# Managed by orphera (manifests/kafka_cluster.scala).
        |$body

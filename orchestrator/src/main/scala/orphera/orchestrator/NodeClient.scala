@@ -1101,7 +1101,8 @@ object NodeClient:
             ips,
             days,
             renew,
-            subCa
+            subCa,
+            clientAuth
           ) =>
         CertAction.Action.SignRequest(
           pb.SignCertificateRequest(
@@ -1114,7 +1115,8 @@ object NodeClient:
             ips,
             days,
             renew,
-            subCa
+            subCa,
+            clientAuth
           )
         )
       case CertSpec.Chain(cert, ca, chain, key, caCopy, mode) =>

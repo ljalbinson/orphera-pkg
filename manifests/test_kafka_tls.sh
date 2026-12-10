@@ -11,8 +11,10 @@
 #   - switches the cluster to TLS: stops Kafka on the three nodes, applies with KAFKA_TLS=on (config written,
 #     service started); a second apply with --check has nothing to change;
 #   - checks that port 9092 now presents a certificate that verifies against the CA for the node's host name,
-#     that a client speaking PLAINTEXT is refused and that a TLS client that does not trust the CA is refused
-#     (each captured inside the check, so a refusal never appears as an error in the log);
+#     that a client speaking PLAINTEXT is refused, that a TLS client that does not trust the CA is refused and
+#     that one that trusts it but presents no certificate is refused too (mutual TLS: ssl.client.auth=required);
+#     each is captured inside the check, so a refusal never appears as an error in the log;
+#   - each node certificate is good for servers and for clients (extended key usage serverAuth and clientAuth);
 #   - runs the whole of test_kafka.sh against the TLS cluster (KAFKA_TLS=on): quorum, a 3-replica topic, 1000 messages,
 #     one node stopped and started, a rolling restart.
 # The cluster is left in TLS mode. To go back: stop Kafka on the nodes, then KAFKA_TLS=off orphera apply
@@ -108,6 +110,8 @@ for n in $NODES; do
   ip=$(grep -A3 "name: $n\$" inventory.yaml | grep -o 'cluster_ip: "[^"]*"' | cut -d'"' -f2)
   assert_equals "$n: the certificate names $fqdn, $n and $ip" "3" \
     "$(printf '%s\n' "$san" | grep -oE "DNS:$fqdn|DNS:$n([,[:space:]]|\$)|IP Address:$ip" | grep -c .)" "$san"
+  assert_equals "$n: the certificate is good for servers and clients" "2" \
+    "$(run_on "$n" "openssl x509 -in $T/server.crt -noout -ext extendedKeyUsage 2>&1 | grep -oE 'TLS Web (Server|Client) Authentication' | sort -u | grep -c ." | tail -1)"
   assert_equals "$n: the keystore is kafka's, mode 0600" "kafka:kafka 600" \
     "$(run_on "$n" "stat -c '%U:%G %a' $T/keystore.pem" | tail -1)"
   assert_equals "$n: the keystore holds a PKCS#8 key" "1" \
@@ -145,14 +149,16 @@ for n in $NODES; do
   assert_equals "$n: port 9092 presents a certificate that verifies for $fqdn" "1" \
     "$(run_on kf0 "echo | timeout 30 openssl s_client -connect $fqdn:9092 -CAfile $T/ca.crt -verify_hostname $fqdn -verify_return_error 2>&1 | grep -c 'Verify return code: 0 (ok)'" | tail -1)"
 done
-run_on kf0 "printf 'security.protocol=PLAINTEXT\n' > /tmp/kafka-plain.properties; printf 'security.protocol=SSL\n' > /tmp/kafka-notrust.properties" >/dev/null
+run_on kf0 "printf 'security.protocol=PLAINTEXT\n' > /tmp/kafka-plain.properties; printf 'security.protocol=SSL\n' > /tmp/kafka-notrust.properties; printf 'security.protocol=SSL\nssl.truststore.type=PEM\nssl.truststore.location=$T/ca.crt\n' > /tmp/kafka-nocert.properties" >/dev/null
 assert_equals "a PLAINTEXT client is refused on 9092" "refused" \
   "$(run_on kf0 "if timeout 60 $B/kafka-broker-api-versions.sh --bootstrap-server kf1.ljalbinson.com:9092 --command-config /tmp/kafka-plain.properties >/dev/null 2>&1; then echo accepted; else echo refused; fi" | tail -1)"
 assert_equals "a TLS client that does not trust the CA is refused" "refused" \
   "$(run_on kf0 "if timeout 60 $B/kafka-broker-api-versions.sh --bootstrap-server kf1.ljalbinson.com:9092 --command-config /tmp/kafka-notrust.properties >/dev/null 2>&1; then echo accepted; else echo refused; fi" | tail -1)"
-assert_equals "while the one that trusts it is accepted" "accepted" \
+assert_equals "a TLS client that trusts the CA but presents no certificate is refused" "refused" \
+  "$(run_on kf0 "if timeout 60 $B/kafka-broker-api-versions.sh --bootstrap-server kf1.ljalbinson.com:9092 --command-config /tmp/kafka-nocert.properties >/dev/null 2>&1; then echo accepted; else echo refused; fi" | tail -1)"
+assert_equals "while the one that trusts it and presents its certificate is accepted" "accepted" \
   "$(run_on kf0 "if timeout 60 $B/kafka-broker-api-versions.sh --bootstrap-server kf1.ljalbinson.com:9092 --command-config $CC >/dev/null 2>&1; then echo accepted; else echo refused; fi" | tail -1)"
-run_on kf0 "rm -f /tmp/kafka-plain.properties /tmp/kafka-notrust.properties" >/dev/null
+run_on kf0 "rm -f /tmp/kafka-plain.properties /tmp/kafka-notrust.properties /tmp/kafka-nocert.properties" >/dev/null
 
 log "test_kafka.sh against the TLS cluster"
 KAFKA_TLS=on manifests/test_kafka.sh

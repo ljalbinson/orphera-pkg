@@ -879,6 +879,7 @@ message SignCertificateRequest {
   int32 days = 8;
   int32 renew_days = 9;
   bool sub_ca = 10;        // a CA certificate (path length 0), with no names
+  bool client_auth = 11;   // the certificate is also good for TLS clients (extended key usage serverAuth and clientAuth)
 }
 
 message EnsureCertificateChain {
