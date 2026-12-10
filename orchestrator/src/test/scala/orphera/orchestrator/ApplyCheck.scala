@@ -506,13 +506,20 @@ object ApplyCheck:
     val tplSecretLines = applyTo(
       tplSecretNode,
       List(
-        fileTemplate("/etc/db.cnf", "pw=newpassword2\n", mode = "0600", secret = true)
+        fileTemplate(
+          "/etc/db.cnf",
+          "pw=newpassword2\n",
+          mode = "0600",
+          secret = true
+        )
       ),
       check = true
     ).lines
     check(
       "secret template: content changed, neither password shown",
-      tplSecretLines.exists(_.contains("content (secret: not shown)")) && !tplSecretLines
+      tplSecretLines.exists(
+        _.contains("content (secret: not shown)")
+      ) && !tplSecretLines
         .exists(l => l.contains("newpassword2") || l.contains("oldpassword1")),
       tplSecretLines.mkString("\n")
     )

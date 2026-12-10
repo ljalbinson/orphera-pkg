@@ -706,9 +706,9 @@ object Resources:
     )
 
   /** A file whose content is this text, rendered with the node's facts and vars
-    * first (see `Content.Template`). With `secret` the text holds a password
-    * or key: the plan says only that the content changes, and no diff is shown
-    * (a diff would print the old value, which is no longer a registered secret
+    * first (see `Content.Template`). With `secret` the text holds a password or
+    * key: the plan says only that the content changes, and no diff is shown (a
+    * diff would print the old value, which is no longer a registered secret
     * once it has been rotated).
     */
   def fileTemplate(
