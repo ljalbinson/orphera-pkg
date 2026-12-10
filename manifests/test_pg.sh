@@ -16,13 +16,15 @@
 #     primary; the keepalived is started again.
 # The test table is dropped at the end. The cluster is left running.
 #
-# The database password is read from the secret store (`orphera secrets get pg/postgres`) and goes to the nodes in
+# The database password is read from the secret store (`orphera secrets get pg/postgres`, with PG_SECRET_PREFIX in place of pg) and goes to the nodes in
 # the commands of `orphera run`, as it does for other test scripts of this repository: a lab, not a model for
 # production.
 #
 # Prerequisites: the three VMs exist with an agent (manifests/par-mk-new-and-empty.sh pg0 pg1 pg2), DNS for them,
 # the secret store (`orphera secrets init`), and the nodes reach the Rocky, EPEL and PostgreSQL (PGDG) repositories
 # and github.com (etcd).
+#
+# Environment (as for the manifests): PG_NODES, PG_MAJOR, PG_VIP, PG_CLUSTER, PG_SECRET_PREFIX.
 #
 # Run from scala0, in orphera-pkg:   manifests/test_pg.sh
 # Exit code: 0 if every assertion passes, 1 otherwise.
@@ -31,9 +33,12 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-NODES="pg0 pg1 pg2"
+NODES="${PG_NODES:-pg0 pg1 pg2}"
+NODES="${NODES//,/ }"
+MAJOR="${PG_MAJOR:-16}"
+SECRET_PREFIX="${PG_SECRET_PREFIX:-pg}"
 VIP="${PG_VIP:-10.10.1.63}"
-PSQL=/usr/pgsql-16/bin/psql
+PSQL="/usr/pgsql-$MAJOR/bin/psql"
 PATRONI_CONF=/etc/patroni/patroni.yml
 SCOPE="${PG_CLUSTER:-pgcluster}"
 
@@ -69,8 +74,8 @@ finish() {
   exit $?
 }
 
-PW=$(orphera secrets get pg/postgres 2>/dev/null) || {
-  log "FAIL: the secret pg/postgres is not in the secret store (run an apply of pg_cluster.scala first, or orphera secrets init)"
+PW=$(orphera secrets get "$SECRET_PREFIX/postgres" 2>/dev/null) || {
+  log "FAIL: the secret $SECRET_PREFIX/postgres is not in the secret store (run an apply of pg_cluster.scala first, or orphera secrets init)"
   exit 1
 }
 

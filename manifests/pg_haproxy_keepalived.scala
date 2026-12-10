@@ -19,7 +19,7 @@ import orphera.orchestrator.*
 // /etc/keepalived/keepalived.conf, the SELinux setting haproxy needs to reach the nodes' ports (haproxy_connect_any),
 // the firewalld ports 5000-5001/tcp and the VRRP protocol, and the two services.
 //
-// The VRRP password (secret pg/vrrp, first 8 characters are used) is only a guard against a stray VRRP speaker
+// The VRRP password (secret pg/vrrp, or <PG_SECRET_PREFIX>/vrrp; the first 8 characters are used) is only a guard against a stray VRRP speaker
 // on the segment. A changed configuration restarts that node's haproxy or keepalived (one node's restart is
 // covered by the others).
 //
@@ -28,7 +28,9 @@ import orphera.orchestrator.*
 //
 // Test with manifests/test_pg.sh. Not compiled or run where this was written.
 //
-// Environment: PG_NODES (default pg0 pg1 pg2), PG_VIP (default 10.10.1.63), PG_VRID (the VRRP router id, default 63).
+// Environment: PG_NODES (default pg0 pg1 pg2), PG_VIP (default 10.10.1.63), PG_NETWORK (the network the VIP is on,
+// default 10.10.1.0/24: only its prefix length is used, for the VIP's mask), PG_VRID (the VRRP router id, default
+// 63), PG_SECRET_PREFIX (default pg).
 object pg_haproxy_keepalived extends OrpheraApply:
   import Resources.*
 
@@ -39,10 +41,17 @@ object pg_haproxy_keepalived extends OrpheraApply:
     env("PG_NODES", "pg0 pg1 pg2").split("[ ,]+").toList.filter(_.nonEmpty)
   private val vip = env("PG_VIP", "10.10.1.63")
   private val routerId = env("PG_VRID", "63")
+  private val secretPrefix = env("PG_SECRET_PREFIX", "pg")
+  private val network = env("PG_NETWORK", "10.10.1.0/24")
+  require(
+    network.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}"),
+    s"PG_NETWORK must be an IPv4 network such as 10.10.1.0/24, not '$network'"
+  )
+  private val prefixLength = network.substring(network.indexOf('/') + 1)
 
   // VRRP "PASS" authentication is plain text on the wire and keepalived uses only the first 8 characters of it.
   private val vrrpAuthPass =
-    val v = Secrets.get("pg/vrrp").take(8)
+    val v = Secrets.get(s"$secretPrefix/vrrp").take(8)
     Secrets.register(v)
     v
 
@@ -110,7 +119,7 @@ object pg_haproxy_keepalived extends OrpheraApply:
        |        auth_pass $vrrpAuthPass
        |    }
        |    virtual_ipaddress {
-       |        $vip/24
+       |        $vip/$prefixLength
        |    }
        |    track_script {
        |        chk_haproxy

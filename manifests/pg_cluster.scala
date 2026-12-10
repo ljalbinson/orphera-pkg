@@ -20,7 +20,8 @@ import orphera.orchestrator.*
 // The first Patroni to get the leader key makes the database (initdb) and the others copy it (pg_basebackup).
 //
 // Secrets (made on first use in the secret store, `orphera secrets init`): pg/postgres, the password of the database
-// user postgres, and pg/replicator, the password of the replication user. Neither appears in a plan or a diff.
+// user postgres, and pg/replicator, the password of the replication user (the prefix pg can be changed with
+// PG_SECRET_PREFIX). Neither appears in a plan or a diff.
 //
 // A changed Patroni configuration or unit is NOT applied by a restart (a restart of Patroni on every node at once
 // would stop the cluster). Reload one node at a time: patronictl -c /etc/patroni/patroni.yml reload pgcluster
@@ -37,7 +38,8 @@ import orphera.orchestrator.*
 // on the nodes.
 //
 // Environment: PG_NODES (default pg0 pg1 pg2), PG_MAJOR (default 16), PG_CLUSTER (the Patroni scope, default
-// pgcluster), PG_SHARED_BUFFERS (default 1GB), ETCD_VERSION (default v3.5.21).
+// pgcluster), PG_NETWORK (the network that may connect, in pg_hba.conf, default 10.10.1.0/24), PG_SHARED_BUFFERS
+// (default 1GB), PG_SECRET_PREFIX (default pg), ETCD_VERSION (default v3.5.21).
 object pg_cluster extends OrpheraApply:
   import Resources.*
 
@@ -50,6 +52,12 @@ object pg_cluster extends OrpheraApply:
   private val scope = env("PG_CLUSTER", "pgcluster")
   private val sharedBuffers = env("PG_SHARED_BUFFERS", "1GB")
   private val etcdVersion = env("ETCD_VERSION", "v3.5.21")
+  private val network = env("PG_NETWORK", "10.10.1.0/24")
+  private val secretPrefix = env("PG_SECRET_PREFIX", "pg")
+  require(
+    network.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}"),
+    s"PG_NETWORK must be an IPv4 network such as 10.10.1.0/24, not '$network'"
+  )
 
   private val dataDir = s"/var/lib/pgsql/$major/data"
   private val binDir = s"/usr/pgsql-$major/bin"
@@ -66,8 +74,8 @@ object pg_cluster extends OrpheraApply:
       s"the secret $name has characters that Patroni's YAML file does not take unquoted; use letters, digits, _ . -"
     )
     s
-  private val postgresPassword = plain("pg/postgres")
-  private val replicatorPassword = plain("pg/replicator")
+  private val postgresPassword = plain(s"$secretPrefix/postgres")
+  private val replicatorPassword = plain(s"$secretPrefix/replicator")
 
   private def nodeVar(node: String, key: String): String =
     Inventory.varsFor(node).getOrElse(key, "").trim
@@ -132,9 +140,9 @@ object pg_cluster extends OrpheraApply:
        |  pg_hba:
        |    - local all all peer
        |    - host replication replicator 127.0.0.1/32 scram-sha-256
-       |    - host replication replicator 10.10.1.0/24 scram-sha-256
+       |    - host replication replicator $network scram-sha-256
        |    - host all all 127.0.0.1/32 scram-sha-256
-       |    - host all all 10.10.1.0/24 scram-sha-256
+       |    - host all all $network scram-sha-256
        |
        |postgresql:
        |  listen: 0.0.0.0:5432
