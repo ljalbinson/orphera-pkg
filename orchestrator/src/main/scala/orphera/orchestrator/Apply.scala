@@ -64,7 +64,7 @@ object ApplyResource:
       * name), `{{default_interface}}` (the interface of the node's default
       * route).
       */
-    case Template(text: String, vars: Map[String, String])
+    case Template(text: String, vars: Map[String, String], secret: Boolean)
 
     /** The bytes of a file on the node itself. They are copied there by the
       * agent and never come here, so it suits a key or a kubeconfig.
@@ -706,7 +706,10 @@ object Resources:
     )
 
   /** A file whose content is this text, rendered with the node's facts and vars
-    * first (see `Content.Template`).
+    * first (see `Content.Template`). With `secret` the text holds a password
+    * or key: the plan says only that the content changes, and no diff is shown
+    * (a diff would print the old value, which is no longer a registered secret
+    * once it has been rotated).
     */
   def fileTemplate(
       path: String,
@@ -714,11 +717,12 @@ object Resources:
       vars: Map[String, String] = Map.empty,
       mode: String = "",
       owner: String = "",
-      group: String = ""
+      group: String = "",
+      secret: Boolean = false
   ): ApplyResource =
     File(
       path,
-      Some(Content.Template(template, vars)),
+      Some(Content.Template(template, vars, secret)),
       mode,
       owner,
       group,
@@ -9083,8 +9087,8 @@ object Apply:
                 IO.pure((s.reveal, true))
               case Some(ApplyResource.Content.Source(p, vars)) =>
                 target.source(p, vars).map((_, false))
-              case Some(ApplyResource.Content.Template(t, vars)) =>
-                target.render(t, vars).map((_, false))
+              case Some(ApplyResource.Content.Template(t, vars, hidden)) =>
+                target.render(t, vars).map((_, hidden))
               case Some(ApplyResource.Content.OnNode(_)) =>
                 IO.pure(("", false)) // read on the node, never here
               case None => IO.pure(("", false))

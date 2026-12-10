@@ -131,7 +131,7 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
   // is the inventory name, which the script took from `hostname -s`, `{{cluster_ip}}`
   // its address), compared with what is there and written only if it differs. No
   // service step: the nodes are started by the stages below, as before. The SST
-  // password is in the text (it is a registered secret, so masked in output). One
+  // password is in the text (a registered secret, so masked in output; the file is `secret = true`, so no diff of it is shown, since after a rotation the old password in the diff would no longer be registered). One
   // change on purpose: the script left the file world-readable (mode 0644, root);
   // it is now 0640 root:mysql, which the server can read and other users cannot.
   // A node built by the script therefore shows the file `changed` once (mode only).
@@ -159,7 +159,8 @@ object prod_mariadb_galera_cluster extends OrpheraClusterPlaybook:
              |""".stripMargin,
           mode = "0640",
           owner = "root",
-          group = "mysql"
+          group = "mysql",
+          secret = true
         )
       )
     )

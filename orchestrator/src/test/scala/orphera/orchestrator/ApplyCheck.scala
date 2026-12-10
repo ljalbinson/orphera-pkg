@@ -499,6 +499,37 @@ object ApplyCheck:
       slines.mkString("\n")
     )
 
+    // A template that holds a secret: no diff, so the old value (no longer registered once rotated) is not printed.
+    val tn = new FakeNode(
+      Map("/etc/db.cnf" -> Entry.F("pw=oldpassword1\n", 0x180, "root", "root"))
+    )
+    val tlines = applyTo(
+      tn,
+      List(
+        fileTemplate("/etc/db.cnf", "pw=newpassword2\n", mode = "0600", secret = true)
+      ),
+      check = true
+    ).lines
+    check(
+      "secret template: content changed, neither password shown",
+      tlines.exists(_.contains("content (secret: not shown)")) && !tlines
+        .exists(l => l.contains("newpassword2") || l.contains("oldpassword1")),
+      tlines.mkString("\n")
+    )
+    val pn = new FakeNode(
+      Map("/etc/db.cnf" -> Entry.F("pw=oldpassword1\n", 0x180, "root", "root"))
+    )
+    val plines = applyTo(
+      pn,
+      List(fileTemplate("/etc/db.cnf", "pw=newpassword2\n", mode = "0600")),
+      check = true
+    ).lines
+    check(
+      "plain template: the diff is still shown",
+      plines.exists(_.contains("oldpassword1")),
+      plines.mkString("\n")
+    )
+
     // Guards.
     val gn = new FakeNode(
       Map("/opt/done" -> Entry.F("", 0x1a4, "root", "root")),
