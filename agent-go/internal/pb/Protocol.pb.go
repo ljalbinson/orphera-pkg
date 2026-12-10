@@ -7189,7 +7189,7 @@ type SignCertificateRequest struct {
 	Days        int32    `protobuf:"varint,8,opt,name=days,proto3" json:"days,omitempty"`
 	RenewDays   int32    `protobuf:"varint,9,opt,name=renew_days,json=renewDays,proto3" json:"renew_days,omitempty"`
 	SubCa       bool     `protobuf:"varint,10,opt,name=sub_ca,json=subCa,proto3" json:"sub_ca,omitempty"`                // a CA certificate (path length 0), with no names
-	ClientAuth  bool     `protobuf:"varint,11,opt,name=client_auth,json=clientAuth,proto3" json:"client_auth,omitempty"` // the certificate is also good for TLS clients
+	ClientAuth  bool     `protobuf:"varint,11,opt,name=client_auth,json=clientAuth,proto3" json:"client_auth,omitempty"` // the certificate is also good for TLS clients (extended key usage serverAuth and clientAuth)
 }
 
 func (x *SignCertificateRequest) Reset() {
