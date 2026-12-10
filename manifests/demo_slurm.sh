@@ -60,7 +60,7 @@ on "mkdir -p $DIR/big && lfs setstripe -c -1 $DIR/big
 srun -N1 -w lu1 sh -c 'dd if=/dev/urandom of=$DIR/big/data bs=1M count=256 status=none && md5sum $DIR/big/data' | sed 's/^/written on lu1:  /'
 srun -N1 -w lu3 md5sum $DIR/big/data | sed 's/^/read on lu3:      /'
 echo
-lfs getstripe -c $DIR/big/data | sed 's/^/stripe count: /'
+lfs getstripe -c $DIR/big/data | grep -E '^[0-9]+\$' | head -1 | sed 's/^/stripe count: /'
 lfs getstripe $DIR/big/data | grep -E 'obdidx|^[[:space:]]*[0-9]+[[:space:]]' | head -9"
 
 say "accounting"
