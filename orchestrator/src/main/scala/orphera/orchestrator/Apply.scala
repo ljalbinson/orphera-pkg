@@ -1744,7 +1744,10 @@ object Resources:
       !subCa || (dnsNames.isEmpty && ipAddresses.isEmpty),
       "x509Sign: a sub-CA certificate has no names"
     )
-    require(!(subCa && clientAuth), "x509Sign: a sub-CA certificate has no clientAuth")
+    require(
+      !(subCa && clientAuth),
+      "x509Sign: a sub-CA certificate has no clientAuth"
+    )
     require(
       days >= 1 && days <= 36500 && renewDays >= 0 && renewDays < days,
       s"x509Sign: days $days and renewDays $renewDays out of range"
@@ -9838,7 +9841,19 @@ object Apply:
         )
       case CertSpec.Request(key, csr, _, _, _, _) =>
         Probe("x509_request", csr, "", Map("key" -> key))
-      case CertSpec.Sign(csr, cert, caCert, _, caCopy, dns, ips, _, renew, _, clientAuth) =>
+      case CertSpec.Sign(
+            csr,
+            cert,
+            caCert,
+            _,
+            caCopy,
+            dns,
+            ips,
+            _,
+            renew,
+            _,
+            clientAuth
+          ) =>
         Probe(
           "x509_signed",
           cert,

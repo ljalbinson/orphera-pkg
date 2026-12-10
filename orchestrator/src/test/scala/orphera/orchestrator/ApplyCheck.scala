@@ -8579,7 +8579,11 @@ exit 3
       sh(serversOnly.unless)._1 == 0 && sh(bothWays.unless)._1 != 0
     )
     val resigned = sh(bothWays.run)
-    check("x509Sign: clientAuth: the run succeeds", resigned._1 == 0, resigned.toString)
+    check(
+      "x509Sign: clientAuth: the run succeeds",
+      resigned._1 == 0,
+      resigned.toString
+    )
     check(
       "x509Sign: clientAuth: the certificate is good for servers and clients",
       usages.contains("TLS Web Server Authentication") &&
