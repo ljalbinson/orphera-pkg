@@ -120,6 +120,12 @@ for n in $NODES; do
     "$(run_on "$n" "stat -c '%U:%G %a' $T/server.key" | tail -1)"
 done
 
+if [ "$FAIL" -ne 0 ]; then
+  log "stopping before the switch to TLS: a certificate is not good for clients as well as servers."
+  log "The agents on the Kafka nodes need 0.1.237 or later (make -C agent-go deb; orphera deploy-agent --nodes kf0,kf1,kf2), then run this again."
+  finish
+fi
+
 log "kafka_tls.scala again"
 if ! orphera cluster-playbook manifests/kafka_tls.scala; then
   log "FAIL: second run of manifests/kafka_tls.scala"
