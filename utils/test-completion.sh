@@ -119,4 +119,16 @@ eq "fping-nodes.sh --nodes: names from the inventory" "$(ORPHERA_INVENTORY=$tmp/
 eq "sync-never-reboot.sh -I: a file"  "$(p 'utils/sync-never-reboot.sh -I ')"      "FILEDIR"
 eq "prod-build.sh is registered"      "$(complete -p ./utils/prod-build.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
 
+# --- the retry options of the commands that change a node, and every option of the help text
+for v in install remove autoremove dist-upgrade copy write-file network-apply reboot run; do
+  has "$v: --retries and --retry-delay" "$(o "orphera $v --")" --retries --retry-delay
+done
+eq "--retries takes a number" "$(o 'orphera install --retries ')"      ""
+eq "--retry-delay takes a number" "$(o 'orphera run --retry-delay ')" ""
+has "apply: --exclude-nodes" "$(o 'orphera apply --')" --exclude-nodes --nodes --check
+flags=$(sed -n '/^  val usage/,/^    """.stripMargin/p' orchestrator/src/main/scala/orphera/orchestrator/Cli.scala | grep -oE '(^|[ \[(|<])--[a-z][a-z0-9-]*' | tr -d ' [(|<' | sort -u)
+missing=""
+for f in $flags; do grep -q -- "$f" orphera-completion.bash || missing="$missing $f"; done
+eq "every option in the help text is somewhere in the completion" "$missing" ""
+
 if [ "$fail" -eq 0 ]; then echo "test-completion: all checks passed"; else echo "test-completion: $fail failed"; exit 1; fi

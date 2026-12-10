@@ -164,6 +164,8 @@ _orphera_completions() {
   # Whatever the verb, the value of --nodes / --exclude-nodes is a list of node names.
   case "$prev" in
     --nodes|--exclude-nodes) _orphera_complete_nodelist "$cur"; return 0 ;;
+    # A number: nothing to offer, and not the file names the fallback would.
+    --retries|--retry-delay) COMPREPLY=(); return 0 ;;
   esac
 
   case "$verb" in
@@ -171,7 +173,7 @@ _orphera_completions() {
       case "$prev" in
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --update-cache" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --update-cache" -- "$cur")) ;;
       esac
       ;;
 
@@ -179,7 +181,7 @@ _orphera_completions() {
       case "$prev" in
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --purge" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --purge" -- "$cur")) ;;
       esac
       ;;
 
@@ -187,7 +189,7 @@ _orphera_completions() {
       case "$prev" in
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --purge" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --purge" -- "$cur")) ;;
       esac
       ;;
 
@@ -195,7 +197,7 @@ _orphera_completions() {
       case "$prev" in
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --no-update-cache" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --no-update-cache" -- "$cur")) ;;
       esac
       ;;
 
@@ -204,8 +206,14 @@ _orphera_completions() {
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
         --owner|--group|--mode) COMPREPLY=() ;;
-        copy) COMPREPLY=($(compgen -f -- "$cur")) ;; # local path
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --owner --group --mode" -- "$cur")) ;;
+        copy)
+          # The local path, unless an option is being typed (it may come first).
+          if [[ "$cur" == --* ]]; then
+            COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --owner --group --mode" -- "$cur"))
+          else
+            COMPREPLY=($(compgen -f -- "$cur"))
+          fi ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --owner --group --mode" -- "$cur")) ;;
       esac
       ;;
 
@@ -219,7 +227,7 @@ _orphera_completions() {
         --owner|--group|--mode) COMPREPLY=() ;;
         --content) COMPREPLY=() ;;
         --content-file) COMPREPLY=($(compgen -f -- "$cur")) ;;
-        *) COMPREPLY=($(compgen -W "--content --content-file --nodes --node-groups --exclude-nodes --owner --group --mode" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--content --content-file --nodes --node-groups --exclude-nodes --retries --retry-delay --owner --group --mode" -- "$cur")) ;;
       esac
       ;;
 
@@ -228,7 +236,7 @@ _orphera_completions() {
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
         --timeout) COMPREPLY=() ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --timeout" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --timeout" -- "$cur")) ;;
       esac
       ;;
 
@@ -262,7 +270,7 @@ _orphera_completions() {
         --nodes) COMPREPLY=() ;;
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
         --delay|--wait-timeout) COMPREPLY=() ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --delay --wait --wait-timeout" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --delay --wait --wait-timeout" -- "$cur")) ;;
       esac
       ;;
 
@@ -400,7 +408,7 @@ _orphera_completions() {
         --node-groups) COMPREPLY=($(compgen -W "$(_orphera_groups)" -- "$cur")) ;;
         --timeout) COMPREPLY=() ;;
         --) COMPREPLY=() ;;
-        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --timeout --quiet --" -- "$cur")) ;;
+        *) COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --retries --retry-delay --timeout --quiet --" -- "$cur")) ;;
       esac
       ;;
 
@@ -409,7 +417,7 @@ _orphera_completions() {
         --nodes) COMPREPLY=($(compgen -W "$(_orphera_nodes)" -- "$cur")) ;;
         *)
           if [[ "$cur" == --* ]]; then
-            COMPREPLY=($(compgen -W "--nodes --node-groups --check --stop-on-failure" -- "$cur"))
+            COMPREPLY=($(compgen -W "--nodes --node-groups --exclude-nodes --check --stop-on-failure" -- "$cur"))
           else
             _orphera_playbook_path_completions "$cur"
           fi
