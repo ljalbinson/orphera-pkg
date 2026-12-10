@@ -98,6 +98,8 @@ observability_stack.scala	2	check or wait against an API or an image
 octavia_single_node.scala	8	typed kind designed but not built (x509 cert/CA); guarded product helper, action or large script; check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 octavia_teardown.scala	1	typed kind designed but not built (container+unit (absent)); guarded product helper, action or large script
 p420_hba.scala	3	no typed kind yet (group 2); typed kind designed but not built (apt repository / download)
+pg_cluster.scala	4	no typed kind yet: a dnf repository (crb enable, the PGDG repository rpm, disabling the postgresql module) and a firewalld port (each guarded by unless)
+pg_haproxy_keepalived.scala	2	no typed kind yet: an SELinux boolean for haproxy and a firewalld port and protocol (each guarded by unless)
 placement_single_node.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
 prod_capi_management_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 prod_galera_rotate_sst.scala	3	migration, image-derived config, join or bootstrap, test, report or demo (the SST account, one config line and a runtime variable of the running Galera cluster; no typed kind for them)
