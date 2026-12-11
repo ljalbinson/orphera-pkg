@@ -1323,6 +1323,33 @@ object TaskExecutor:
           else IO.raiseError(failure(s"writing $path", done))
         )
 
+    // The command runs quietly, as every step does: its output is collected
+    // here, not printed, and NodeSecrets takes the secrets from it.
+    override def captureSecrets(
+        label: String,
+        script: String,
+        names: List[String],
+        replace: Boolean,
+        timeout: Int
+    ): IO[Unit] =
+      IO.blocking(Secrets.openStore()).flatMap { store =>
+        NodeSecrets.capture(
+          label,
+          names,
+          replace,
+          store,
+          quietly(label, Task.RunCommand(List("sh", "-c", script), timeout))
+            .map(done =>
+              NodeSecrets.Ran(
+                done.error.map(e => Option(e.getMessage).getOrElse(e.toString)),
+                done.exitCode,
+                done.output
+              )
+            ),
+          SecretStore.secretsFile.toAbsolutePath.getParent.resolve("unstored")
+        )
+      }
+
     def shell(label: String, script: String, timeout: Int): IO[Unit] =
       quietly(label, Task.RunCommand(List("sh", "-c", script), timeout))
         .flatMap(done =>

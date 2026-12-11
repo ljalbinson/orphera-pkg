@@ -119,6 +119,11 @@ object ApplyResource:
     * the guard says no, the gate is skipped and so is everything that comes
     * after it (`after`), which is how a description says "only on a node that
     * has systemd-resolved". When the guard says yes, the gate is unchanged.
+    *
+    * With `secretsOut`, what the command prints is secrets: one line
+    * `<name>=<value>` for each name, stored in the secret store on the machine
+    * that runs `orphera` and never printed (NodeSecrets.scala). A name already
+    * in the store stops it before it runs, unless `replaceSecrets`.
     */
   final case class Command(
       label: String,
@@ -132,7 +137,9 @@ object ApplyResource:
       needs: List[String] = Nil,
       triggers: List[String] = Nil,
       certs: Option[CertSpec] = None,
-      fetch: Option[FetchSpec] = None
+      fetch: Option[FetchSpec] = None,
+      secretsOut: List[String] = Nil,
+      replaceSecrets: Boolean = false
   ) extends ApplyResource:
     def id: String = s"command[$label]"
     def guarded: Boolean =
@@ -994,6 +1001,13 @@ object Resources:
     *   run only when a resource that notifies this command changed
     * @param timeout
     *   seconds the command may take
+    * @param secretsOut
+    *   names of secrets the command prints, one line `<name>=<value>` each:
+    *   they go into the secret store, not the output (`Command`). Such a
+    *   command must have a guard, so that it runs once
+    * @param replaceSecrets
+    *   with `secretsOut`, store over values already in the store instead of
+    *   stopping before the command runs
     */
   def command(
       label: String,
@@ -1002,9 +1016,35 @@ object Resources:
       unless: String = "",
       creates: String = "",
       onChangeOnly: Boolean = false,
-      timeout: Int = 300
+      timeout: Int = 300,
+      secretsOut: List[String] = Nil,
+      replaceSecrets: Boolean = false
   ): ApplyResource =
-    Command(label, run, onlyIf, unless, creates, onChangeOnly, timeout)
+    secretsOut.foreach(n =>
+      SecretStore
+        .validName(n)
+        .left
+        .foreach(e => throw new IllegalArgumentException(s"$label: $e"))
+    )
+    require(
+      secretsOut.distinct.size == secretsOut.size,
+      s"$label: a name is in secretsOut twice"
+    )
+    require(
+      secretsOut.isEmpty || onlyIf.nonEmpty || unless.nonEmpty || creates.nonEmpty,
+      s"$label: a command with secretsOut needs onlyIf, unless or creates, so that it runs once"
+    )
+    Command(
+      label,
+      run,
+      onlyIf,
+      unless,
+      creates,
+      onChangeOnly,
+      timeout,
+      secretsOut = secretsOut,
+      replaceSecrets = replaceSecrets
+    )
 
   /** A `command` that also carries what the agent's `ApplyCerts` would do. */
   private def certCommand(spec: CertSpec)(
@@ -6857,6 +6897,20 @@ trait ApplyTarget:
   /** Runs a change; raises, with what it printed, when it fails. */
   def shell(label: String, script: String, timeout: Int): IO[Unit]
 
+  /** Runs `script` and stores what it prints as the secrets `names`
+    * (NodeSecrets.scala), showing none of it. A target that cannot fails.
+    */
+  def captureSecrets(
+      label: String,
+      @scala.annotation.unused script: String,
+      @scala.annotation.unused names: List[String],
+      @scala.annotation.unused replace: Boolean,
+      @scala.annotation.unused timeout: Int
+  ): IO[Unit] =
+    IO.raiseError(
+      new RuntimeException(s"$label: this target cannot store secrets")
+    )
+
   /** Makes these changes in order through the agent's typed call, or, on an
     * agent that does not have it, runs `fallback` (the same changes as a
     * script). Raises when it fails. A target that only runs scripts need not
@@ -7079,6 +7133,11 @@ object Apply:
       * the helper (`fallback`) runs on an agent that does not have it.
       */
     case Fetch(specs: List[FetchSpec], fallback: String, timeout: Int)
+
+    /** A script whose output is the secrets `names`, stored and not shown
+      * (NodeSecrets.scala).
+      */
+    case Secrets(script: String, names: List[String], replace: Boolean)
 
     /** The same through `ApplyDatabase`. */
     case Database(changes: List[SqlChange], fallback: String)
@@ -7418,6 +7477,16 @@ object Apply:
             IO.pure(compareCerts(c, seen))
           case c: Command if c.fetch.isDefined =>
             IO.pure(compareFetch(c, seen))
+          case c: Command if c.secretsOut.nonEmpty =>
+            IO.pure(
+              Right(
+                Difference(
+                  List(s"run, storing ${c.secretsOut.mkString(", ")}"),
+                  List(Action.Secrets(c.run, c.secretsOut, c.replaceSecrets)),
+                  Nil
+                )
+              )
+            )
           case c: Command =>
             IO.pure(
               Right(Difference(List("run"), List(Action.Shell(c.run)), Nil))
@@ -9313,6 +9382,14 @@ object Apply:
                                     target.writeText(p, t, o, g, m, h, ow)
                                   case Action.Shell(script) =>
                                     target.shell(r.id, script, timeout)
+                                  case Action.Secrets(script, names, replace) =>
+                                    target.captureSecrets(
+                                      r.id,
+                                      script,
+                                      names,
+                                      replace,
+                                      timeout
+                                    )
                                   case Action.Typed(changes, fallback) =>
                                     target.typed(
                                       r.id,

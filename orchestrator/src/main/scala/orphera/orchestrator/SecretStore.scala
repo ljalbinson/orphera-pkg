@@ -296,6 +296,24 @@ final class SecretStore(
       _ <- save(all + (name -> value))
     yield ()
 
+  /** Several values in one change, with one encryption: all of them are stored,
+    * or none (a bad name or an empty value stores nothing).
+    */
+  def setAll(values: Map[String, String]): Either[String, Unit] =
+    for
+      _ <- values.keys.toList.sorted
+        .map(validName)
+        .collectFirst { case Left(e) => e }
+        .toLeft(())
+      _ <- values.toList.sorted
+        .collectFirst {
+          case (n, v) if v.isEmpty => s"$n: a secret cannot be empty"
+        }
+        .toLeft(())
+      all <- load()
+      _ <- save(all ++ values)
+    yield ()
+
   def remove(name: String): Either[String, Boolean] =
     for
       _ <- validName(name)

@@ -63,6 +63,31 @@ object Secrets:
     register(value)
     value
 
+  /** The secret called `name` when the store has it, registered so that it is
+    * hidden from the output; None when it has not, and nothing is made (unlike
+    * `get`). For secrets a step stores (`command(..., secretsOut = ...)`),
+    * which a description reads before they exist. Throws, as `get` does, when
+    * the store cannot be read.
+    */
+  def find(name: String): Option[Secret] =
+    theStore
+      .get(name)
+      .fold(msg => throw new RuntimeException(s"secret $name: $msg"), identity)
+      .map { value =>
+        register(value)
+        Secret(value)
+      }
+
+  /** The store `get` uses, or why it cannot be had (no store yet, an identity
+    * that does not decrypt it). For steps that write to it.
+    */
+  def openStore(): Either[String, SecretStore] =
+    scala.util
+      .Try(theStore)
+      .toEither
+      .left
+      .map(e => Option(e.getMessage).getOrElse(e.toString))
+
   /** Like `get`, but as a `Secret`, which does not print. Prefer this one: the
     * text is only available through `.reveal`, where a playbook needs it.
     */

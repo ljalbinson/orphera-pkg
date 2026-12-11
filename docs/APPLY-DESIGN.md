@@ -111,7 +111,7 @@ write for part of a node.
 | `lnet` | network and address | the TCP network on the interface that holds the address: the modprobe options file, the network in the running LNet, `/etc/lnet.conf`, `lnet.service` enabled, port 988/tcp open when firewalld or ufw is active | the observe script: `ip`, `lctl list_nids`, the files, `systemctl`, `firewall-cmd` |
 | `lustre_mount` | path | a Lustre client mount of `<MGS NID>:/<fsname>`, not in fstab; a dead mount (root unreadable in 15 s) is detached with `umount -l` and mounted again; another source or another file system at the path is reported and left alone. Absent: unmounted | the observe script: `/proc/mounts`, `stat` with a timeout, `mountpoint` |
 | `lustre_target` | role and device | a Lustre server target (`mgt`, `mdtN`, `ostN`): a blank device is formatted with `mkfs.lustre` and mounted at `/lustre/mgs` or `/lustre/<fsname>-<role>`; a device with this target's label (`MGS`, `<fs>-MDT0001`, or `<fs>:MDT0001` before registration) is only mounted; **any other signature or label is refused, naming the device, and nothing is formatted**; a path mounted from another device is reported and left alone. Absent (`absentLustreTarget`): unmounted, then `wipefs -a`; a device mounted elsewhere or not a block device is refused | the observe script: `readlink -f`, `blkid -p`, `wipefs -O TYPE`, `/proc/mounts` |
-| `command` | a label | a shell command, guarded by `onlyIf` / `unless` (a command whose exit code decides) or `creates` (a path), or run only when notified (`onChangeOnly`) | runs the guard |
+| `command` | a label | a shell command, guarded by `onlyIf` / `unless` (a command whose exit code decides) or `creates` (a path), or run only when notified (`onChangeOnly`); with `secretsOut`, what it prints is stored as secrets (below) | runs the guard |
 
 `command` is the way out for anything without a kind of its own, but it must say when it is needed: an
 unguarded command would run every time and make the description never settle, so a command with no
@@ -205,6 +205,22 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 
 Files with secret content (`Secret` values) never show their content: the diff line says
 `content (secret: not shown)`.
+
+A `command` with `secretsOut = List(names)` makes secrets on the node and stores them on the machine that runs
+`orphera` (`NodeSecrets.scala`): the keys a vault prints when it is initialised, a token a service makes. The command
+prints one line `<name>=<value>` per name; those lines go into the secret store and are never printed, and the values
+are masked in everything printed after. It must have a guard (it makes something that cannot be made twice), and:
+
+- the store is opened before the command runs (the YubiKey is asked then), and the command is not run when it
+  cannot be;
+- a name already in the store stops it before it runs (`replaceSecrets = true` overwrites instead): the values of
+  an earlier install are not lost to a second run;
+- the values are stored together, all or none;
+- when they cannot be stored, or the command printed some and failed, what it printed is kept in a file only its
+  owner can read, `unstored/` beside the store, and the step fails naming it.
+
+A description reads such a secret with `Secrets.find(name)` (an `Option[Secret]`), which makes nothing: `get` would
+make a random value on first use, and the command would then stop at "already in the store".
 
 ## Order and notifications
 
