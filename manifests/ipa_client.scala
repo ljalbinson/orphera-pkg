@@ -77,7 +77,9 @@ object ipa_client extends OrpheraApply:
     val ubuntu = ubuntuClients.contains(node)
 
     val packages =
-      if ubuntu then List(pkg("freeipa-client"))
+      // apt's index can name versions the archive has since replaced (404):
+      // refresh it first, as dnf does by itself.
+      if ubuntu then List(pkg("freeipa-client", updateCache = true))
       else List(pkg("ipa-client"), pkg("oddjob-mkhomedir"))
     val dns = command(
       "check that DNS knows the servers by name",
