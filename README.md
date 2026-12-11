@@ -62,6 +62,7 @@ New to Orphera? [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) takes you fro
 - [Example: a file server for Linux and macOS](#example-a-file-server-for-linux-and-macos)
 - [Example: a Lustre file system (tst43-tst50)](#example-a-lustre-file-system-tst43-tst50)
 - [Example: a Kubernetes cluster on VMs (tst30-tst41)](#example-a-kubernetes-cluster-on-vms-tst30-tst41)
+- [The lab stacks: Slurm, Kafka, PostgreSQL and FreeIPA](#the-lab-stacks-slurm-kafka-postgresql-and-freeipa)
 - [More playbooks in `manifests/`](#more-playbooks-in-manifests)
 - [Known gaps / not yet built](#known-gaps--not-yet-built)
 
@@ -3467,6 +3468,43 @@ Notes:
   takes an etcd backup first. Cilium, cert-manager and the other components are not upgraded
   by it: check that Cilium supports the target before going on.
 - Every playbook says in its header what it needs and what it does not do.
+
+## The lab stacks: Slurm, Kafka, PostgreSQL and FreeIPA
+
+Four larger stacks, each an `orphera apply` description (or two) with an end-to-end test, run on the lab VMs on the prod
+network (br-net101, 10.10.1.0/24, hypervisor gs9). They show how a whole service is described, applied, checked and
+operated; each manifest's header comment says what it needs and what it changes. A second apply of each changes
+nothing, which the test checks.
+
+| Stack | VMs | Manifests | Test | Settings |
+|---|---|---|---|---|
+| Slurm on shared Lustre | `lu0` (controller), `lu1`-`lu3` (compute), 10.10.1.40-43, Rocky 9; Lustre file system `lfs0` | `slurm_cluster.scala`, `lustre_client.scala` | `test_slurm.sh`, `demo_slurm.sh` | inventory vars (`slurm_role`) |
+| Apache Kafka (KRaft) | `kf0`-`kf2`, 10.10.1.50-52, Rocky 9 | `kafka_cluster.scala`, `kafka_tls.scala` (TLS and mutual TLS from a lab CA), `kafka_rolling_restart.scala` | `test_kafka.sh`, `test_kafka_tls.sh` | environment |
+| PostgreSQL 16 with Patroni | `pg0`-`pg2`, 10.10.1.60-62, VIP 10.10.1.63 (ports 5000 primary, 5001 replicas); etcd, Patroni, haproxy and keepalived on each | `pg_cluster.scala`, `pg_haproxy_keepalived.scala` | `test_pg.sh` (switchover, failover, VIP move) | `config/pg-site.env` |
+| FreeIPA | `ipa0` (server), `ipa1` (replica), clients `kf0`, `kf1`, `ipa2`, `ipa3`, `tst49` (Ubuntu); realm LJALBINSON.COM; DNS is the lab's own | `ipa_server.scala`, `ipa_replica.scala`, `ipa_client.scala` | `test_ipa.sh` (replication, SSSD login, failover) | `config/ipa-site.env` |
+
+**Settings files.** `config/pg-site.env` and `config/ipa-site.env` are plain `KEY=VALUE` files (the same format as
+`config/prod-site.env`) read by the manifests and by the test of the stack. The file is looked up in the config
+directory (`-c`, `ORPHERA_CONFIG_DIR`, default `config/`) or at the path in `PG_SITE` or `IPA_SITE`; a variable of the same
+name in the environment wins, and a key left out takes the default written in the manifest. Node addresses are not in
+them: each node's `cluster_ip` is in `inventory.yaml`.
+
+**Secrets.** Passwords are made on first use in the secret store (for example `pg/postgres`, `pg/replicator`,
+`ipa/admin`, `ipa/dirsrv`) and are not shown in plans or diffs; a template that holds one is applied with
+`fileTemplate(..., secret = true)`. The Kafka, PostgreSQL and FreeIPA tests are the only places the lab passwords are
+read back.
+
+**Stopping and starting the lab.** `utils/lab-shutdown.sh` and `utils/lab-startup.sh` stop and start Slurm, Kafka,
+PostgreSQL and Lustre in a safe order (`--stacks slurm,kafka,lustre,postgres` to choose; no option is a dry run, `--yes`
+does it, `--poweroff` and `--start-vms` also stop and start the VMs). PostgreSQL goes down as keepalived and haproxy,
+Patroni on the replicas then on the leader, a check that no postgres is left, then etcd; it comes up as etcd, Patroni
+(until one leader and every replica in sync), then haproxy and keepalived. `make check-lab-power` tests the scripts
+against stand-in commands. FreeIPA is not in them yet. `utils/list-vms.sh --node-groups postgres` shows just the VMs
+of an inventory group, under the hypervisors that have them.
+
+Run a stack's test from scala0 in `orphera-pkg`, for example `manifests/test_pg.sh`; the VMs must exist with an agent
+(`manifests/par-mk-new-and-empty.sh pg0 pg1 pg2`), and for FreeIPA the DNS needs forward and reverse records for the
+servers first.
 
 ## More playbooks in `manifests/`
 

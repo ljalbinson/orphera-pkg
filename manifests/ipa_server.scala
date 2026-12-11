@@ -21,7 +21,7 @@ import orphera.orchestrator.*
 // are visible in the process list of the node for the minutes the install takes: a lab, not a model for production.
 //
 //   orphera apply manifests/ipa_server.scala --check
-//   orphera apply manifests/ipa_server.scala        # about 10 minutes the first time; a second run changes nothing
+//   orphera apply manifests/ipa_server.scala        # about 20 minutes the first time; a second run changes nothing
 //   orphera apply manifests/ipa_replica.scala
 //   orphera apply manifests/ipa_client.scala
 //

@@ -20,7 +20,7 @@ import orphera.orchestrator.*
 // there. When it is done, the replication can be seen with `ipa-replica-manage list` on either server.
 //
 //   orphera apply manifests/ipa_replica.scala --check
-//   orphera apply manifests/ipa_replica.scala       # about 10 minutes; a second run changes nothing
+//   orphera apply manifests/ipa_replica.scala       # about 20 minutes; a second run changes nothing
 //
 // Test with manifests/test_ipa.sh. Not compiled or run where this was written.
 //
