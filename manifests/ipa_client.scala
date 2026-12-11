@@ -9,8 +9,9 @@ import orphera.orchestrator.*
 //
 // What it makes on each client:
 //   - the package ipa-client on Rocky (and oddjob-mkhomedir), freeipa-client on Ubuntu
-//   - ipa-client-install --unattended --mkhomedir with every server named (once: skipped when /etc/ipa/default.conf
-//     is there). It sets up SSSD, Kerberos, the host's keytab and chrony against the servers. The node's host name
+//   - ipa-client-install --unattended --mkhomedir with every server named (once: skipped when the node is enrolled
+//     in the realm and the KDC accepts its host key; a node enrolled to an earlier install of the servers is
+//     unenrolled first). It sets up SSSD, Kerberos, the host's keytab and chrony against the servers. The node's host name
 //     in the installer is <name>.<domain>
 //   - the service sssd, enabled and running
 // Nodes in the other networks reach the servers by name, which has to resolve there too.
@@ -69,6 +70,30 @@ object ipa_client extends OrpheraApply:
     )
     s
 
+  // Exit 0 when the node is enrolled in this realm and the KDC accepts its host
+  // key. A node enrolled to an earlier install of the servers (rebuilt since)
+  // has the files but a key the KDC does not know, and is enrolled again.
+  private def enrolledHere(fqdn: String): String =
+    s"""c=/tmp/orphera-ipa-check.$$$$; grep -qx 'realm = $realm' /etc/ipa/default.conf 2>/dev/null && kinit -k -c $$c host/$fqdn >/dev/null 2>&1; r=$$?; kdestroy -c $$c 2>/dev/null; exit $$r"""
+
+  // Put before ipa-client-install: a node enrolled to another install (another
+  // realm, or a host key the KDC does not know) is unenrolled first; when the
+  // key cannot be checked for any other reason (the KDC down) it stops instead.
+  private def unenrolStale(fqdn: String): String =
+    s"""if [ -f /etc/ipa/default.conf ]; then
+       |  c=/tmp/orphera-ipa-check.$$$$
+       |  if grep -qx 'realm = $realm' /etc/ipa/default.conf; then
+       |    why=$$(kinit -k -c $$c host/$fqdn 2>&1); kdestroy -c $$c 2>/dev/null
+       |    case "$$why" in
+       |      *"not found in Kerberos database"*|*"Preauthentication failed"*|*"Password incorrect"*|*"No key table entry"*) ;;
+       |      *) echo "enrolled in $realm, but the host key could not be checked: $$why" >&2; exit 1 ;;
+       |    esac
+       |  else why="enrolled in another realm"; fi
+       |  echo "enrolled to another FreeIPA install ($$why): unenrolling first" >&2
+       |  ipa-client-install --uninstall --unattended || exit 1
+       |fi
+       |""".stripMargin
+
   def describe(target: Node): List[ApplyResource] =
     val node = target.name
     val fqdn = s"$node.$domain"
@@ -84,14 +109,15 @@ object ipa_client extends OrpheraApply:
     val dns = command(
       "check that DNS knows the servers by name",
       s"""getent hosts $server.$domain >/dev/null || { echo "$server.$domain does not resolve from this node" >&2; exit 1; }""",
-      unless = "test -f /etc/ipa/default.conf",
+      unless = enrolledHere(fqdn),
       timeout = 60
     )
     val enrol = command(
       "make the node a FreeIPA client",
-      s"ipa-client-install --unattended --domain=$domain --realm=$realm $servers --hostname=$fqdn " +
+      unenrolStale(fqdn) +
+        s"ipa-client-install --unattended --domain=$domain --realm=$realm $servers --hostname=$fqdn " +
         s"--principal=admin --password='${adminPassword.reveal}' --mkhomedir --force-join",
-      unless = "test -f /etc/ipa/default.conf",
+      unless = enrolledHere(fqdn),
       timeout = 900
     ).after((dns :: packages)*)
     val sssd = service("sssd").after(enrol)

@@ -11,8 +11,9 @@ import orphera.orchestrator.*
 //     it finds the server by name
 //   - the package ipa-server and the firewalld services (as on the server)
 //   - ipa-client-install, which makes the node a client of the server (a replica is first a client), and then
-//     ipa-replica-install --setup-ca, each once: the first is skipped when /etc/ipa/default.conf is there, the
-//     second when the directory server instance of the realm is
+//     ipa-replica-install --setup-ca, each once: the first is skipped when the node is enrolled in the realm and
+//     the KDC accepts its host key (a node enrolled to an earlier install is unenrolled first), both when the
+//     directory server instance of the realm is there
 //   - the services of the `ipa` unit enabled and running
 //
 // The secrets are the server's (ipa/admin): see ipa_server.scala. They go on the command line of the installers, as
@@ -66,6 +67,30 @@ object ipa_replica extends OrpheraApply:
   private def nodeVar(node: String, key: String): String =
     Inventory.varsFor(node).getOrElse(key, "").trim
 
+  // Exit 0 when the node is enrolled in this realm and the KDC accepts its host
+  // key. A node enrolled to an earlier install of the servers (rebuilt since)
+  // has the files but a key the KDC does not know, and is enrolled again.
+  private def enrolledHere(fqdn: String): String =
+    s"""c=/tmp/orphera-ipa-check.$$$$; grep -qx 'realm = $realm' /etc/ipa/default.conf 2>/dev/null && kinit -k -c $$c host/$fqdn >/dev/null 2>&1; r=$$?; kdestroy -c $$c 2>/dev/null; exit $$r"""
+
+  // Put before ipa-client-install: a node enrolled to another install (another
+  // realm, or a host key the KDC does not know) is unenrolled first; when the
+  // key cannot be checked for any other reason (the KDC down) it stops instead.
+  private def unenrolStale(fqdn: String): String =
+    s"""if [ -f /etc/ipa/default.conf ]; then
+       |  c=/tmp/orphera-ipa-check.$$$$
+       |  if grep -qx 'realm = $realm' /etc/ipa/default.conf; then
+       |    why=$$(kinit -k -c $$c host/$fqdn 2>&1); kdestroy -c $$c 2>/dev/null
+       |    case "$$why" in
+       |      *"not found in Kerberos database"*|*"Preauthentication failed"*|*"Password incorrect"*|*"No key table entry"*) ;;
+       |      *) echo "enrolled in $realm, but the host key could not be checked: $$why" >&2; exit 1 ;;
+       |    esac
+       |  else why="enrolled in another realm"; fi
+       |  echo "enrolled to another FreeIPA install ($$why): unenrolling first" >&2
+       |  ipa-client-install --uninstall --unattended || exit 1
+       |fi
+       |""".stripMargin
+
   def describe(target: Node): List[ApplyResource] =
     val node = target.name
     val ip = nodeVar(node, "cluster_ip")
@@ -98,9 +123,10 @@ object ipa_replica extends OrpheraApply:
     )
     val enrol = command(
       "make the node a client of the server",
-      s"ipa-client-install --unattended --domain=$domain --realm=$realm --server=$serverFqdn --hostname=$fqdn " +
+      unenrolStale(fqdn) +
+        s"ipa-client-install --unattended --domain=$domain --realm=$realm --server=$serverFqdn --hostname=$fqdn " +
         s"--principal=admin --password='${adminPassword.reveal}' --mkhomedir --force-join",
-      unless = s"test -f /etc/ipa/default.conf || test -d $instance",
+      unless = s"test -d $instance || ( ${enrolledHere(fqdn)} )",
       timeout = 900
     ).after(dns, ipaPkg)
     val install = command(
