@@ -5,10 +5,11 @@ package orphera.scripting
 import java.io.{
   BufferedReader,
   ByteArrayOutputStream,
-  PrintStream,
+  OutputStreamWriter,
+  PrintWriter,
   StringReader
 }
-import java.nio.charset.StandardCharsets
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.{Executors, ThreadFactory, TimeUnit}
@@ -77,7 +78,7 @@ object CheckManifests:
     val name = Paths.get(file).getFileName.toString.stripSuffix(".scala")
     val classes = out.resolve(name)
     val buffer = new ByteArrayOutputStream
-    val log = new PrintStream(buffer, true, StandardCharsets.UTF_8)
+    val log = new PrintWriter(new OutputStreamWriter(buffer, UTF_8))
     // Anything the compiler throws, even an OutOfMemoryError, is this
     // manifest's failure and goes into its log: the other manifests go on.
     val ok =
