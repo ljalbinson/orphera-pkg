@@ -1,4 +1,4 @@
-# ipa3: FreeIPA node (role set in config/ipa-site.env).
+# ipa3: FreeIPA client (IPA_CLIENTS in config/ipa-site.env).
 # Rocky Linux 9, on the prod network (br-net101, 10.10.1.0/24, which gs9 carries). 4 GB of memory, which the directory server and the CA need.
 params:
   # Rocky package names (the Ubuntu-only ones are left out).
