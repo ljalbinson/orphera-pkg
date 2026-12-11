@@ -2,7 +2,12 @@
 
 package orphera.scripting
 
-import java.io.{BufferedReader, ByteArrayOutputStream, PrintStream, StringReader}
+import java.io.{
+  BufferedReader,
+  ByteArrayOutputStream,
+  PrintStream,
+  StringReader
+}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,7 +32,8 @@ import dotty.tools.dotc.reporting.ConsoleReporter
   * finished run from one that never started (a scripting jar older than the
   * script, which does not have this class).
   *
-  *   orphera.scripting.CheckManifests <orchestrator.jar> <out-dir> <jobs> <manifest.scala>...
+  * Arguments: the orchestrator jar, the output directory, the number of
+  * compiles at once, then the manifests.
   *
   * Exit 0 when all were tried (whether or not they compiled: the files say
   * which), 2 for wrong arguments.
@@ -49,15 +55,15 @@ object CheckManifests:
       case _ => usage()
 
   private def usage(): Unit =
-    System.err.println(
-      "Usage: orphera.scripting.CheckManifests <orchestrator.jar> <out-dir> <jobs> <manifest.scala>..."
-    )
+    val args = "<orchestrator.jar> <out-dir> <jobs> <manifest.scala>..."
+    System.err.println(s"Usage: orphera.scripting.CheckManifests $args")
     sys.exit(2)
 
-  private def run(orch: String, out: Path, jobs: Int, files: List[String]): Unit =
+  private def run(orch: String, out: Path, jobs: Int, files: List[String]) =
     val counter = new AtomicInteger(0)
     val factory: ThreadFactory = r =>
-      val t = new Thread(null, r, s"check-manifests-${counter.incrementAndGet()}", stackBytes)
+      val name = s"check-manifests-${counter.incrementAndGet()}"
+      val t = new Thread(null, r, name, stackBytes)
       t.setDaemon(true)
       t
     val pool = Executors.newFixedThreadPool(jobs, factory)
@@ -65,6 +71,7 @@ object CheckManifests:
     pool.shutdown()
     pool.awaitTermination(Long.MaxValue, TimeUnit.NANOSECONDS)
     Files.write(out.resolve(".done"), Array.emptyByteArray)
+    ()
 
   private def compileOne(orch: String, out: Path, file: String): Unit =
     val name = Paths.get(file).getFileName.toString.stripSuffix(".scala")
@@ -76,11 +83,10 @@ object CheckManifests:
     val ok =
       try
         Files.createDirectories(classes)
-        val reporter = new ConsoleReporter(new BufferedReader(new StringReader("")), log, log)
-        val result = new Driver().process(
-          Array("-classpath", orch, "-d", classes.toString, file),
-          reporter
-        )
+        val input = new BufferedReader(new StringReader(""))
+        val reporter = new ConsoleReporter(input, log, log)
+        val args = Array("-classpath", orch, "-d", classes.toString, file)
+        val result = new Driver().process(args, reporter)
         !result.hasErrors
       catch
         case e: Throwable =>
