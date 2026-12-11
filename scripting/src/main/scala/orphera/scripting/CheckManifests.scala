@@ -19,8 +19,8 @@ import dotty.tools.dotc.reporting.ConsoleReporter
 
 /** Compiles many manifests in one JVM, for `utils/check-manifests.sh`.
   *
-  * Each manifest still gets a compiler run of its own (a new `Driver`, with
-  * the orchestrator jar as the classpath and its own output directory), as
+  * Each manifest still gets a compiler run of its own (a new `Driver`, with the
+  * orchestrator jar as the classpath and its own output directory), as
   * `orphera apply` compiles it, so a name two manifests share cannot hide an
   * error. What is shared is the JVM: started once, with the compiler's classes
   * loaded and compiled by the JIT once, instead of once per manifest. Several
