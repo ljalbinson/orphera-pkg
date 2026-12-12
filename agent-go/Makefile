@@ -13,7 +13,10 @@
 VERSION   := $(shell cat ../VERSION)+go
 ARCH      := amd64
 LDFLAGS   := -s -w -X main.version=$(VERSION)
-GOBUILD   := CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)"
+# GOTAGS=krb builds in Kerberos ticket checking (needs the gokrb5 module:
+# go get github.com/jcmturner/gokrb5/v8 && go mod tidy).
+GOTAGS    ?=
+GOBUILD   := CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)"
 PKG_DIR   := pkg/orphera-agent-$(ARCH)
 DEB_FILE  := orphera-agent_$(VERSION)_$(ARCH).deb
 RPM_ARCH  := $(if $(filter arm64,$(ARCH)),aarch64,x86_64)

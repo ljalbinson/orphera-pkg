@@ -46,9 +46,10 @@ object NodeClient:
       .forTarget(s"dns:///${node.host}:${node.port}")
       .sslContext(sslContext)
 
-  private def authMetadata(): Metadata =
+  private def authMetadata(node: Node): Metadata =
     val metadata = new Metadata()
     metadata.put(Auth.TokenKey, AgentToken.current)
+    Kerberos.attach(metadata, node.host)
     metadata
 
   def installPackages(
@@ -62,7 +63,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .install(InstallPackages(packages, updateCache), authMetadata())
+          .install(InstallPackages(packages, updateCache), authMetadata(node))
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile
           .drain
@@ -79,7 +80,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .remove(RemovePackages(packages, purge), authMetadata())
+          .remove(RemovePackages(packages, purge), authMetadata(node))
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile
           .drain
@@ -95,7 +96,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .runAutoRemove(AutoRemove(purge), authMetadata())
+          .runAutoRemove(AutoRemove(purge), authMetadata(node))
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile
           .drain
@@ -111,7 +112,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .runDistUpgrade(DistUpgrade(updateCache), authMetadata())
+          .runDistUpgrade(DistUpgrade(updateCache), authMetadata(node))
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile
           .drain
@@ -137,7 +138,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        val metadata = authMetadata()
+        val metadata = authMetadata(node)
 
         for
           hash <- localSha256(localPath)
@@ -206,7 +207,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        val metadata = authMetadata()
+        val metadata = authMetadata(node)
         val metadataChunk = FileChunk(
           FileChunk.Payload.Metadata(FileMetadata(destPath, owner, group, mode))
         )
@@ -261,7 +262,7 @@ object NodeClient:
         stub
           .checkFile(
             FileCheck(remotePath, expectedSha256, "", "", 0),
-            authMetadata()
+            authMetadata(node)
           )
           .map(result => !result.needsCopy)
       }
@@ -275,7 +276,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        val metadata = authMetadata()
+        val metadata = authMetadata(node)
 
         for
           result <- stub.reloadNetwork(
@@ -347,7 +348,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .installDebPackage(InstallDeb(remotePath), authMetadata())
+          .installDebPackage(InstallDeb(remotePath), authMetadata(node))
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile
           .drain
@@ -397,7 +398,7 @@ object NodeClient:
       ack <- channelBuilder(node)
         .resource[IO]
         .flatMap(AgentFs2Grpc.stubResource[IO])
-        .use(_.triggerReboot(RebootRequest(delaySeconds), authMetadata()))
+        .use(_.triggerReboot(RebootRequest(delaySeconds), authMetadata(node)))
 
       _ <- onLine(ack.message)
 
@@ -479,7 +480,7 @@ object NodeClient:
       ack <- channelBuilder(node)
         .resource[IO]
         .flatMap(AgentFs2Grpc.stubResource[IO])
-        .use(_.triggerShutdown(ShutdownRequest(delaySeconds), authMetadata()))
+        .use(_.triggerShutdown(ShutdownRequest(delaySeconds), authMetadata(node)))
       _ <- onLine(ack.message)
     yield ()
 
@@ -500,7 +501,7 @@ object NodeClient:
         .resource[IO]
         .flatMap(AgentFs2Grpc.stubResource[IO])
         .use(
-          _.checkFile(FileCheck("/etc/hostname", "", "", "", 0), authMetadata())
+          _.checkFile(FileCheck("/etc/hostname", "", "", "", 0), authMetadata(node))
         )
         .attempt
         .flatMap {
@@ -577,7 +578,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .remoteFetchFile(FetchFile(remotePath), authMetadata())
+          .remoteFetchFile(FetchFile(remotePath), authMetadata(node))
           .compile
           .toList
           .flatMap { chunks =>
@@ -613,7 +614,7 @@ object NodeClient:
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
         stub
-          .remoteFetchFile(FetchFile(remotePath), authMetadata())
+          .remoteFetchFile(FetchFile(remotePath), authMetadata(node))
           .compile
           .toList
           .map { chunks =>
@@ -630,7 +631,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        stub.gatherFacts(FactsRequest(), authMetadata())
+        stub.gatherFacts(FactsRequest(), authMetadata(node))
       }
 
   def getVersion(node: Node): IO[String] =
@@ -638,7 +639,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        stub.getVersion(VersionRequest(), authMetadata()).map(_.version)
+        stub.getVersion(VersionRequest(), authMetadata(node)).map(_.version)
       }
 
   def getUptime(node: Node): IO[UptimeInfo] =
@@ -646,7 +647,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        stub.getUptime(UptimeRequest(), authMetadata())
+        stub.getUptime(UptimeRequest(), authMetadata(node))
       }
 
   /** The agent's `ObserveNode`: what it read for each item, by the item's id
@@ -673,7 +674,7 @@ object NodeClient:
               )
             )
           ),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .map { reply =>
@@ -719,7 +720,7 @@ object NodeClient:
       .use { stub =>
         stub.applyFiles(
           ApplyFilesRequest(changes.map(fileAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -777,7 +778,7 @@ object NodeClient:
       .use { stub =>
         stub.applySoftware(
           ApplySoftwareRequest(changes.map(softwareAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -806,7 +807,7 @@ object NodeClient:
       .use { stub =>
         stub.applyContainers(
           ApplyContainersRequest(changes.map(containerAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -833,7 +834,7 @@ object NodeClient:
       .use { stub =>
         stub.applyRabbit(
           ApplyRabbitRequest(changes.map(rabbitAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -900,7 +901,7 @@ object NodeClient:
       .use { stub =>
         stub.applyKeystone(
           ApplyKeystoneRequest(changes.map(keystoneAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1048,7 +1049,7 @@ object NodeClient:
       .use { stub =>
         stub.applyOpenstack(
           ApplyOpenstackRequest(changes.map(openstackAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1145,7 +1146,7 @@ object NodeClient:
       .use { stub =>
         stub.applyCerts(
           ApplyCertsRequest(specs.map(certAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1190,7 +1191,7 @@ object NodeClient:
       .use { stub =>
         stub.applyFetch(
           ApplyFetchRequest(specs.map(fetchAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1219,7 +1220,7 @@ object NodeClient:
       .use { stub =>
         stub.applyDatabase(
           ApplyDatabaseRequest(changes.map(databaseAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1238,7 +1239,7 @@ object NodeClient:
       .use { stub =>
         stub.applyAccess(
           ApplyAccessRequest(changes.map(accessAction)),
-          authMetadata()
+          authMetadata(node)
         )
       }
       .flatMap(reply =>
@@ -1251,7 +1252,7 @@ object NodeClient:
       .resource[IO]
       .flatMap(AgentFs2Grpc.stubResource[IO])
       .use { stub =>
-        stub.getThreadInfo(ThreadInfoRequest(resetPeak), authMetadata())
+        stub.getThreadInfo(ThreadInfoRequest(resetPeak), authMetadata(node))
       }
 
   def executeCommand(
@@ -1267,7 +1268,7 @@ object NodeClient:
         stub
           .executeCommand(
             RunCommandRequest(command, timeoutSeconds),
-            authMetadata()
+            authMetadata(node)
           )
           .evalMap(e => onEvent(Secrets.mask(e)))
           .compile

@@ -11,6 +11,12 @@ object Auth:
   val TokenKey: Metadata.Key[String] =
     Metadata.Key.of("orphera-token", Metadata.ASCII_STRING_MARSHALLER)
 
+  /** The caller's Kerberos ticket for the node: the base64 of a GSS-API token
+    * holding an AP-REQ for `host/<fqdn>`. See docs/KERBEROS-AUTHZ-DESIGN.md.
+    */
+  val KerberosKey: Metadata.Key[String] =
+    Metadata.Key.of("orphera-krb", Metadata.ASCII_STRING_MARSHALLER)
+
   /** The token used when none is configured. It is in the source code, so it
     * protects nothing: an orchestrator may still send it (with a warning), but
     * an agent refuses to run with it.

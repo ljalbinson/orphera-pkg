@@ -115,6 +115,8 @@ func bareMethod(full string) string {
 func admit(ctx context.Context, fullMethod string) error {
 	method := bareMethod(fullMethod)
 	d := Decide(ReadPolicyFiles(PolicyPath, RevokedPath), peerCertificate(ctx), method)
+	// A Kerberos ticket is only named in the log for now: it changes no decision.
+	d.Who += krbNote(ctx)
 	if d.Allow {
 		log.Printf("%s %s allowed", method, d.Who)
 		return nil

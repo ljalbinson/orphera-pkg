@@ -48,6 +48,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	krb, err := agent.KerberosFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	agent.EnableKerberos(krb)
 	certFile, keyFile, ok := agent.ChooseCert()
 	if !ok {
 		return fmt.Errorf("%s", agent.MissingCertMessage)
@@ -106,6 +111,9 @@ func run() error {
 		}
 	}()
 
+	if krb != nil {
+		clientAuthNote += "; Kerberos tickets for realm " + krb.Realm + " are named in the log"
+	}
 	fmt.Printf("Orphera Agent listening on %d (TLS, %s%s)\n", port, certFile, clientAuthNote)
 	return server.Serve(lis)
 }

@@ -61,6 +61,19 @@ object OperatorCheck:
       Operator.fromDn("not a dn").isEmpty
     )
 
+    // Kerberos (K1): with ORPHERA_KERBEROS unset no ticket is looked for or sent.
+    if !Kerberos.requested then
+      val md = new io.grpc.Metadata()
+      Kerberos.attach(md, "tst0.example.invalid")
+      check(
+        "Kerberos off: no ticket is added to a call",
+        md.get(orphera.common.Auth.KerberosKey) == null
+      )
+    check(
+      "the ticket travels in the metadata key the agents read",
+      orphera.common.Auth.KerberosKey.name == "orphera-krb"
+    )
+
     if failures > 0 then
       println(s"$failures check(s) failed, $passes passed")
       sys.exit(1)
