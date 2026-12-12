@@ -65,8 +65,8 @@ object Secrets:
 
   /** The secret called `name` if there is one, registered so that it is hidden
     * from the output; unlike `get` it makes nothing. For a value that must have
-    * been stored on purpose (the keys `command(..., secrets = ...)` kept). Throws
-    * when the store cannot be read.
+    * been stored on purpose (the keys `command(..., secrets = ...)` kept).
+    * Throws when the store cannot be read.
     */
   def lookup(name: String): Option[Secret] =
     theStore

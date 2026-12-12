@@ -52,10 +52,13 @@ object bao_unseal extends OrpheraApply:
   def describe(target: Node): List[ApplyResource] =
     val fqdn = s"${target.name}.$domain"
     val setup = s"export BAO_ADDR=https://$fqdn:8200 BAO_CACERT=/etc/ipa/ca.crt"
-    val unsealed = """bao status -format=json 2>/dev/null | grep -Eq '"sealed": *false'"""
+    val unsealed =
+      """bao status -format=json 2>/dev/null | grep -Eq '"sealed": *false'"""
     val initialised =
       """bao status -format=json 2>/dev/null | grep -Eq '"initialized": *true'"""
-    val unseal = keys.map(k => s"bao operator unseal ${k.reveal} >/dev/null").mkString(" && ")
+    val unseal = keys
+      .map(k => s"bao operator unseal ${k.reveal} >/dev/null")
+      .mkString(" && ")
     List(
       command(
         "unseal OpenBao",
