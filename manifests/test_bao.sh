@@ -157,13 +157,13 @@ log "the leader is $leader"
 log "the certificates"
 for n in $NODES; do
   assert_equals "$n: certmonger tracks the certificate" "1" \
-    "$(run_on "$n" "getcert list -f /etc/openbao/tls/bao.crt | grep -c 'status: MONITORING'" | tail -1)"
+    "$(run_on "$n" "getcert list -f /etc/pki/openbao/bao.crt | grep -c 'status: MONITORING'" | tail -1)"
   assert_equals "$n: the certificate is signed by the FreeIPA CA" "OK" \
-    "$(run_on "$n" "openssl verify -CAfile /etc/ipa/ca.crt /etc/openbao/tls/bao.crt | sed 's/.*: //'" | tail -1)"
+    "$(run_on "$n" "openssl verify -CAfile /etc/ipa/ca.crt /etc/pki/openbao/bao.crt | sed 's/.*: //'" | tail -1)"
   assert_equals "$n: the certificate names the node" "1" \
-    "$(run_on "$n" "openssl x509 -in /etc/openbao/tls/bao.crt -noout -ext subjectAltName | grep -c 'DNS:$n.$DOMAIN'" | tail -1)"
+    "$(run_on "$n" "openssl x509 -in /etc/pki/openbao/bao.crt -noout -ext subjectAltName | grep -c 'DNS:$n.$DOMAIN'" | tail -1)"
   assert_equals "$n: the key is not readable by others" "0" \
-    "$(run_on "$n" "stat -c %a /etc/openbao/tls/bao.key | grep -c '[0-7][0-7][1-7]\$'" | tail -1)"
+    "$(run_on "$n" "stat -c %a /etc/pki/openbao/bao.key | grep -c '[0-7][0-7][1-7]\$'" | tail -1)"
 done
 
 log "a secret written through one node is read through the others"

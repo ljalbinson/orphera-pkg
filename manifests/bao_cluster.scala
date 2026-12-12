@@ -10,7 +10,7 @@ import orphera.orchestrator.*
 // What it makes on every node:
 //   - the upstream RPM at BAO_VERSION, downloaded and checked against BAO_RPM_SHA256 (required), then installed
 //   - a certificate for <node>.<domain> from the IPA CA (ipa-getcert, tracked by certmonger, renewed by it; the
-//     service is reloaded after a renewal), in /etc/openbao/tls, the key readable by the openbao user only
+//     service is reloaded after a renewal), in /etc/pki/openbao, the key readable by the openbao user only
 //   - /etc/openbao/openbao.hcl: raft storage in /var/lib/openbao with retry_join to all three nodes, the TCP listener
 //     on 8200 (API) and 8201 (cluster) with that certificate, the UI on
 //   - the directory /var/lib/openbao, firewalld 8200-8201, the service openbao, enabled and running
@@ -70,7 +70,7 @@ object bao_cluster extends OrpheraApply:
   )
 
   private val rpmFile = s"/var/tmp/orphera-bao-$version.rpm"
-  private val tlsDir = "/etc/openbao/tls"
+  private val tlsDir = "/etc/pki/openbao"
   private val dataDir = "/var/lib/openbao"
 
   override def nodes: List[String] = allNodes
@@ -121,7 +121,9 @@ object bao_cluster extends OrpheraApply:
       unless = s"bao version 2>/dev/null | grep -q ' v$version '",
       timeout = 600
     ).after(rpm)
-    // The package makes the openbao user and /etc/openbao.
+    // The package makes the openbao user and /etc/openbao. The certificate and key are in /etc/pki/openbao, which
+    // SELinux labels cert_t (as the rest of /etc/pki), so that certmonger, which is confined, may write them: in
+    // /etc/openbao it was refused (status NEED_KEY_GEN_PERMS).
     val tls = directory(tlsDir, "0750", "root", "openbao").after(install)
     val data = directory(dataDir, "0750", "openbao", "openbao").after(install)
     // certmonger asks the IPA CA with the node's host key; -w waits until the certificate is issued.
