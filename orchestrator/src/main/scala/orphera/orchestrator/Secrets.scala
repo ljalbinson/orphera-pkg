@@ -63,6 +63,17 @@ object Secrets:
     register(value)
     value
 
+  /** The secret called `name` if there is one, registered so that it is hidden
+    * from the output; unlike `get` it makes nothing. For a value that must have
+    * been stored on purpose (the keys `command(..., secrets = ...)` kept). Throws
+    * when the store cannot be read.
+    */
+  def lookup(name: String): Option[Secret] =
+    theStore
+      .get(name)
+      .fold(msg => throw new RuntimeException(s"secret $name: $msg"), identity)
+      .map { v => register(v); Secret(v) }
+
   /** Which of these names have a value already (nothing is made). */
   def existing(names: List[String]): Either[String, List[String]] =
     theStore.names.map(have => names.filter(have.contains))

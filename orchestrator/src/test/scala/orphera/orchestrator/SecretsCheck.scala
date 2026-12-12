@@ -73,6 +73,13 @@ object SecretsCheck:
       st.setAll(Map("a/one" -> "new"), replace = true) == Right(()) &&
         st.get("a/one") == Right(Some("new"))
     )
+    Secrets.useStore(st)
+    check(
+      "lookup reads a stored secret and makes none",
+      Secrets.lookup("a/one").map(_.reveal) == Some("new") &&
+        Secrets.lookup("a/never").isEmpty &&
+        st.get("a/never") == Right(None)
+    )
     check(
       "setAll refuses a bad name or an empty value, and stores none",
       st.setAll(Map("b/ok" -> "x1", "bad name" -> "y"), replace = false)
