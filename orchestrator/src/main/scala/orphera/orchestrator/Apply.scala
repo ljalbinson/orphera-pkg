@@ -6953,7 +6953,11 @@ trait ApplyTarget:
     * shown). Raises when it fails, saying what it printed to stderr. For
     * `command(..., secrets = ...)`.
     */
-  def capture(label: String, script: String, timeout: Int): IO[String] =
+  def capture(
+      label: String,
+      @scala.annotation.unused script: String,
+      @scala.annotation.unused timeout: Int
+  ): IO[String] =
     IO.raiseError(
       new RuntimeException(s"$label: this target cannot capture output")
     )
