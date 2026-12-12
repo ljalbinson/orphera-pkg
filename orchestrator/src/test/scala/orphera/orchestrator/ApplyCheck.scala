@@ -1460,6 +1460,7 @@ object ApplyCheck:
     val init = command(
       "init",
       "bao operator init -format=json",
+      unless = "u",
       secrets = Some(fields)
     )
 
@@ -1507,6 +1508,7 @@ object ApplyCheck:
         command(
           "init",
           "bao operator init -format=json",
+          unless = "u",
           secrets = Some(fields),
           replaceSecrets = true
         )
@@ -1522,6 +1524,7 @@ object ApplyCheck:
         command(
           "other",
           "x",
+          unless = "u",
           secrets = Some(SecretCapture.Whole("other/one")),
           replaceSecrets = true
         )
