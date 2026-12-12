@@ -1467,10 +1467,15 @@ object ApplyCheck:
     val dry = applyTo(new Capturing(json), List(init), check = true)
     check(
       "capture: a check names the secrets and keeps nothing",
-      dry.lines.exists(l => l.contains("bao/root-token")) &&
+      outcome(dry.report, "command[init]").exists {
+        case ApplyOutcome.WouldChange(ch, _) =>
+          ch.exists(_.contains("bao/root-token"))
+        case _ => false
+      } &&
+        !dry.report.toString.contains(token) &&
         !dry.lines.exists(l => l.contains(token)) &&
         store.get("bao/root-token") == Right(None),
-      dry.lines.toString
+      dry.report.toString
     )
     val node = new Capturing(json)
     val first = applyTo(node, List(init))
