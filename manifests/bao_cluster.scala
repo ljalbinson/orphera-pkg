@@ -127,8 +127,11 @@ object bao_cluster extends OrpheraApply:
     // certmonger asks the IPA CA with the node's host key; -w waits until the certificate is issued.
     val cert = command(
       s"get a certificate for $fqdn from the FreeIPA CA",
-      s"ipa-getcert request -w -f $tlsDir/bao.crt -k $tlsDir/bao.key -K host/$fqdn -N CN=$fqdn -D $fqdn " +
-        "-O root -o openbao -m 0640 -M 0644 -C 'systemctl reload openbao' -I openbao",
+      // Any earlier, failed request of that name is dropped first; on a failure certmonger's reason is printed.
+      s"getcert stop-tracking -i openbao >/dev/null 2>&1; " +
+        s"ipa-getcert request -w -f $tlsDir/bao.crt -k $tlsDir/bao.key -K host/$fqdn -D $fqdn " +
+        "-O root -o openbao -m 0640 -M 0644 -C 'systemctl reload openbao' -I openbao || " +
+        "{ getcert list -i openbao 2>&1 | grep -E 'status:|ca-error:' >&2; getcert stop-tracking -i openbao >/dev/null 2>&1; exit 1; }",
       unless =
         s"getcert list -f $tlsDir/bao.crt 2>/dev/null | grep -q 'status: MONITORING'",
       timeout = 300
