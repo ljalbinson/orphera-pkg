@@ -1323,6 +1323,26 @@ object TaskExecutor:
           else IO.raiseError(failure(s"writing $path", done))
         )
 
+    // The script's output goes to temporary files (mode 600, removed at the
+    // end), and only what is wanted is printed: stdout when it succeeded,
+    // stderr when it failed, so a failure never prints what was to be kept.
+    override def capture(
+        label: String,
+        script: String,
+        timeout: Int
+    ): IO[String] =
+      val wrapped =
+        "umask 077; o=$(mktemp) && e=$(mktemp) || exit 1; " +
+          "trap 'rm -f \"$o\" \"$e\"' EXIT; " +
+          s"( $script\n) >\"$$o\" 2>\"$$e\"; rc=$$?; " +
+          "if [ $rc -eq 0 ]; then cat \"$o\"; else cat \"$e\" >&2; fi; exit $rc"
+      quietly(label, Task.RunCommand(List("sh", "-c", wrapped), timeout))
+        .flatMap(done =>
+          if done.error.isEmpty && done.exitCode == 0 then
+            IO.pure(done.output.mkString("\n"))
+          else IO.raiseError(failure(label, done))
+        )
+
     def shell(label: String, script: String, timeout: Int): IO[Unit] =
       quietly(label, Task.RunCommand(List("sh", "-c", script), timeout))
         .flatMap(done =>

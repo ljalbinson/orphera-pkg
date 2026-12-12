@@ -63,6 +63,30 @@ object Secrets:
     register(value)
     value
 
+  /** The secret called `name` if there is one, registered so that it is hidden
+    * from the output; unlike `get` it makes nothing. For a value that must have
+    * been stored on purpose (the keys `command(..., secrets = ...)` kept).
+    * Throws when the store cannot be read.
+    */
+  def lookup(name: String): Option[Secret] =
+    theStore
+      .get(name)
+      .fold(msg => throw new RuntimeException(s"secret $name: $msg"), identity)
+      .map { v => register(v); Secret(v) }
+
+  /** Which of these names have a value already (nothing is made). */
+  def existing(names: List[String]): Either[String, List[String]] =
+    theStore.names.map(have => names.filter(have.contains))
+
+  /** Stores these values in one save (see `SecretStore.setAll`) and registers
+    * them, so that they are hidden from the output.
+    */
+  def putAll(
+      values: Map[String, String],
+      replace: Boolean
+  ): Either[String, Unit] =
+    theStore.setAll(values, replace).map(_ => registerAll(values.values))
+
   /** Like `get`, but as a `Secret`, which does not print. Prefer this one: the
     * text is only available through `.reveal`, where a playbook needs it.
     */

@@ -296,6 +296,33 @@ final class SecretStore(
       _ <- save(all + (name -> value))
     yield ()
 
+  /** Stores all of these in one save, or none. Without `replace`, a name that
+    * already has a value is refused (and nothing is stored).
+    */
+  def setAll(
+      entries: Map[String, String],
+      replace: Boolean
+  ): Either[String, Unit] =
+    for
+      _ <- entries.keys.toList.sorted
+        .map(validName)
+        .collectFirst { case l @ Left(_) => l }
+        .getOrElse(Right(()))
+      _ <- Either.cond(
+        entries.values.forall(_.nonEmpty),
+        (),
+        "a secret cannot be empty"
+      )
+      all <- load()
+      taken = entries.keys.filter(all.contains).toList.sorted
+      _ <- Either.cond(
+        replace || taken.isEmpty,
+        (),
+        s"already stored: ${taken.mkString(", ")}"
+      )
+      _ <- save(all ++ entries)
+    yield ()
+
   def remove(name: String): Either[String, Boolean] =
     for
       _ <- validName(name)

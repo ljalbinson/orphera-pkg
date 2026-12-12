@@ -132,7 +132,9 @@ object ApplyResource:
       needs: List[String] = Nil,
       triggers: List[String] = Nil,
       certs: Option[CertSpec] = None,
-      fetch: Option[FetchSpec] = None
+      fetch: Option[FetchSpec] = None,
+      capture: Option[SecretCapture] = None,
+      replaceSecrets: Boolean = false
   ) extends ApplyResource:
     def id: String = s"command[$label]"
     def guarded: Boolean =
@@ -994,6 +996,12 @@ object Resources:
     *   run only when a resource that notifies this command changed
     * @param timeout
     *   seconds the command may take
+    * @param secrets
+    *   what to keep of the command's output, as secrets (see `SecretCapture`):
+    *   the output is never printed, and a run stores it in the secret store
+    * @param replaceSecrets
+    *   with `secrets`: replace secrets that already have a value (without it,
+    *   the command is not run when one has)
     */
   def command(
       label: String,
@@ -1002,9 +1010,21 @@ object Resources:
       unless: String = "",
       creates: String = "",
       onChangeOnly: Boolean = false,
-      timeout: Int = 300
+      timeout: Int = 300,
+      secrets: Option[SecretCapture] = None,
+      replaceSecrets: Boolean = false
   ): ApplyResource =
-    Command(label, run, onlyIf, unless, creates, onChangeOnly, timeout)
+    Command(
+      label,
+      run,
+      onlyIf,
+      unless,
+      creates,
+      onChangeOnly,
+      timeout,
+      capture = secrets,
+      replaceSecrets = replaceSecrets
+    )
 
   /** A `command` that also carries what the agent's `ApplyCerts` would do. */
   private def certCommand(spec: CertSpec)(
@@ -6317,6 +6337,8 @@ object ApplyPlan:
       if mode.nonEmpty && !mode.matches("[0-7]{3,4}") then
         problems += s"$id: mode '$mode' is not an octal mode such as \"0644\""
     rs.foreach {
+      case c: ApplyResource.Command if c.capture.exists(_.problem.isDefined) =>
+        problems += s"${c.id}: secrets: ${c.capture.flatMap(_.problem).getOrElse("")}"
       case f: ApplyResource.File =>
         checkPath(f.id, f.path); checkMode(f.id, f.mode)
       case d: ApplyResource.Directory =>
@@ -6720,6 +6742,76 @@ enum KeystoneChange:
   * carries its spec in `fetch`; its `run` and `unless` are the scripts an agent
   * without `ApplyFetch` runs instead.
   */
+/** What a `command` keeps of its output, as secrets in the secret store. The
+  * output is not printed, not logged and not shown in a plan or a check (which
+  * name the secrets only); it is read here, stored in one save, and masked.
+  * `Whole` keeps all of the output (trimmed) as one secret; `Fields` reads the
+  * output as JSON and keeps the strings at these pointers (like
+  * `/unseal_keys_b64/0` or `/root_token`), each as the secret named with it.
+  */
+enum SecretCapture:
+  case Whole(name: String)
+  case Fields(fields: List[(String, String)])
+
+  def names: List[String] = this match
+    case Whole(n)   => List(n)
+    case Fields(fs) => fs.map(_._1)
+
+  /** Why this cannot be used, if so. */
+  def problem: Option[String] =
+    val dup = names.diff(names.distinct).distinct
+    names
+      .map(SecretStore.validName)
+      .collectFirst { case Left(m) => m }
+      .orElse(Option.when(names.isEmpty)("no secret is named"))
+      .orElse(
+        Option.when(dup.nonEmpty)(s"named twice: ${dup.mkString(", ")}")
+      )
+
+  /** The secrets in this output. The messages say what is wrong, never what the
+    * output holds.
+    */
+  def parse(output: String): Either[String, Map[String, String]] = this match
+    case Whole(n) =>
+      val v = output.trim
+      Either.cond(v.nonEmpty, Map(n -> v), "the command printed nothing")
+    case Fields(fs) =>
+      io.circe.yaml.parser.parse(output) match
+        case Left(_)     => Left("the output is not JSON")
+        case Right(json) =>
+          val found = fs.map { (name, pointer) =>
+            val v = SecretCapture.at(json, pointer).filter(_.nonEmpty)
+            (name, pointer, v)
+          }
+          found.collect { case (_, ptr, None) => ptr } match
+            case Nil =>
+              Right(found.collect { case (n, _, Some(v)) => n -> v }.toMap)
+            case missing =>
+              Left(
+                s"no text at ${missing.mkString(", ")} in the output"
+              )
+
+object SecretCapture:
+  /** The string at a JSON pointer (`/a/0/b`), if there is one. */
+  def at(json: io.circe.Json, pointer: String): Option[String] =
+    pointer
+      .split("/", -1)
+      .toList
+      .drop(1)
+      .foldLeft(Option(json)) { (j, part) =>
+        val key = part.replace("~1", "/").replace("~0", "~")
+        j.flatMap(x =>
+          x.asObject
+            .flatMap(_(key))
+            .orElse(
+              key.toIntOption.flatMap(i =>
+                x.asArray.flatMap(a => if i >= 0 then a.lift(i) else None)
+              )
+            )
+        )
+      }
+      .flatMap(_.asString)
+
 enum FetchSpec:
   case Download(url: String, path: String, magic: String, sha256: String)
   case AptRepository(
@@ -6856,6 +6948,19 @@ trait ApplyTarget:
 
   /** Runs a change; raises, with what it printed, when it fails. */
   def shell(label: String, script: String, timeout: Int): IO[Unit]
+
+  /** Runs a script and returns what it printed to stdout (nothing of it is
+    * shown). Raises when it fails, saying what it printed to stderr. For
+    * `command(..., secrets = ...)`.
+    */
+  def capture(
+      label: String,
+      @scala.annotation.unused script: String,
+      @scala.annotation.unused timeout: Int
+  ): IO[String] =
+    IO.raiseError(
+      new RuntimeException(s"$label: this target cannot capture output")
+    )
 
   /** Makes these changes in order through the agent's typed call, or, on an
     * agent that does not have it, runs `fallback` (the same changes as a
@@ -7041,6 +7146,9 @@ object Apply:
         overwrite: Boolean
     )
     case Shell(script: String)
+
+    /** Runs a script and keeps its output as secrets. */
+    case Capture(script: String, spec: SecretCapture, replace: Boolean)
 
     /** Changes the agent makes itself, with `fallback` as the script for an
       * agent that cannot.
@@ -7418,6 +7526,8 @@ object Apply:
             IO.pure(compareCerts(c, seen))
           case c: Command if c.fetch.isDefined =>
             IO.pure(compareFetch(c, seen))
+          case c: Command if c.capture.isDefined =>
+            IO.pure(compareCapture(c))
           case c: Command =>
             IO.pure(
               Right(Difference(List("run"), List(Action.Shell(c.run)), Nil))
@@ -8055,6 +8165,60 @@ object Apply:
       case Observed.Guard(needed, _) =>
         if needed then make(None) else Right(NoDifference)
       case other => Left(s"unexpected state: $other")
+
+  /** A command that keeps its output as secrets: the plan names them. */
+  private def compareCapture(
+      c: ApplyResource.Command
+  ): Either[String, Difference] =
+    c.capture match
+      case Some(spec) =>
+        Right(
+          Difference(
+            List(s"run, keeping ${spec.names.mkString(", ")} as secrets"),
+            List(Action.Capture(c.run, spec, c.replaceSecrets)),
+            Nil
+          )
+        )
+      case None => Left("not a capturing command")
+
+  /** Runs the command and stores what the spec keeps of its output. Refuses to
+    * run when a secret it would store has a value already (unless `replace`),
+    * because a command like an initialisation cannot be run twice. Nothing of
+    * the output is printed or put in an error.
+    */
+  private def captureSecrets(
+      target: ApplyTarget,
+      label: String,
+      script: String,
+      spec: SecretCapture,
+      replace: Boolean,
+      timeout: Int
+  ): IO[Unit] =
+    def fail[A](why: String): IO[A] =
+      IO.raiseError(new RuntimeException(s"$label: $why"))
+    for
+      have <- IO(Secrets.existing(spec.names))
+      _ <- have match
+        case Left(m)                            => fail[Unit](s"secrets: $m")
+        case Right(h) if h.nonEmpty && !replace =>
+          fail[Unit](
+            s"not run: ${h.mkString(", ")} already stored (the command was run before; " +
+              "remove them with `orphera secrets` if the node was reset)"
+          )
+        case Right(_) => IO.unit
+      out <- target.capture(label, script, timeout)
+      kept <- spec.parse(out) match
+        case Left(m) =>
+          fail[Map[String, String]](
+            s"the command ran, but its output was not stored: $m"
+          )
+        case Right(v) => IO.pure(v)
+      stored <- IO(Secrets.putAll(kept, replace))
+      _ <- stored match
+        case Left(m) =>
+          fail[Unit](s"the command ran, but its output was not stored: $m")
+        case Right(_) => IO.unit
+    yield ()
 
   /** `download` and `aptRepository`: as `compareCerts`, for the agent's
     * `ApplyFetch`.
@@ -9313,6 +9477,15 @@ object Apply:
                                     target.writeText(p, t, o, g, m, h, ow)
                                   case Action.Shell(script) =>
                                     target.shell(r.id, script, timeout)
+                                  case Action.Capture(script, spec, replace) =>
+                                    captureSecrets(
+                                      target,
+                                      r.id,
+                                      script,
+                                      spec,
+                                      replace,
+                                      timeout
+                                    )
                                   case Action.Typed(changes, fallback) =>
                                     target.typed(
                                       r.id,

@@ -62,7 +62,7 @@ New to Orphera? [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) takes you fro
 - [Example: a file server for Linux and macOS](#example-a-file-server-for-linux-and-macos)
 - [Example: a Lustre file system (tst43-tst50)](#example-a-lustre-file-system-tst43-tst50)
 - [Example: a Kubernetes cluster on VMs (tst30-tst41)](#example-a-kubernetes-cluster-on-vms-tst30-tst41)
-- [The lab stacks: Slurm, Kafka, PostgreSQL and FreeIPA](#the-lab-stacks-slurm-kafka-postgresql-and-freeipa)
+- [The lab stacks: Slurm, Kafka, PostgreSQL, FreeIPA and OpenBao](#the-lab-stacks-slurm-kafka-postgresql-freeipa-and-openbao)
 - [More playbooks in `manifests/`](#more-playbooks-in-manifests)
 - [Known gaps / not yet built](#known-gaps--not-yet-built)
 
@@ -1245,6 +1245,7 @@ Resources (`import Resources.*`), each named by kind and path or label (`file[/e
 | `authorizedKey(user, key)`, `absentAuthorizedKey(user, key)` | a public key in the user's `~/.ssh/authorized_keys`, found by type and key (the comment may differ) |
 | `mount(path, device, fstype, options = "defaults", mounted = Some(true))`, `absentMount(path)` | an `/etc/fstab` entry and whether it is mounted (`None`: leave that alone); the absent form unmounts and removes the entry, and leaves the directory |
 | `command(label, run, onlyIf / unless / creates, onChangeOnly)` | a shell command, run when its guard says it is needed or, with `onChangeOnly`, when a resource that notifies it changed; one with neither is refused, since it would run every time |
+| `command(..., secrets = Some(SecretCapture.Fields(List("bao/root-token" -> "/root_token"))))` | the same command, whose output is kept as secrets instead of being shown: `Whole(name)` keeps all of it, `Fields` reads JSON pointers. A plan shows the secret names only; the command is not run when one of them is already stored (`replaceSecrets = true` allows it) |
 
 **Templates in file content.** `file(path, content)` writes its text as it is, so `{{...}}` and `$` in it
 reach the node untouched. `fileTemplate(path, template, vars, mode, owner, group)` renders the text first, on
@@ -3469,9 +3470,9 @@ Notes:
   by it: check that Cilium supports the target before going on.
 - Every playbook says in its header what it needs and what it does not do.
 
-## The lab stacks: Slurm, Kafka, PostgreSQL and FreeIPA
+## The lab stacks: Slurm, Kafka, PostgreSQL, FreeIPA and OpenBao
 
-Four larger stacks, each an `orphera apply` description (or two) with an end-to-end test, run on the lab VMs on the prod
+Five larger stacks, each an `orphera apply` description (or two) with an end-to-end test, run on the lab VMs on the prod
 network (br-net101, 10.10.1.0/24, hypervisor gs9). They show how a whole service is described, applied, checked and
 operated; each manifest's header comment says what it needs and what it changes. A second apply of each changes
 nothing, which the test checks.
@@ -3482,29 +3483,32 @@ nothing, which the test checks.
 | Apache Kafka (KRaft) | `kf0`-`kf2`, 10.10.1.50-52, Rocky 9 | `kafka_cluster.scala`, `kafka_tls.scala` (TLS and mutual TLS from a lab CA), `kafka_rolling_restart.scala` | `test_kafka.sh`, `test_kafka_tls.sh` | environment |
 | PostgreSQL 16 with Patroni | `pg0`-`pg2`, 10.10.1.60-62, VIP 10.10.1.63 (ports 5000 primary, 5001 replicas); etcd, Patroni, haproxy and keepalived on each | `pg_cluster.scala`, `pg_haproxy_keepalived.scala` | `test_pg.sh` (switchover, failover, VIP move) | `config/pg-site.env` |
 | FreeIPA | `ipa0` (server), `ipa1` (replica), clients `kf0`, `kf1`, `ipa2`, `ipa3`, `tst49` (Ubuntu); realm LJALBINSON.COM; DNS is the lab's own | `ipa_server.scala`, `ipa_replica.scala`, `ipa_client.scala` | `test_ipa.sh` (replication, SSSD login, failover) | `config/ipa-site.env` |
+| OpenBao (raft) | `bao0`-`bao2`, 10.10.1.70-72, Rocky 9; FreeIPA clients; TLS certificates from the FreeIPA CA through certmonger; upstream RPM at a pinned version | `bao_cluster.scala`, `bao_init.scala` (once; keeps the unseal keys and root token as secrets), `bao_unseal.scala` (after a restart) | `test_bao.sh` (raft, certificates, failover, unseal) | `config/bao-site.env` |
 
-**Settings files.** `config/pg-site.env` and `config/ipa-site.env` are plain `KEY=VALUE` files (the same format as
+**Settings files.** `config/pg-site.env`, `config/ipa-site.env` and `config/bao-site.env` are plain `KEY=VALUE` files (the same format as
 `config/prod-site.env`) read by the manifests and by the test of the stack. The file is looked up in the config
-directory (`-c`, `ORPHERA_CONFIG_DIR`, default `config/`) or at the path in `PG_SITE` or `IPA_SITE`; a variable of the same
+directory (`-c`, `ORPHERA_CONFIG_DIR`, default `config/`) or at the path in `PG_SITE`, `IPA_SITE` or `BAO_SITE`; a variable of the same
 name in the environment wins, and a key left out takes the default written in the manifest. Node addresses are not in
 them: each node's `cluster_ip` is in `inventory.yaml`.
 
 **Secrets.** Passwords are made on first use in the secret store (for example `pg/postgres`, `pg/replicator`,
 `ipa/admin`, `ipa/dirsrv`) and are not shown in plans or diffs; a template that holds one is applied with
 `fileTemplate(..., secret = true)`. The Kafka, PostgreSQL and FreeIPA tests are the only places the lab passwords are
-read back.
+read back. OpenBao's unseal keys and root token are made by the server, not by Orphera: `bao_init.scala` keeps them
+as `bao/unseal-1`... and `bao/root-token` (`command(..., secrets = ...)`), and `bao_unseal.scala` reads them. Back up the
+secret store: without those keys the cluster cannot be opened again.
 
 **Stopping and starting the lab.** `utils/lab-shutdown.sh` and `utils/lab-startup.sh` stop and start Slurm, Kafka,
 PostgreSQL and Lustre in a safe order (`--stacks slurm,kafka,lustre,postgres` to choose; no option is a dry run, `--yes`
 does it, `--poweroff` and `--start-vms` also stop and start the VMs). PostgreSQL goes down as keepalived and haproxy,
 Patroni on the replicas then on the leader, a check that no postgres is left, then etcd; it comes up as etcd, Patroni
 (until one leader and every replica in sync), then haproxy and keepalived. `make check-lab-power` tests the scripts
-against stand-in commands. FreeIPA is not in them yet. `utils/list-vms.sh --node-groups postgres` shows just the VMs
+against stand-in commands. FreeIPA and OpenBao are not in them yet (a restarted OpenBao node is sealed: `orphera apply manifests/bao_unseal.scala`). `utils/list-vms.sh --node-groups postgres` shows just the VMs
 of an inventory group, under the hypervisors that have them.
 
 Run a stack's test from scala0 in `orphera-pkg`, for example `manifests/test_pg.sh`; the VMs must exist with an agent
 (`manifests/par-mk-new-and-empty.sh pg0 pg1 pg2`), and for FreeIPA the DNS needs forward and reverse records for the
-servers first.
+servers first (and for OpenBao, for bao0-bao2, which are also FreeIPA clients).
 
 ## More playbooks in `manifests/`
 

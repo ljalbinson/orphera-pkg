@@ -468,6 +468,23 @@ nodes:
     vars:
       cluster_ip: "10.10.1.62"
 
+  # OpenBao on Rocky 9 (manifests/bao_cluster.scala, bao_init.scala, bao_unseal.scala): three nodes with raft storage
+  # and TLS certificates from the FreeIPA CA. The nodes are FreeIPA clients (config/ipa-site.env).
+  - name: bao0
+    host: bao0.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.70"
+
+  - name: bao1
+    host: bao1.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.71"
+
+  - name: bao2
+    host: bao2.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.72"
+
   # FreeIPA on Rocky 9 (manifests/ipa_server.scala, ipa_replica.scala, ipa_client.scala): ipa0 is the server, ipa1 a
   # replica; the clients are listed in config/ipa-site.env.
   - name: ipa0
@@ -539,6 +556,8 @@ groups:
     members: [kf0, kf1, kf2]
   - name: postgres
     members: [pg0, pg1, pg2]
+  - name: openbao
+    members: [bao0, bao1, bao2]
   - name: ipa
     members: [ipa0, ipa1]
   - name: prod
@@ -558,4 +577,4 @@ groups:
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
       tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5,
-      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3]
+      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3, bao0, bao1, bao2]

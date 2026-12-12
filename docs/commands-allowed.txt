@@ -5,6 +5,9 @@
 apply_kinds_demo.scala	1	demonstration, or a rename with no typed kind
 apt_cache.scala	2	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 apt_cache_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
+bao_cluster.scala	3	no typed kind yet: installing a downloaded RPM, a certmonger request to the FreeIPA CA, and a firewalld port (each guarded by unless)
+bao_init.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (the one-time initialisation; its output is kept as secrets)
+bao_unseal.scala	1	migration, image-derived config, join or bootstrap, test, report or demo (unseal with the stored keys)
 barbican_single_node.scala	3	check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 capi_management_cluster.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
 capi_management_cluster_teardown.scala	1	migration, image-derived config, join or bootstrap, test, report or demo
