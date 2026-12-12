@@ -30,7 +30,7 @@ import orphera.orchestrator.*
 // certificate is).
 //
 // Test with manifests/test_bao.sh. Not compiled or run where this was written. The RPM's file name
-// (bao_<version>_linux_amd64.rpm), the unit name (openbao.service), its user (openbao) and the configuration
+// (openbao_<version>_linux_amd64.rpm, confirmed from the 2.7.3 checksums.txt), the unit name (openbao.service), its user (openbao) and the configuration
 // path (/etc/openbao/openbao.hcl) are from the project's release configuration, not confirmed on a node.
 //
 // Settings: config/bao-site.env (the file BAO_SITE names), or the same names in the environment, which win:
@@ -49,12 +49,12 @@ object bao_cluster extends OrpheraApply:
 
   private val allNodes =
     env("BAO_NODES", "bao0 bao1 bao2").split("[ ,]+").toList.filter(_.nonEmpty)
-  private val version = env("BAO_VERSION", "2.5.3")
+  private val version = env("BAO_VERSION", "2.7.3")
   private val domain = env("BAO_DOMAIN", "ljalbinson.com")
   private val sha256 = env("BAO_RPM_SHA256", "").toLowerCase
   private val rpmUrl = env(
     "BAO_RPM_URL",
-    s"https://github.com/openbao/openbao/releases/download/v$version/bao_${version}_linux_amd64.rpm"
+    s"https://github.com/openbao/openbao/releases/download/v$version/openbao_${version}_linux_amd64.rpm"
   )
   require(
     version.matches("[0-9]+\\.[0-9]+\\.[0-9]+"),
