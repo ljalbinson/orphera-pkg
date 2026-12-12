@@ -56,9 +56,11 @@ object bao_unseal extends OrpheraApply:
       """bao status -format=json 2>/dev/null | grep -Eq '"sealed": *false'"""
     val initialised =
       """bao status -format=json 2>/dev/null | grep -Eq '"initialized": *true'"""
+    // The keys are sent again until the node says it is unsealed: a node that joins the cluster while the keys are
+    // arriving forgets the ones it had, and the first run on bao1 and bao2 found them still sealed.
     val unseal = keys
-      .map(k => s"bao operator unseal ${k.reveal} >/dev/null")
-      .mkString(" && ")
+      .map(k => s"bao operator unseal ${k.reveal} >/dev/null 2>&1")
+      .mkString("; ")
     List(
       command(
         "unseal OpenBao",
@@ -69,8 +71,13 @@ object bao_unseal extends OrpheraApply:
            |  if [ $$i -gt 60 ]; then echo "OpenBao on ${target.name} is not initialised (has it joined the cluster?)" >&2; exit 1; fi
            |  sleep 2
            |done
-           |$unseal || { echo "unsealing failed on ${target.name}" >&2; exit 1; }
-           |$unsealed || { echo "${target.name} is still sealed" >&2; exit 1; }
+           |n=0
+           |until $unsealed; do
+           |  n=$$((n + 1))
+           |  if [ $$n -gt 10 ]; then echo "${target.name} is still sealed: $$(bao status 2>&1 | grep -E 'Sealed|Progress|Initialized' | tr -s ' ' | tr '\\n' ';')" >&2; exit 1; fi
+           |  $unseal
+           |  sleep 3
+           |done
            |""".stripMargin,
         unless = s"$setup; $unsealed",
         timeout = 240
