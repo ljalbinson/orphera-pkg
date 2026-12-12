@@ -206,6 +206,10 @@ time is up. Nothing is changed on the node. The generated shell is run against a
 Files with secret content (`Secret` values) never show their content: the diff line says
 `content (secret: not shown)`.
 
+### A command's output kept as secrets
+
+`command(..., secrets = Some(SecretCapture...))` runs a command and keeps its output in the secret store, for a value a node makes once and shows once (the init keys of OpenBao). The output is never printed, logged or put in an error or a plan (which name the secrets). The node target runs the script with its output in temporary files of mode 600 and prints stdout on success and stderr on failure only; the orchestrator parses the output (`Whole`: the trimmed text; `Fields`: JSON pointers, only non-empty strings), stores every value in one save and registers them for masking. When a named secret already exists the command is not run (an initialisation cannot be repeated, and a second run would lose the first keys); `replaceSecrets = true` allows it. If the command ran but the output could not be parsed or stored, the error says so without the output. It is a parameter of `command` and not a new builder so that the commands ratchet counts it.
+
 ## Order and notifications
 
 - **Declaration order** is the default order on a node: a list is applied top to bottom, which is what a

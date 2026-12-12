@@ -63,6 +63,19 @@ object Secrets:
     register(value)
     value
 
+  /** Which of these names have a value already (nothing is made). */
+  def existing(names: List[String]): Either[String, List[String]] =
+    theStore.names.map(have => names.filter(have.contains))
+
+  /** Stores these values in one save (see `SecretStore.setAll`) and registers
+    * them, so that they are hidden from the output.
+    */
+  def putAll(
+      values: Map[String, String],
+      replace: Boolean
+  ): Either[String, Unit] =
+    theStore.setAll(values, replace).map(_ => registerAll(values.values))
+
   /** Like `get`, but as a `Secret`, which does not print. Prefer this one: the
     * text is only available through `.reveal`, where a playbook needs it.
     */

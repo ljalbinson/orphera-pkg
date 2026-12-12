@@ -49,6 +49,38 @@ object SecretsCheck:
       }
       .getOrElse(false)
 
+  private def setAllChecks(): Unit =
+    val st = new SecretStore(
+      Files.createTempDirectory("setall").resolve("s.age"),
+      ReverseCipher
+    )
+    check(
+      "setAll stores several at once",
+      st.setAll(Map("a/one" -> "v1", "a/two" -> "v2"), replace = false) ==
+        Right(()) && st.get("a/two") == Right(Some("v2"))
+    )
+    val refused =
+      st.setAll(Map("a/one" -> "new", "a/three" -> "v3"), replace = false)
+    check(
+      "setAll refuses to replace, and stores none",
+      refused.left.exists(_.contains("a/one")) &&
+        st.get("a/one") == Right(Some("v1")) &&
+        st.get("a/three") == Right(None),
+      refused.toString
+    )
+    check(
+      "setAll replaces when asked",
+      st.setAll(Map("a/one" -> "new"), replace = true) == Right(()) &&
+        st.get("a/one") == Right(Some("new"))
+    )
+    check(
+      "setAll refuses a bad name or an empty value, and stores none",
+      st.setAll(Map("b/ok" -> "x1", "bad name" -> "y"), replace = false)
+        .isLeft &&
+        st.setAll(Map("b/ok" -> ""), replace = false).isLeft &&
+        st.get("b/ok") == Right(None)
+    )
+
   def main(args: Array[String]): Unit =
     val dir = Files.createTempDirectory("secretcheck")
     val file = dir.resolve("secrets.age")
@@ -59,6 +91,7 @@ object SecretsCheck:
       () => { n += 1; s"generated-value-$n" }
     )
 
+    setAllChecks()
     check("a store with no file has no names", store.names == Right(Nil))
     check(
       "a name that is not there reads as absent",

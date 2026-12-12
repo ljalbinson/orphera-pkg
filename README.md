@@ -1244,6 +1244,7 @@ Resources (`import Resources.*`), each named by kind and path or label (`file[/e
 | `authorizedKey(user, key)`, `absentAuthorizedKey(user, key)` | a public key in the user's `~/.ssh/authorized_keys`, found by type and key (the comment may differ) |
 | `mount(path, device, fstype, options = "defaults", mounted = Some(true))`, `absentMount(path)` | an `/etc/fstab` entry and whether it is mounted (`None`: leave that alone); the absent form unmounts and removes the entry, and leaves the directory |
 | `command(label, run, onlyIf / unless / creates, onChangeOnly)` | a shell command, run when its guard says it is needed or, with `onChangeOnly`, when a resource that notifies it changed; one with neither is refused, since it would run every time |
+| `command(..., secrets = Some(SecretCapture.Fields(List("bao/root-token" -> "/root_token"))))` | the same command, whose output is kept as secrets instead of being shown: `Whole(name)` keeps all of it, `Fields` reads JSON pointers. A plan shows the secret names only; the command is not run when one of them is already stored (`replaceSecrets = true` allows it) |
 
 **Templates in file content.** `file(path, content)` writes its text as it is, so `{{...}}` and `$` in it
 reach the node untouched. `fileTemplate(path, template, vars, mode, owner, group)` renders the text first, on

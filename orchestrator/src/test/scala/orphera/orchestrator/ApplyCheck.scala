@@ -1376,6 +1376,166 @@ object ApplyCheck:
       ) == "All 2 nodes: 1 to change, 1 unchanged"
     )
 
+  // ---- a command's output kept as secrets -----------------------------------
+
+  private object CaptureCipher extends Cipher:
+    def encrypt(plain: String): Either[String, Array[Byte]] =
+      Right(plain.getBytes(StandardCharsets.UTF_8).reverse)
+    def decrypt(data: Array[Byte]): Either[String, String] =
+      Right(String(data.reverse, StandardCharsets.UTF_8))
+
+  private def captureChecks(): Unit =
+    val dir = Files.createTempDirectory("capturecheck")
+    val store = new SecretStore(dir.resolve("secrets.age"), CaptureCipher)
+    Secrets.useStore(store)
+    val key1 = "unseal-key-one-aaaaaaaa"
+    val key2 = "unseal-key-two-bbbbbbbb"
+    val token = "root-token-cccccccc"
+    val json =
+      s"""{"unseal_keys_b64":["$key1","$key2"],"root_token":"$token","n":3}"""
+    val fields = SecretCapture.Fields(
+      List(
+        "bao/unseal-1" -> "/unseal_keys_b64/0",
+        "bao/unseal-2" -> "/unseal_keys_b64/1",
+        "bao/root-token" -> "/root_token"
+      )
+    )
+    check(
+      "capture: fields are read by pointer",
+      fields.parse(json) == Right(
+        Map(
+          "bao/unseal-1" -> key1,
+          "bao/unseal-2" -> key2,
+          "bao/root-token" -> token
+        )
+      ),
+      fields.parse(json).toString
+    )
+    check(
+      "capture: whole output is trimmed",
+      SecretCapture.Whole("a/b").parse(s"  $token\n") == Right(
+        Map("a/b" -> token)
+      )
+    )
+    val notJson = fields.parse(s"error: $token is wrong")
+    check(
+      "capture: not JSON is refused without the output",
+      notJson.isLeft && !notJson.left.getOrElse("").contains(token),
+      notJson.toString
+    )
+    val missing = SecretCapture
+      .Fields(List("x/y" -> "/nothing", "x/z" -> "/n"))
+      .parse(json)
+    check(
+      "capture: a pointer with no text is named, not a value",
+      missing.left.exists(m =>
+        m.contains("/nothing") && m.contains("/n") && !m.contains(key1)
+      ),
+      missing.toString
+    )
+    check(
+      "capture: a bad or doubled name is a problem of the plan",
+      problems(
+        List(command("c", "x", secrets = Some(SecretCapture.Whole("a b"))))
+      ).exists(_.contains("secrets:")) &&
+        problems(
+          List(
+            command(
+              "c",
+              "x",
+              secrets = Some(
+                SecretCapture.Fields(List("a/b" -> "/x", "a/b" -> "/y"))
+              )
+            )
+          )
+        ).exists(_.contains("named twice"))
+    )
+
+    final class Capturing(out: String) extends FakeNode(Map.empty):
+      override def capture(
+          label: String,
+          script: String,
+          timeout: Int
+      ): IO[String] = IO { ran :+= s"capture $label: $script"; out }
+    val init = command(
+      "init",
+      "bao operator init -format=json",
+      secrets = Some(fields)
+    )
+
+    val dry = applyTo(new Capturing(json), List(init), check = true)
+    check(
+      "capture: a check names the secrets and keeps nothing",
+      dry.lines.exists(l => l.contains("bao/root-token")) &&
+        !dry.lines.exists(l => l.contains(token)) &&
+        store.get("bao/root-token") == Right(None),
+      dry.lines.toString
+    )
+    val node = new Capturing(json)
+    val first = applyTo(node, List(init))
+    check(
+      "capture: a run stores the secrets",
+      outcome(first.report, "command[init]").exists(
+        _.isInstanceOf[ApplyOutcome.Changed]
+      ) &&
+        store.get("bao/unseal-1") == Right(Some(key1)) &&
+        store.get("bao/unseal-2") == Right(Some(key2)) &&
+        store.get("bao/root-token") == Right(Some(token)),
+      first.report.toString
+    )
+    check(
+      "capture: nothing printed holds a value",
+      !first.lines.exists(l => l.contains(token) || l.contains(key1)) &&
+        !first.report.toString.contains(token),
+      first.lines.toString
+    )
+    val again = new Capturing(json)
+    val second = applyTo(again, List(init))
+    check(
+      "capture: a second run does not run the command",
+      outcome(second.report, "command[init]").exists(
+        _.isInstanceOf[ApplyOutcome.Failed]
+      ) && !again.ran.exists(_.startsWith("capture")),
+      second.report.toString
+    )
+    val replaced = new Capturing(
+      json.replace(token, "root-token-dddddddd")
+    )
+    applyTo(
+      replaced,
+      List(
+        command(
+          "init",
+          "bao operator init -format=json",
+          secrets = Some(fields),
+          replaceSecrets = true
+        )
+      )
+    )
+    check(
+      "capture: replaceSecrets replaces",
+      store.get("bao/root-token") == Right(Some("root-token-dddddddd"))
+    )
+    val bad = applyTo(
+      new Capturing("  \n"),
+      List(
+        command(
+          "other",
+          "x",
+          secrets = Some(SecretCapture.Whole("other/one")),
+          replaceSecrets = true
+        )
+      )
+    )
+    check(
+      "capture: an empty output stores nothing",
+      store.get("other/one") == Right(None) &&
+        outcome(bad.report, "command[other]").exists(
+          _.isInstanceOf[ApplyOutcome.Failed]
+        ),
+      bad.report.toString
+    )
+
   private def diffChecks(): Unit =
     val d =
       TextDiff.unified("a\nb\nc\nd\ne\nf\ng\n", "a\nb\nc\nX\ne\nf\ng\n", "/f")
@@ -10470,6 +10630,7 @@ exit 3
     newKindChecks()
     totalChecks()
     diffChecks()
+    captureChecks()
     localChecks()
     println(s"ApplyCheck: $passes passed, $failures failed")
     if failures > 0 then sys.exit(1)
