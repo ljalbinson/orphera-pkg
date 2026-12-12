@@ -6768,8 +6768,8 @@ enum SecretCapture:
         Option.when(dup.nonEmpty)(s"named twice: ${dup.mkString(", ")}")
       )
 
-  /** The secrets in this output. The messages say what is wrong, never what
-    * the output holds.
+  /** The secrets in this output. The messages say what is wrong, never what the
+    * output holds.
     */
   def parse(output: String): Either[String, Map[String, String]] = this match
     case Whole(n) =>
@@ -8199,7 +8199,7 @@ object Apply:
     for
       have <- IO(Secrets.existing(spec.names))
       _ <- have match
-        case Left(m)                           => fail[Unit](s"secrets: $m")
+        case Left(m)                            => fail[Unit](s"secrets: $m")
         case Right(h) if h.nonEmpty && !replace =>
           fail[Unit](
             s"not run: ${h.mkString(", ")} already stored (the command was run before; " +
