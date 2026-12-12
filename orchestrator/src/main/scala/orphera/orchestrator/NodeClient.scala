@@ -480,7 +480,9 @@ object NodeClient:
       ack <- channelBuilder(node)
         .resource[IO]
         .flatMap(AgentFs2Grpc.stubResource[IO])
-        .use(_.triggerShutdown(ShutdownRequest(delaySeconds), authMetadata(node)))
+        .use(
+          _.triggerShutdown(ShutdownRequest(delaySeconds), authMetadata(node))
+        )
       _ <- onLine(ack.message)
     yield ()
 
@@ -501,7 +503,10 @@ object NodeClient:
         .resource[IO]
         .flatMap(AgentFs2Grpc.stubResource[IO])
         .use(
-          _.checkFile(FileCheck("/etc/hostname", "", "", "", 0), authMetadata(node))
+          _.checkFile(
+            FileCheck("/etc/hostname", "", "", "", 0),
+            authMetadata(node)
+          )
         )
         .attempt
         .flatMap {

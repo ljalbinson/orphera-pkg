@@ -33,7 +33,8 @@ object Kerberos:
 
   private val Krb5Mechanism = "1.2.840.113554.1.2.2"
 
-  def requested: Boolean = sys.env.get(EnvVar).exists(v => v == "1" || v == "on")
+  def requested: Boolean =
+    sys.env.get(EnvVar).exists(v => v == "1" || v == "on")
 
   /** A GSS-API token holding an AP-REQ for `host/<host>`, as base64, or why
     * there is none. Each call makes a new one: the agent refuses a ticket
@@ -41,8 +42,8 @@ object Kerberos:
     */
   def tokenFor(host: String): Either[String, String] =
     // Use the ticket cache without a JAAS login, the way kinit users expect.
-    if System.getProperty("javax.security.auth.useSubjectCredsOnly") == null then
-      System.setProperty("javax.security.auth.useSubjectCredsOnly", "false")
+    if System.getProperty("javax.security.auth.useSubjectCredsOnly") == null
+    then System.setProperty("javax.security.auth.useSubjectCredsOnly", "false")
     Try {
       val manager = GSSManager.getInstance()
       val mech = new Oid(Krb5Mechanism)
@@ -75,5 +76,5 @@ object Kerberos:
     if requested then
       tokenFor(host) match
         case Right(token) => metadata.put(Auth.KerberosKey, token)
-        case Left(why) =>
+        case Left(why)    =>
           if warned.add(host) then System.err.println(s"Warning: $why")
