@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Start the lab stacks that utils/lab-shutdown.sh stopped (Lustre, Kafka, PostgreSQL and Slurm), in the reverse order, and
+# Start the lab stacks that utils/lab-shutdown.sh stopped (FreeIPA, Lustre, Kafka, PostgreSQL, OpenBao and Slurm), in the reverse order, and
 # check at the end that each answers. Lustre is not in /etc/fstab, so after the VMs have been off it has to be
 # mounted again; Slurm needs it before the compute nodes can run a job that uses it.
 #
-# Usage:  utils/lab-startup.sh [--yes] [--start-vms] [--stacks slurm,kafka,lustre,postgres]
+# Usage:  utils/lab-startup.sh [--yes] [--start-vms] [--stacks slurm,kafka,lustre,postgres,ipa,openbao]
 #
 #   (no option)         dry run: print the stages and do nothing
 #   --yes               start the services, stage by stage, and stop at the first stage that fails
 #   --start-vms         first start the VMs of the stacks (utils/vmctl.sh start: the Lustre servers first) and wait
 #                       for their agents
-#   --stacks LIST       which stacks to work on, comma-separated (default slurm,kafka,lustre,postgres)
+#   --stacks LIST       which stacks to work on, comma-separated (default all six)
 #
 # The order:
 #   1. (--start-vms) the VMs, then wait until the Orphera agent answers on each
-#   2. Lustre: lustre_cluster_script.scala, which is safe to run on a file system that is built (it loads the modules,
+#   2. FreeIPA: the server first, until `ipactl status` shows every service running, then the replicas the same way
+#   3. Lustre: lustre_cluster_script.scala, which is safe to run on a file system that is built (it loads the modules,
 #      sets LNet up, mounts the targets MGS and MDT0 first, then the other MDTs, then the OSTs, waits for recovery
 #      and mounts the file system on the clients that answer); then lustre_client.scala for the Ubuntu clients
 #      that answer; then a check that every client that answers has the mount
-#   3. Kafka: the service on every node, then until the broker answers and no partition is under-replicated
-#   4. PostgreSQL: etcd on every node, until it answers; Patroni, until there is one leader and every replica is
+#   4. Kafka: the service on every node, then until the broker answers and no partition is under-replicated
+#   5. PostgreSQL: etcd on every node, until it answers; Patroni, until there is one leader and every replica is
 #      streaming with no lag; then haproxy and keepalived (the VIP)
-#   5. Slurm: the file system is checked on every Slurm node; munge; then MariaDB, slurmdbd and slurmctld on the
+#   6. OpenBao: the service on every node, then manifests/bao_unseal.scala (LAB_OPENBAO_UNSEAL) for the nodes that answer,
+#      which unseals with the keys in the secret store, then a check that every node is unsealed
+#   7. Slurm: the file system is checked on every Slurm node; munge; then MariaDB, slurmdbd and slurmctld on the
 #      controller; then slurmd on the compute nodes; then until every compute node is idle. A node that Slurm marked
 #      down because it was off is put back with scontrol update ... state=resume (a drained node is left alone)
 #
@@ -37,7 +40,7 @@ while [ $# -gt 0 ]; do
     --yes) YES=1; shift ;;
     --start-vms) START_VMS=1; shift ;;
     --stacks) STACKS="${2:?--stacks needs a list}"; shift 2 ;;
-    -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -49,6 +52,8 @@ cd "$(dirname "$0")/.." || exit 1
 read -r -a SLURM_COMPUTE <<<"$LAB_SLURM_COMPUTE"
 read -r -a KAFKA <<<"$LAB_KAFKA_NODES"
 read -r -a PG <<<"$LAB_POSTGRES_NODES"
+read -r -a IPA <<<"$LAB_IPA_NODES"
+read -r -a BAO <<<"$LAB_OPENBAO_NODES"
 read -r -a SERVERS <<<"$LAB_LUSTRE_SERVERS"
 read -r -a CLIENTS <<<"$LAB_LUSTRE_CLIENTS"
 read -r -a UBUNTU <<<"$LAB_LUSTRE_UBUNTU"
@@ -103,6 +108,8 @@ if [ -n "$START_VMS" ]; then
   fi
   has_stack kafka && rest+=("${KAFKA[@]}")
   has_stack postgres && rest+=("${PG[@]}")
+  has_stack ipa && rest+=("${IPA[@]}")
+  has_stack openbao && rest+=("${BAO[@]}")
   has_stack slurm && rest+=("${SLURM_ALL[@]}")
   all=(${first[@]+"${first[@]}"} ${rest[@]+"${rest[@]}"})
   stage "start the VMs and wait for their agents ($(lab_csv "${all[@]}"))"
@@ -117,7 +124,24 @@ if [ -n "$START_VMS" ]; then
   fi
 fi
 
-# 2. Lustre
+# 2. FreeIPA. ipa.service is enabled, so it also starts with the VM; it is started here when it is not running, the
+# server first and each replica after it. IPA_WAIT passes when `ipactl status` succeeds and shows no stopped service.
+IPA_WAIT='for i in $(seq 1 @TRIES@); do
+  out=$(ipactl status 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && ! printf "%s" "$out" | grep -q STOPPED; then echo "IPA-STATE $(hostname -s) ok"; exit 0; fi
+  sleep 5
+done
+echo "$(hostname -s): not every IPA service is running: $(printf "%s" "$out" | grep -c STOPPED) stopped" >&2; exit 1'
+IPA_WAIT=${IPA_WAIT//@TRIES@/60}
+if has_stack ipa; then
+  for n in "${IPA[@]}"; do
+    start_units "$n" "FreeIPA on $n" ipa.service
+    stage "FreeIPA: every service runs on $n"
+    if [ -n "$YES" ]; then run_on "$n" "$IPA_WAIT" 900; else printf '    ipactl status\n'; fi
+  done
+fi
+
+# 3. Lustre
 if has_stack lustre; then
   stage "Lustre: every server answers (${SERVERS[*]})"
   if [ -n "$YES" ]; then
@@ -220,7 +244,33 @@ if has_stack postgres; then
   start_units "$pgcsv" "PostgreSQL client access (the VIP)" haproxy.service keepalived.service
 fi
 
-# 5. Slurm. SLURM_WAIT gives one line, SLURM-STATE ok, or fails naming the nodes that are not idle. A node that
+# 6. OpenBao. The service is enabled, so it also starts with the VM; a started node is sealed and
+# manifests/bao_unseal.scala (which reads the keys from the secret store) unseals it. BAO_WAIT passes when the node
+# says it is unsealed.
+BAO_WAIT='export BAO_ADDR=https://$(hostname -f):8200 BAO_CACERT=/etc/ipa/ca.crt
+for i in $(seq 1 @TRIES@); do
+  bao status -format=json 2>/dev/null | grep -Eq "\"sealed\": *false" && { echo "BAO-STATE $(hostname -s) ok"; exit 0; }
+  sleep 5
+done
+echo "$(hostname -s): OpenBao is sealed or does not answer" >&2; exit 1'
+BAO_WAIT=${BAO_WAIT//@TRIES@/36}
+if has_stack openbao; then
+  baocsv=$(lab_csv "${BAO[@]}")
+  start_units "$baocsv" "OpenBao" openbao.service
+  stage "OpenBao: unseal ($LAB_OPENBAO_UNSEAL)"
+  up=""
+  if [ -n "$YES" ]; then
+    up=$(answering "${BAO[@]}")
+    [ -n "$up" ] || die "no OpenBao node answers"
+    orphera apply "$LAB_OPENBAO_UNSEAL" --nodes "$up" </dev/null || die "$LAB_OPENBAO_UNSEAL failed"
+  else
+    printf '    orphera apply %s (the nodes that answer)\n' "$LAB_OPENBAO_UNSEAL"
+  fi
+  stage "OpenBao: every node is unsealed ($baocsv)"
+  if [ -n "$YES" ]; then run_on "$up" "$BAO_WAIT" 300; else printf '    bao status: sealed false\n'; fi
+fi
+
+# 7. Slurm. SLURM_WAIT gives one line, SLURM-STATE ok, or fails naming the nodes that are not idle. A node that
 # is down (it was off, and ReturnToService is 0) is resumed once after a minute; a drained node is never resumed.
 SLURM_WAIT='want="@NODES@"; bad=""
 ready() { bad=""; for n in $want; do s=$(sinfo -h -N -n "$n" -o %T 2>/dev/null | head -1); case "$s" in idle|mixed|allocated) ;; *) bad="$bad $n:${s:-none}" ;; esac; done; [ -z "$bad" ]; }

@@ -12,6 +12,9 @@
 #     calls, nodes that are off being skipped, running jobs refusing the shutdown (and --allow-jobs going on), Lustre
 #     refusing to stop under a running Slurm, the power-off order, a Lustre server that is off stopping the start,
 #     the clients handed to lustre_cluster_script.scala, a node Slurm has down being resumed.
+#   - the FreeIPA and OpenBao stages: the replicas stopped before the server, the server started first and waited for
+#     (`ipactl status`), OpenBao started and unsealed with bao_unseal.scala, and the two waits run against stand-in
+#     `ipactl` and `bao`.
 #   - the PostgreSQL scripts (stop Patroni only where /replica answers 200, no postgres process left, the wait for one
 #     leader and every replica in sync) run against stand-in `curl`, `systemctl`, `pgrep` and `sleep`.
 # The output of every command that is meant to fail is captured and asserted on; nothing is printed for it.
@@ -82,17 +85,22 @@ down=$("$repo/utils/lab-shutdown.sh" 2>&1); echo "$down" > "$T/down"
 order "$T/down" "stage: Slurm: no running jobs" "stage: Slurm compute nodes (lu1,lu2,lu3)" "stage: Slurm controller" \
   "stage: Kafka on kf2" "stage: Kafka on kf1" "stage: Kafka on kf0" "stage: PostgreSQL client access" \
   "stage: PostgreSQL: Patroni on the replicas" "stage: PostgreSQL: Patroni on the leader" "stage: PostgreSQL: no postgres process" "stage: PostgreSQL: etcd" \
+  "stage: OpenBao on bao2" "stage: OpenBao on bao1" "stage: OpenBao on bao0" "stage: FreeIPA on ipa1" "stage: FreeIPA on ipa0" \
   "stage: Lustre clients" \
   "stage: Lustre targets: the OSTs" "stage: Lustre targets: every MDT but MDT0000" "stage: Lustre targets: MDT0000" "stage: Lustre targets: the MGS"; ok "shutdown dry run: Slurm, Kafka (kf2 first), PostgreSQL, clients, OSTs, MDT1, MDT0, MGS" $? "$down"
 [[ $down == *"dry run: nothing was stopped"* ]]; ok "shutdown dry run says nothing was stopped" $? "$down"
 up=$("$repo/utils/lab-startup.sh" --start-vms 2>&1); echo "$up" > "$T/up"
-order "$T/up" "stage: start the VMs" "stage: Lustre: every server answers" "lustre_cluster_script.scala (modules" "lustre_client.scala for the Ubuntu" \
+order "$T/up" "stage: start the VMs" "stage: FreeIPA on ipa0" "stage: FreeIPA: every service runs on ipa0" "stage: FreeIPA on ipa1" "stage: Lustre: every server answers" "lustre_cluster_script.scala (modules" "lustre_client.scala for the Ubuntu" \
   "stage: Kafka (kf0,kf1,kf2)" "stage: PostgreSQL: etcd (pg0,pg1,pg2)" "stage: PostgreSQL: etcd answers" "stage: PostgreSQL: Patroni (pg0,pg1,pg2)" \
-  "stage: PostgreSQL: one leader" "stage: PostgreSQL client access" "stage: Slurm: /mnt/lfs0 is mounted" "stage: munge" "stage: Slurm controller" "stage: Slurm compute nodes" "stage: Slurm: every compute node is idle"; ok "startup dry run: VMs, Lustre, Kafka, PostgreSQL, Slurm (controller, then compute)" $? "$up"
+  "stage: PostgreSQL: one leader" "stage: PostgreSQL client access" "stage: OpenBao (bao0,bao1,bao2)" "stage: OpenBao: unseal" "stage: OpenBao: every node is unsealed" "stage: Slurm: /mnt/lfs0 is mounted" "stage: munge" "stage: Slurm controller" "stage: Slurm compute nodes" "stage: Slurm: every compute node is idle"; ok "startup dry run: VMs, Lustre, Kafka, PostgreSQL, Slurm (controller, then compute)" $? "$up"
 out=$("$repo/utils/lab-shutdown.sh" --stacks kafka 2>&1)
 [[ $out == *"Kafka on kf0"* && $out != *"Lustre"* && $out != *"Slurm"* && $out != *"PostgreSQL"* ]]; ok "--stacks kafka: only Kafka" $? "$out"
 out=$("$repo/utils/lab-shutdown.sh" --stacks postgres 2>&1)
 [[ $out == *"PostgreSQL: etcd"* && $out != *"Kafka"* && $out != *"Lustre"* && $out != *"Slurm"* ]]; ok "--stacks postgres: only PostgreSQL" $? "$out"
+out=$("$repo/utils/lab-shutdown.sh" --stacks ipa,openbao 2>&1)
+[[ $out == *"OpenBao on bao0"* && $out == *"FreeIPA on ipa0"* && $out != *"Kafka"* && $out != *"Lustre"* && $out != *"PostgreSQL"* ]]; ok "--stacks ipa,openbao: only those two" $? "$out"
+out=$("$repo/utils/lab-startup.sh" --stacks openbao 2>&1)
+[[ $out == *"bao_unseal.scala"* && $out != *"FreeIPA"* && $out != *"Slurm controller"* ]]; ok "startup --stacks openbao: only OpenBao" $? "$out"
 out=$("$repo/utils/lab-startup.sh" --stacks lustre 2>&1)
 [[ $out == *"lustre_cluster_script.scala"* && $out != *"Kafka"* && $out != *"PostgreSQL"* && $out != *"Slurm controller"* ]]; ok "startup --stacks lustre: only Lustre" $? "$out"
 out=$("$repo/utils/lab-shutdown.sh" --stacks hdfs 2>&1); rc=$?
@@ -116,6 +124,7 @@ case "$1" in
     esac
     exit 0 ;;
   shutdown) echo "shutdown|$3" >> "$STUB_CALLS" ;;
+  apply) echo "apply|$2|$4" >> "$STUB_CALLS"; [ -z "${STUB_APPLY_FAILS:-}" ] || exit 1 ;;
   playbook) echo "playbook|$2|clients=${LUSTRE_CLIENTS-unset}|ubuntu=${LUSTRE_UBUNTU_CLIENTS-unset}" >> "$STUB_CALLS" ;;
 esac
 exit 0
@@ -137,7 +146,7 @@ order "$STUB_CALLS" "run|lu0|.*squeue" "run|lu1,lu2,lu3|.*stopping slurmd" "run|
   "run|pg0,pg1,pg2|.*PostgreSQL is stopped" "run|pg0,pg1,pg2|.*stopping etcd" \
   "client mount(s) unmounted" "kind=ost" "kind=mdt1" "kind=mdt0" "kind=mgs"; ok "shutdown --yes: the commands go out in the designed order" $? "$(cat "$STUB_CALLS")"
 po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
-[ "$po" = "lu3 lu2 lu1 lu0 kf2 kf1 kf0 pg2 pg1 pg0 tst50 tst49 tst48 tst47 tst46 tst45 tst44 tst43 " ]; ok "the VMs power off: Slurm, Kafka, PostgreSQL, the other clients, the Lustre servers last" $? "$po"
+[ "$po" = "lu3 lu2 lu1 lu0 kf2 kf1 kf0 pg2 pg1 pg0 bao2 bao1 bao0 ipa1 ipa0 tst50 tst49 tst48 tst47 tst46 tst45 tst44 tst43 " ]; ok "the VMs power off: Slurm, Kafka, PostgreSQL, OpenBao, FreeIPA, the other clients, the Lustre servers last" $? "$po"
 
 out=$(STUB_OFF="tst49 kf1" yes_run "$repo/utils/lab-shutdown.sh" --yes --poweroff); rc=$?
 po=$(grep '^shutdown|' "$STUB_CALLS" | cut -d'|' -f2 | tr '\n' ' ')
@@ -158,11 +167,14 @@ out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --stacks lustre); rc=$?
 # startup
 out=$(yes_run "$repo/utils/lab-startup.sh" --yes --start-vms); rc=$?
 [ "$rc" -eq 0 ]; ok "startup --yes --start-vms succeeds" $? "$out"
-order "$STUB_CALLS" "vmctl|tst43,tst44,tst45,tst46,tst47,tst48" "vmctl|tst50,tst49,kf0,kf1,kf2,pg0,pg1,pg2,lu0,lu1,lu2,lu3" \
+order "$STUB_CALLS" "run|ipa0|.*starting ipa.service" "run|ipa0|.*IPA-STATE" "run|ipa1|.*starting ipa.service" "run|ipa1|.*IPA-STATE" "playbook|manifests/lustre_cluster_script.scala"; ok "startup: FreeIPA, server then replica, before Lustre" $? "$(cat "$STUB_CALLS")"
+order "$STUB_CALLS" "vmctl|tst43,tst44,tst45,tst46,tst47,tst48" "vmctl|tst50,tst49,kf0,kf1,kf2,pg0,pg1,pg2,ipa0,ipa1,bao0,bao1,bao2,lu0,lu1,lu2,lu3" \
   "playbook|manifests/lustre_cluster_script.scala" "playbook|manifests/lustre_client.scala" "findmnt.*mounted" \
   "run|kf0,kf1,kf2|.*starting kafka" "run|kf0|.*KAFKA-STATE" \
   "run|pg0,pg1,pg2|.*starting etcd" "run|pg0,pg1,pg2|.*etcdctl" "run|pg0,pg1,pg2|.*starting patroni" "run|pg0|.*PG-STATE" \
-  "run|pg0,pg1,pg2|.*starting haproxy.*starting keepalived" "run|lu0,lu1,lu2,lu3|.*starting munge" \
+  "run|pg0,pg1,pg2|.*starting haproxy.*starting keepalived" \
+  "run|bao0,bao1,bao2|.*starting openbao" "apply|manifests/bao_unseal.scala|bao0,bao1,bao2" "run|bao0,bao1,bao2|.*BAO-STATE" \
+  "run|lu0,lu1,lu2,lu3|.*starting munge" \
   "run|lu0|.*starting mariadb.*starting slurmdbd.*starting slurmctld" "run|lu1,lu2,lu3|.*starting slurmd" "run|lu0|.*SLURM-STATE"; ok "startup: VMs, Lustre, Kafka, PostgreSQL, Slurm in the designed order" $? "$(cat "$STUB_CALLS")"
 grep -q 'playbook|manifests/lustre_cluster_script.scala|clients=tst43 tst50 lu0 lu1 lu2 lu3|' "$STUB_CALLS"; ok "lustre_cluster_script.scala gets the clients that answer, without the Ubuntu one" $? "$(grep '^playbook' "$STUB_CALLS")"
 grep -q 'playbook|manifests/lustre_client.scala|clients=unset|ubuntu=tst49' "$STUB_CALLS"; ok "lustre_client.scala gets the Ubuntu client" $? "$(grep '^playbook' "$STUB_CALLS")"
@@ -173,6 +185,14 @@ out=$(STUB_OFF="tst46" yes_run "$repo/utils/lab-startup.sh" --yes --stacks lustr
 [ "$rc" -ne 0 ] && [[ $out == *"the Lustre server tst46 does not answer"* ]] && ! grep -q '^playbook' "$STUB_CALLS"; ok "a Lustre server that is off stops the start before any playbook" $? "$out"
 out=$(STUB_NO_MOUNT=1 yes_run "$repo/utils/lab-startup.sh" --yes --stacks slurm); rc=$?
 [ "$rc" -ne 0 ] && [[ $out == *"is not mounted on every Slurm node"* ]] && ! grep -q 'starting slurmctld' "$STUB_CALLS"; ok "Slurm is not started without the file system" $? "$out"
+
+# OpenBao: a node that is off is left out of the unseal; a failed unseal stops the start; FreeIPA is waited for node by node
+out=$(STUB_OFF="bao2" yes_run "$repo/utils/lab-startup.sh" --yes --stacks openbao); rc=$?
+grep -q '^apply|manifests/bao_unseal.scala|bao0,bao1$' "$STUB_CALLS" && ! grep -q '^run|bao2|' "$STUB_CALLS"; ok "a stopped OpenBao node is left out of the unseal" $? "$(grep '^apply' "$STUB_CALLS")"
+out=$(STUB_APPLY_FAILS=1 yes_run "$repo/utils/lab-startup.sh" --yes --stacks openbao); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"manifests/bao_unseal.scala failed"* ]] && ! grep -q 'BAO-STATE' "$STUB_CALLS"; ok "a failed unseal stops the start before the check" $? "$out"
+out=$(yes_run "$repo/utils/lab-shutdown.sh" --yes --stacks ipa,openbao); rc=$?
+order "$STUB_CALLS" "run|bao2|.*stopping openbao" "run|bao1|.*stopping openbao" "run|bao0|.*stopping openbao" "run|ipa1|.*stopping ipa.service" "run|ipa0|.*stopping ipa.service"; ok "shutdown: OpenBao last node first, then the IPA replica, then the server" $? "$(cat "$STUB_CALLS")"
 
 # --- 4. the Slurm wait, run against stand-in sinfo and scontrol
 src=$(sed -n "/^SLURM_WAIT='/,/^echo \"nodes that are not idle:\$bad\" >&2; exit 1'\$/p" "$repo/utils/lab-startup.sh")
@@ -280,5 +300,36 @@ pg_json none streaming:0 streaming:0; out=$(pgw); rc=$?;              [ "$rc" -n
 pg_json running streaming:0; out=$(pgw); rc=$?;                       [ "$rc" -ne 0 ] && [[ $out == *"2 member(s) of 3"* ]]; ok "fewer members than nodes is not ready" $? "$out"
 pg_json running "starting:0" streaming:0; out=$(pgw); rc=$?;          [ "$rc" -ne 0 ]; ok "a replica that is still starting is not ready" $? "$out"
 rm -f "$T/cluster.json"; out=$(pgw); rc=$?;                           [ "$rc" -ne 0 ] && [[ $out == *"Patroni does not answer"* ]]; ok "no answer from Patroni is not ready" $? "$out"
+
+# --- 7. the FreeIPA and OpenBao waits, against stand-in ipactl and bao
+src=$(sed -n "/^IPA_WAIT='/,/^echo .*not every IPA service is running.*exit 1'\$/p" "$repo/utils/lab-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the IPA_WAIT script was not found in utils/lab-startup.sh"; exit 1; }
+eval "$src"
+src=$(sed -n "/^BAO_WAIT='/,/^echo .*OpenBao is sealed or does not answer.*exit 1'\$/p" "$repo/utils/lab-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the BAO_WAIT script was not found in utils/lab-startup.sh"; exit 1; }
+eval "$src"
+ipa_wait=${IPA_WAIT//@TRIES@/1}; bao_wait=${BAO_WAIT//@TRIES@/1}
+cat > "$T/bin/ipactl" <<'STUB'
+#!/usr/bin/env bash
+# ipactl status: STUB_IPA_STOPPED names a service that is stopped; STUB_IPA_FAIL makes it fail
+[ -z "${STUB_IPA_FAIL:-}" ] || { echo "IPA is not configured" >&2; exit 4; }
+echo "Directory Service: RUNNING"
+echo "krb5kdc Service: RUNNING"
+[ -z "${STUB_IPA_STOPPED:-}" ] || echo "$STUB_IPA_STOPPED Service: STOPPED"
+exit 0
+STUB
+cat > "$T/bin/bao" <<'STUB'
+#!/usr/bin/env bash
+# bao status -format=json: sealed unless STUB_BAO_UNSEALED, no answer when STUB_BAO_DOWN
+[ -z "${STUB_BAO_DOWN:-}" ] || exit 2
+if [ -n "${STUB_BAO_UNSEALED:-}" ]; then printf '{\n  "initialized": true,\n  "sealed": false\n}\n'; else printf '{\n  "initialized": true,\n  "sealed": true\n}\n'; fi
+STUB
+chmod +x "$T/bin/ipactl" "$T/bin/bao"
+out=$(PATH="$T/bin:$PATH" sh -c "$ipa_wait" 2>&1);                                  [[ $out == *"IPA-STATE"*" ok" ]]; ok "IPA with every service running is ready" $? "$out"
+out=$(STUB_IPA_STOPPED=pki-tomcatd PATH="$T/bin:$PATH" sh -c "$ipa_wait" 2>&1); rc=$?; [ "$rc" -ne 0 ] && [[ $out == *"1 stopped"* ]]; ok "IPA with a stopped service is not ready" $? "$out"
+out=$(STUB_IPA_FAIL=1 PATH="$T/bin:$PATH" sh -c "$ipa_wait" 2>&1); rc=$?;           [ "$rc" -ne 0 ] && [[ $out == *"not every IPA service is running"* ]]; ok "ipactl failing is not ready" $? "$out"
+out=$(STUB_BAO_UNSEALED=1 PATH="$T/bin:$PATH" sh -c "$bao_wait" 2>&1);              [[ $out == *"BAO-STATE"*" ok" ]]; ok "an unsealed OpenBao node is ready" $? "$out"
+out=$(PATH="$T/bin:$PATH" sh -c "$bao_wait" 2>&1); rc=$?;                           [ "$rc" -ne 0 ] && [[ $out == *"OpenBao is sealed or does not answer"* ]]; ok "a sealed OpenBao node is not ready" $? "$out"
+out=$(STUB_BAO_DOWN=1 PATH="$T/bin:$PATH" sh -c "$bao_wait" 2>&1); rc=$?;           [ "$rc" -ne 0 ]; ok "an OpenBao node that does not answer is not ready" $? "$out"
 
 if [ "$fails" -eq 0 ]; then echo "test-lab-power: all $passes checks passed"; else echo "test-lab-power: $fails failed, $passes passed"; exit 1; fi

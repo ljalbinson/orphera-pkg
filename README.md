@@ -3499,11 +3499,11 @@ as `bao/unseal-1`... and `bao/root-token` (`command(..., secrets = ...)`), and `
 secret store: without those keys the cluster cannot be opened again.
 
 **Stopping and starting the lab.** `utils/lab-shutdown.sh` and `utils/lab-startup.sh` stop and start Slurm, Kafka,
-PostgreSQL and Lustre in a safe order (`--stacks slurm,kafka,lustre,postgres` to choose; no option is a dry run, `--yes`
+PostgreSQL, OpenBao, FreeIPA and Lustre in a safe order (`--stacks slurm,kafka,lustre,postgres,ipa,openbao` to choose; no option is a dry run, `--yes`
 does it, `--poweroff` and `--start-vms` also stop and start the VMs). PostgreSQL goes down as keepalived and haproxy,
 Patroni on the replicas then on the leader, a check that no postgres is left, then etcd; it comes up as etcd, Patroni
 (until one leader and every replica in sync), then haproxy and keepalived. `make check-lab-power` tests the scripts
-against stand-in commands. FreeIPA and OpenBao are not in them yet (a restarted OpenBao node is sealed: `orphera apply manifests/bao_unseal.scala`). `utils/list-vms.sh --node-groups postgres` shows just the VMs
+against stand-in commands. OpenBao is stopped one node at a time and, when the lab starts again, unsealed with `manifests/bao_unseal.scala` (the keys are in the secret store on the control host, so the start must run there); FreeIPA is stopped last of the services (replicas before the server) and started first (server, then replicas, each until `ipactl status` shows every service running). `utils/list-vms.sh --node-groups postgres` shows just the VMs
 of an inventory group, under the hypervisors that have them.
 
 Run a stack's test from scala0 in `orphera-pkg`, for example `manifests/test_pg.sh`; the VMs must exist with an agent

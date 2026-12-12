@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Stop the lab stacks that sit on the Lustre file system and beside it (the Slurm cluster, the Kafka cluster, the
-# PostgreSQL cluster and Lustre itself) in the order that is safe, so that a later start finds every service closed cleanly and no client
+# PostgreSQL cluster, OpenBao, FreeIPA and Lustre itself) in the order that is safe, so that a later start finds every service closed cleanly and no client
 # waiting on a server that has gone.
 #
-# Usage:  utils/lab-shutdown.sh [--yes] [--poweroff] [--stacks slurm,kafka,lustre,postgres] [--allow-jobs]
+# Usage:  utils/lab-shutdown.sh [--yes] [--poweroff] [--stacks slurm,kafka,lustre,postgres,ipa,openbao] [--allow-jobs]
 #
 #   (no option)         dry run: print the stages and do nothing
 #   --yes               stop the services, stage by stage, and stop at the first stage that fails
 #   --poweroff          after the services are stopped, power the VMs off (orphera shutdown). Needs --yes.
 #                       The VMs stay defined and are started again with utils/lab-startup.sh --start-vms
-#   --stacks LIST       which stacks to work on, comma-separated (default slurm,kafka,lustre,postgres)
+#   --stacks LIST       which stacks to work on, comma-separated (default all six)
 #   --allow-jobs        go on although Slurm has running jobs (they are lost; the default is to refuse)
 #
 # The order:
@@ -22,11 +22,14 @@
 #   3. PostgreSQL (LAB_POSTGRES_NODES): keepalived and haproxy on every node (the VIP goes away); Patroni on the
 #      replicas, then on the leader, so that no failover happens on the way down; a check that no postgres process
 #      is left; then etcd
-#   4. Lustre clients: every Lustre client mount is unmounted on every node that answers (Slurm's nodes, the
+#   4. OpenBao (LAB_OPENBAO_NODES), one node at a time, the last first. A stopped node is sealed when it starts again
+#   5. FreeIPA (LAB_IPA_NODES): the replicas, then the server (`ipa.service`, which is `ipactl stop`)
+#   6. Lustre clients: every Lustre client mount is unmounted on every node that answers (Slurm's nodes, the
 #      Rocky and Ubuntu clients, and tst43, which is a client too)
-#   5. Lustre targets, found by the label on the device: the OSTs, then every MDT but MDT0000, then MDT0000, then
+#   7. Lustre targets, found by the label on the device: the OSTs, then every MDT but MDT0000, then MDT0000, then
 #      the MGS. A target that will not unmount fails the stage and nothing after it is stopped
-#   6. (--poweroff) the VMs: Slurm's compute nodes, then its controller, Kafka's nodes, the PostgreSQL nodes, the Lustre clients that
+#   8. (--poweroff) the VMs: Slurm's compute nodes, then its controller, Kafka's nodes, the PostgreSQL nodes, the OpenBao nodes,
+#      the FreeIPA nodes, the Lustre clients that
 #      are not Slurm nodes, and the Lustre servers last
 #
 # A node that does not answer is skipped, with a note: it is off already. Lustre is not stopped while Slurm runs on
@@ -41,7 +44,7 @@ while [ $# -gt 0 ]; do
     --poweroff) POWEROFF=1; shift ;;
     --allow-jobs) ALLOW_JOBS=1; shift ;;
     --stacks) STACKS="${2:?--stacks needs a list}"; shift 2 ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -54,6 +57,8 @@ cd "$(dirname "$0")/.." || exit 1
 read -r -a SLURM_COMPUTE <<<"$LAB_SLURM_COMPUTE"
 read -r -a KAFKA <<<"$LAB_KAFKA_NODES"
 read -r -a PG <<<"$LAB_POSTGRES_NODES"
+read -r -a IPA <<<"$LAB_IPA_NODES"
+read -r -a BAO <<<"$LAB_OPENBAO_NODES"
 read -r -a SERVERS <<<"$LAB_LUSTRE_SERVERS"
 read -r -a CLIENTS <<<"$LAB_LUSTRE_CLIENTS"
 SLURM_ALL=("$LAB_SLURM_CONTROLLER" "${SLURM_COMPUTE[@]}")
@@ -161,7 +166,21 @@ if has_stack postgres; then
   stop_units "$pgcsv" "PostgreSQL: etcd" etcd.service
 fi
 
-# 4 and 5. Lustre
+# 4. OpenBao, one node at a time, the last first. A node that is stopped comes back sealed (utils/lab-startup.sh unseals it).
+if has_stack openbao; then
+  while read -r n; do
+    stop_units "$n" "OpenBao on $n" openbao.service
+  done < <(lab_reverse "${BAO[@]}")
+fi
+
+# 5. FreeIPA: the replicas first, the server last. ipa.service stops every IPA service (ipactl stop).
+if has_stack ipa; then
+  while read -r n; do
+    stop_units "$n" "FreeIPA on $n" ipa.service
+  done < <(lab_reverse "${IPA[@]}")
+fi
+
+# 6 and 7. Lustre
 if has_stack lustre; then
   if ! has_stack slurm; then
     stage "Slurm must not be running on the nodes that use $LAB_LUSTRE_FS (${SLURM_ALL[*]})"
@@ -217,6 +236,12 @@ if [ -n "$POWEROFF" ]; then
   fi
   if has_stack postgres; then
     while read -r n; do order+=("$n"); done < <(lab_reverse "${PG[@]}")
+  fi
+  if has_stack openbao; then
+    while read -r n; do order+=("$n"); done < <(lab_reverse "${BAO[@]}")
+  fi
+  if has_stack ipa; then
+    while read -r n; do order+=("$n"); done < <(lab_reverse "${IPA[@]}")
   fi
   if has_stack lustre; then
     for n in "${CLIENTS[@]}"; do

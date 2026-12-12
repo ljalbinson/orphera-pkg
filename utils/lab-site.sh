@@ -7,6 +7,9 @@
 #   LAB_SLURM_COMPUTE      the compute nodes (slurmd)                                       default "lu1 lu2 lu3"
 #   LAB_KAFKA_NODES        the Kafka nodes                                                  default "kf0 kf1 kf2"
 #   LAB_POSTGRES_NODES     the PostgreSQL nodes (etcd, Patroni, haproxy and keepalived on each)  default "pg0 pg1 pg2"
+#   LAB_IPA_NODES          the FreeIPA servers, the first one the server, the others replicas  default "ipa0 ipa1"
+#   LAB_OPENBAO_NODES      the OpenBao nodes (raft)                                         default "bao0 bao1 bao2"
+#   LAB_OPENBAO_UNSEAL     the manifest that unseals them (started nodes are sealed)       default manifests/bao_unseal.scala
 #   LAB_LUSTRE_FS          the Lustre file system                                           default lfs0
 #   LAB_LUSTRE_SERVERS     the nodes with targets                                           default "tst43 .. tst48"
 #   LAB_LUSTRE_CLIENTS     every node that mounts it, Ubuntu ones included                  default "tst43 tst50 lu0 lu1 lu2 lu3 tst49"
@@ -19,6 +22,9 @@ LAB_SLURM_CONTROLLER=${LAB_SLURM_CONTROLLER:-lu0}
 LAB_SLURM_COMPUTE=${LAB_SLURM_COMPUTE:-lu1 lu2 lu3}
 LAB_KAFKA_NODES=${LAB_KAFKA_NODES:-kf0 kf1 kf2}
 LAB_POSTGRES_NODES=${LAB_POSTGRES_NODES:-pg0 pg1 pg2}
+LAB_IPA_NODES=${LAB_IPA_NODES:-ipa0 ipa1}
+LAB_OPENBAO_NODES=${LAB_OPENBAO_NODES:-bao0 bao1 bao2}
+LAB_OPENBAO_UNSEAL=${LAB_OPENBAO_UNSEAL:-manifests/bao_unseal.scala}
 LAB_LUSTRE_FS=${LAB_LUSTRE_FS:-lfs0}
 LAB_LUSTRE_SERVERS=${LAB_LUSTRE_SERVERS:-tst43 tst44 tst45 tst46 tst47 tst48}
 LAB_LUSTRE_CLIENTS=${LAB_LUSTRE_CLIENTS:-tst43 tst50 lu0 lu1 lu2 lu3 tst49}
@@ -32,14 +38,14 @@ lab_reverse() { local i; for ((i=$#; i>=1; i--)); do echo "${!i}"; done; }
 # lab_in <name> <name>...: whether the first is among the others.
 lab_in() { local x=$1 y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
 
-# The stacks the script works on: --stacks slurm,kafka,lustre,postgres (default all four).
-LAB_STACKS="slurm kafka lustre postgres"
+# The stacks the script works on: --stacks slurm,kafka,lustre,postgres,ipa,openbao (default all six).
+LAB_STACKS="slurm kafka lustre postgres ipa openbao"
 lab_parse_stacks() { # lab_parse_stacks <comma list>
   local s
   LAB_STACKS=$(echo "$1" | tr ',' ' ')
-  [ -n "${LAB_STACKS// /}" ] || { echo "--stacks needs a list: slurm, kafka, lustre, postgres" >&2; return 1; }
+  [ -n "${LAB_STACKS// /}" ] || { echo "--stacks needs a list: slurm, kafka, lustre, postgres, ipa, openbao" >&2; return 1; }
   for s in $LAB_STACKS; do
-    case "$s" in slurm|kafka|lustre|postgres) ;; *) echo "unknown stack: $s (slurm, kafka, lustre, postgres)" >&2; return 1 ;; esac
+    case "$s" in slurm|kafka|lustre|postgres|ipa|openbao) ;; *) echo "unknown stack: $s (slurm, kafka, lustre, postgres, ipa, openbao)" >&2; return 1 ;; esac
   done
 }
 has_stack() { lab_in "$1" $LAB_STACKS; }
