@@ -1,8 +1,9 @@
 # Orphera: standalone Ironic for VMs, then physical machines (design)
 
-Status: design, for reading. No decisions taken yet beyond the outline agreed in conversation on 2026-12-13
-(standalone Ironic, VMs first, physical machines later, a node config that names the OS but not an image file).
-Nothing here is built. The open decisions are listed at the end.
+Status: design, for reading. Agreed on 2026-12-13: the outline (standalone Ironic, VMs first, physical machines
+later, a node config that names the OS but not an image file), Ironic's database on the lab Galera cluster (D3), and
+VirtualBMC ports kept per hypervisor in git and copied to Galera (D5, section 5a). Nothing here is built. The
+remaining open decisions are listed at the end.
 
 ## Summary
 
@@ -54,7 +55,7 @@ lab network and the provisioning network. It runs:
 | `ironic-conductor` | power, boot device, deploy, clean; JSON-RPC to the API (no RabbitMQ) |
 | `dnsmasq` | DHCP and TFTP on the provisioning network only, for known MACs only |
 | HTTP server (nginx) | iPXE scripts, the IPA kernel and ramdisk, the OS images |
-| database | SQLite for a single conductor (see decision D3) |
+| database | the database `ironic` on the lab Galera cluster (tst3-tst5), decision D3 |
 
 Configured with `auth_strategy = http_basic`, `rpc_transport = json-rpc`, `enabled_hardware_types = ipmi`,
 `enabled_deploy_interfaces = direct`, `enabled_boot_interfaces = ipxe`, `enabled_inspect_interfaces = agent,no-inspect`
@@ -101,7 +102,7 @@ params:
   bmc:                            # new: how Ironic controls power
     driver: ipmi
     address: gs9                  # a VM: its hypervisor (VirtualBMC); a server: its iLO
-    port: 6260                    # a VM: 6230 + N; a server: 623
+                                  # port: a VM's comes from config/bmc-ports/ (section 5a); a server: 623
     username: admin
     password_secret: vbmc/password
   root_device:                    # new, optional: Ironic's root device hint
@@ -150,10 +151,78 @@ go through Ironic) so the two do not fight over its power state.
 
 Two VirtualBMC limits to deal with:
 
-- `vbmc-vm.sh` computes the port from `tstN` names only. Either Ironic-built VMs are named `tstN`, or the port comes
-  from `bmc.port` in the config.
+- `vbmc-vm.sh` computes the port from `tstN` names only (6230 plus N). That is replaced by the per-hypervisor port
+  tables of section 5a, so a VM can have any name.
 - VirtualBMC's `bootdev` rewrites the domain's boot order. With Ironic setting `pxe` then `disk` on each deploy, that is
   what it is meant to do, but **UEFI boot-device changes through VirtualBMC are the first thing to test** (phase 2).
+
+### 5a. VirtualBMC port tables (decision D5)
+
+Each hypervisor has a table of the VirtualBMC ports in use on it. **The table is a file in git**, as every other
+piece of Orphera data is, and `orphera db load` copies it into Galera like the inventory and configs. Nothing writes
+to the database directly.
+
+**File:** `config/bmc-ports/<hypervisor>.yaml`, one per hypervisor in the `hypervisors` group:
+
+```yaml
+# VirtualBMC ports on gs9. Maintained by `orphera bmc-port`; edit by hand only with care.
+hypervisor: gs9
+range: [6230, 6999]
+ports:
+  - port: 6260
+    node: tst30
+  - port: 6261
+    node: ironic-vm-a
+```
+
+Rules, checked on every load and by `check`: a port is inside the range and used once per hypervisor; a node appears
+once across all the tables; the node has a `config/<node>.yaml` whose `hypervisor:` is this hypervisor (a VM moved by
+`move-vm.sh` must have its entry moved too, see below).
+
+**Galera table** (`schemas/mariadb/`, beside the inventory and config tables), loaded by `orphera db load` and written
+back by `orphera db export`, and compared by `orphera db export --compare`:
+
+```sql
+CREATE TABLE bmc_port (
+  hypervisor VARCHAR(64) NOT NULL,
+  port       SMALLINT UNSIGNED NOT NULL,
+  node       VARCHAR(64) NOT NULL,
+  PRIMARY KEY (hypervisor, port),
+  UNIQUE KEY (node)
+);
+```
+
+The keys repeat the file rules, so a bad file cannot be loaded. The range is kept in a small `bmc_port_range` table
+(hypervisor, first, last).
+
+**Actions** (`orphera bmc-port ...`, run on the control host in orphera-pkg; they change the files, and you commit):
+
+| Action | What it does |
+|---|---|
+| `allocate <vm>` | the lowest free port in the range of the VM's hypervisor; writes the entry. If the VM already has one, prints it and changes nothing |
+| `release <vm>` | removes the VM's entry |
+| `move <vm> <hypervisor>` | releases on the old hypervisor and allocates on the new one (for `move-vm.sh`) |
+| `list [hypervisor...]` | the tables, one line per port |
+| `check [hypervisor...]` | compares each table with what VirtualBMC actually runs on that hypervisor (`vbmc list`) and with the configs: entries with no endpoint, endpoints with no entry, a different port, a VM no longer on that hypervisor. Read-only; exit 1 on any difference |
+| `import <hypervisor>` | writes a table from the endpoints VirtualBMC runs there now: used once to bring in the existing `tstN` endpoints with their current ports, so none of them changes |
+
+`allocate`, `release` and `move` refuse to run when the file has uncommitted changes, so that each change is one
+commit and two edits cannot be mixed. After the commit, `orphera db load` brings Galera up to date, as for any config
+change.
+
+**Who reads the table:**
+
+- `utils/vbmc-vm.sh` (`add`, `power`, `bootdev`) takes the port from the table instead of computing 6230 plus N, and
+  refuses a VM with no entry.
+- `kvm_ironic_vm_define.scala` refuses a VM with no entry, and creates the endpoint on that port.
+- The `ironic_node` apply kind takes `driver_info.ipmi_port` from the table. So `bmc.port` is **not** written in the
+  node's config for a VM; the table is the one place it lives. (A physical server keeps `bmc.port`, normally 623,
+  in its config: its port belongs to its iLO, not to a hypervisor.)
+- `vmctl.sh`, `start-vm.sh` and the provision playbooks are unchanged.
+
+A VM moved with `move-vm.sh` keeps working only if its endpoint moves too: `move-vm.sh` will call
+`orphera bmc-port move` and `vbmc-vm.sh add` on the new hypervisor when the VM has an entry, and print the files to
+commit.
 
 ### 6. Typed apply kinds
 
@@ -231,7 +300,8 @@ The same flow, with these differences:
 - Phase 1 runs plain HTTP, relying on VLAN 104 being isolated. A later phase adds TLS from the FreeIPA CA; the IPA
   ramdisk then needs that CA (passed as a kernel parameter or built into the ramdisk).
 - The IPMI passwords are in the secrets store and reach Ironic through the API (Ironic stores them in its database).
-  The SQLite file (or database) is therefore as sensitive as the secrets store and is root-only on the Ironic host.
+  The `ironic` database on Galera is therefore as sensitive as the secrets store: its own database user (password in
+  the secrets store) with rights on that database only, over TLS as for the other Galera clients.
 - The configdrive holds the SSH public key only, no private keys or agent certificates (phase 3).
 - dnsmasq ignores unknown MACs (section 1), and destructive actions need explicit flags (section 6).
 
@@ -239,9 +309,14 @@ The same flow, with these differences:
 
 Each phase is a branch, tested on the lab and merged before the next one starts.
 
-1. **Ironic host.** The VM, `br-net104` on its hypervisor, the services (Kolla 2025.1 images), dnsmasq for known
-   MACs, the HTTP server, the IPA kernel and ramdisk, the OS catalogue with `rocky9` and `noble`. Test: the API
-   answers with auth and refuses without it; the images are served with the right checksums.
+0. **Port tables.** `config/bmc-ports/`, the Galera tables, `orphera bmc-port` with `import` of the existing
+   endpoints, `vbmc-vm.sh` reading the table. Test: `import` then `check` reports no difference on every hypervisor;
+   `allocate` and `release` round trip; a clash (a duplicate port, a node on two hypervisors) is refused on load,
+   captured and asserted in the test.
+1. **Ironic host.** The VM, `br-net104` on its hypervisor, the `ironic` database and user on Galera, the services
+   (Kolla 2025.1 images), dnsmasq for known MACs, the HTTP server, the IPA kernel and ramdisk, the OS catalogue with
+   `rocky9` and `noble`. Test: the API answers with auth and refuses without it; the images are served with the right
+   checksums.
 2. **Blank VM and enroll.** `kvm_ironic_vm_define.scala`, VirtualBMC endpoint, the node enrolled by hand with the
    `baremetal` CLI (just for this phase), `manage`, `provide`, power on and off through Ironic. Test: Ironic's power
    state agrees with libvirt; `bootdev pxe` then `disk` in UEFI and BIOS.
@@ -260,14 +335,18 @@ Nova and Neutron integration, multiple conductors or high availability, Redfish 
 through Ironic, secure boot, multi-tenant networking, and changing the existing `kvm_*_vm_provision` path (it stays
 as it is, beside this one).
 
+## Decisions taken
+
+- **D3.** Ironic's database is the database `ironic` on the lab Galera cluster.
+- **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to Galera by
+  `orphera db load`, and maintained with `orphera bmc-port` (section 5a). Any VM name is allowed.
+
 ## Open decisions
 
 - **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24).
 - **D2.** Container images (Kolla 2025.1 from the tst21 registry) or distribution packages for Ironic.
-- **D3.** Database: SQLite (simplest, single conductor) or the existing Galera cluster.
 - **D4.** The field names in the config (`provision`, `pxe`, `bmc`, `boot_mode`), and whether `os:` changes meaning
   with `provision: ironic` or a new field (`os_name:`) is used instead.
-- **D5.** VM names for Ironic-built VMs: `tstN` (VirtualBMC ports as today) or any name with `bmc.port` in the config.
 - **D6.** The DL380p disk layout under Ironic: a bootable logical drive for the OS, or a separate boot device with
   all drives in HBA mode.
 - **D7.** Whether the Orphera agent bootstrap stays a separate step or goes into the configdrive later.
