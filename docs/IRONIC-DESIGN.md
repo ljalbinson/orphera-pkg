@@ -84,7 +84,7 @@ The existing `config/<node>.yaml` shape is kept. Additions, all optional, so exi
 params:
   hostname: tst60
   hypervisor: gs9                 # VMs only
-  provisioned: ironic             # new (D4). Absent: today's way (kvm_*_vm_provision)
+  provisioned: ironic             # new (D4). `native` or absent: today's way (kvm_*_vm_provision)
   os: rocky9                      # with provisioned: ironic, a key in catalogues/os-images.yaml, not a file name
   boot_mode: uefi                 # new. uefi | bios
   disk: '64'
@@ -113,10 +113,10 @@ For a VM, MACs are chosen by Orphera (a fixed prefix plus the address) and writt
 domain, dnsmasq and cloud-init all agree. For a physical server they are read from the machine (inspection, or
 by hand) and written into the config.
 
-`provisioned:` has one value, `ironic`; any other value is refused when the config is read, so a typo cannot fall
-back silently to today's way. With `provisioned` absent, nothing changes: the node is made as now. A provision
-playbook (`kvm_*_vm_provision`) refuses a config with `provisioned: ironic`, and the Ironic path refuses one without
-it, so the two paths cannot both act on one node.
+`provisioned:` has two values. `ironic` selects this design. `native` means today's way, the same as leaving the
+field out, so a config can say so explicitly. Any other value is refused when the config is read, so a typo cannot
+fall back silently to today's way. A provision playbook (`kvm_*_vm_provision`) refuses a config with
+`provisioned: ironic`, and the Ironic path refuses one without it, so the two paths cannot both act on one node.
 
 ### 4. OS catalogue
 
@@ -342,8 +342,8 @@ as it is, beside this one).
 - **D3.** Ironic's database is the database `ironic` on the lab Galera cluster.
 - **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to Galera by
   `orphera db load`, and maintained with `orphera bmc-port` (section 5a). Any VM name is allowed.
-- **D4 (in part).** A node is built through Ironic when its config has `provisioned: ironic`; with `provisioned`
-  absent it is built as now. `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
+- **D4 (in part).** A node is built through Ironic when its config has `provisioned: ironic`; with
+  `provisioned: native` or the field absent, it is built as now. `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
   gain the field.
 
 ## Open decisions
