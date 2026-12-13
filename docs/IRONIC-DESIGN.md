@@ -342,16 +342,17 @@ as it is, beside this one).
 - **D3.** Ironic's database is the database `ironic` on the lab Galera cluster.
 - **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to Galera by
   `orphera db load`, and maintained with `orphera bmc-port` (section 5a). Any VM name is allowed.
-- **D4 (in part).** A node is built through Ironic when its config has `provisioned: ironic`; with
-  `provisioned: native` or the field absent, it is built as now. `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
+- **D4.** A node is built through Ironic when its config has `provisioned: ironic`; with `provisioned: native` or
+  the field absent, it is built as now. The other new fields are named `pxe`, `bmc` and `boot_mode`, as in section 3.
+  With `provisioned: ironic`, `os:` is a key in `catalogues/os-images.yaml` (for example `rocky9`), not a file name;
+  a key that is not in the catalogue is refused when the config is read. Without it, `os:` keeps its present meaning
+  (a file in `/var/lib/libvirt/boot/` on the hypervisor). `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
   gain the field.
 
 ## Open decisions
 
 - **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24).
 - **D2.** Container images (Kolla 2025.1 from the tst21 registry) or distribution packages for Ironic.
-- **D4 (rest).** The other field names (`pxe`, `bmc`, `boot_mode`), and whether `os:` changes meaning with
-  `provisioned: ironic` (a catalogue key instead of a file name) or a new field (`os_name:`) is used instead.
 - **D6.** The DL380p disk layout under Ironic: a bootable logical drive for the OS, or a separate boot device with
   all drives in HBA mode.
 - **D7.** Whether the Orphera agent bootstrap stays a separate step or goes into the configdrive later.
