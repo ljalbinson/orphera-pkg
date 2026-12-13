@@ -710,9 +710,9 @@ object NodeClient:
         RespT
       ](delegate):
     override def onClose(status: Status, trailers: Metadata): Unit =
-      Option(trailers).flatMap(t => Option(t.get(Auth.WhoKey))).foreach(v =>
-        seen.set(Some(v))
-      )
+      Option(trailers)
+        .flatMap(t => Option(t.get(Auth.WhoKey)))
+        .foreach(v => seen.set(Some(v)))
       super.onClose(status, trailers)
 
   def getUptime(node: Node): IO[UptimeInfo] =

@@ -121,7 +121,7 @@ object AuthInterceptor:
     */
   def whoText(decision: Decision): String =
     val text = decision match
-      case Decision.Allow(who, _)      => s"$who allowed"
+      case Decision.Allow(who, _)    => s"$who allowed"
       case Decision.Refuse(who, why) => s"$who REFUSED: $why"
     text.map(c => if c < ' ' || c > '~' then '?' else c).take(1000)
 
