@@ -1,6 +1,6 @@
 # Orphera: Kerberos identity for agent actions (design)
 
-Status: design, decisions taken. K1 (identity logged) is built and tested on the lab. K2 (roles from IPA groups, accept and required, in the Go agent and issue-policy) is built and tested on the lab. K3 (the orchestrator: early refusals by ticket and groups, principal in the audit log) is built and tested on the lab. K4 (the Scala agent, version 0.1.239) is written, not yet compiled or run on the lab. K5 is not. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
+Status: design, decisions taken. K1 (identity logged) is built and tested on the lab. K2 (roles from IPA groups, accept and required, in the Go agent and issue-policy) is built and tested on the lab. K3 (the orchestrator: early refusals by ticket and groups, principal in the audit log) is built and tested on the lab. K4 (the Scala agent, version 0.1.239) is built and tested on the lab (bao1). K5 (`required`: the early refusal and `manifests/test_kerberos.sh`) is written, not yet run on the lab. `orphera whoami` is still to do. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
 certificates with a role in the subject, the policy file at the agent, typed actions). Read that first.
 
 ## Summary
@@ -138,6 +138,30 @@ manifests do. Optional: an IPA service principal for CI.
    until the last node is `required`; removal of `issue-client-cert --role` is a separate, later decision.
 
 A node that is not an IPA client (none in the lab at present) stays `off`.
+
+## Moving a node to `required` (K5)
+
+`required` takes a node's roles from tickets only; the certificate's role is not used (the certificate must still be
+valid and not revoked, since the connection needs it). Do it one node at a time, after `accept` has run for a while.
+
+1. Everyone who works on the node has a ticket path: `kinit`, then `ORPHERA_KERBEROS=1` on the control host. A job that
+   runs without a person (a cron, a pipeline) needs an IPA account of its own with a keytab: `ipa user-add svc-orphera
+   --first=Orphera --last=Service`, put it in the group whose role it needs (the narrowest that does the job), make its
+   keytab with `ipa-getkeytab` on a host that can read it, and have the job run `kinit -kt <keytab> svc-orphera` first (a
+   `FILE:` cache, so that the orchestrator's JDK reads it). This recipe is not yet tried on the lab.
+2. In `access.yaml` list the node under `kerberos: nodes: required:`, then `orphera issue-policy --nodes X --dry-run`
+   and `orphera issue-policy --nodes X`. From the next call, a run with no ticket is refused by the orchestrator before
+   any node is contacted ("this caller (no ticket) may not ...: this node requires a Kerberos ticket"), and by the agent
+   in its own words if the early check is off or the call comes from elsewhere.
+3. Run `manifests/test_kerberos.sh` against a node first (it moves the node to `accept`, then `required`, and puts
+   everything back), and the lab's own tests afterwards, as a person with a ticket.
+
+**If everyone is locked out** (IPA is down and tickets have run out, or a group was emptied by mistake) the way back does
+not use the agent: `orphera issue-policy --nodes X --ssh-user localadmin --remove` (or put the node back on `accept` in
+`access.yaml` and place the policy again) goes over SSH, as the first placement does. The lab's own SSH logins are not
+under the policy. `ORPHERA_ACCESS_CHECK=off` only turns off the orchestrator's early advice, never what an agent decides.
+
+The certificate roles stay in the code; removing `orphera issue-client-cert --role` is a separate, later decision.
 
 ## Tests
 

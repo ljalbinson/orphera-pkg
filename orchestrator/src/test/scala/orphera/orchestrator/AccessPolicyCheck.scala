@@ -780,6 +780,34 @@ object AccessPolicyCheck:
       early3(runOn(List("tst0")), Some(boss), Some(ktest)).isDefined &&
         early3(runOn(List("tst0")), Some(boss), None).isEmpty
     )
+    def noTicket(c: Command, cert: Option[orphera.common.Operator]) =
+      AccessPolicy.earlyRefusal(
+        c,
+        cert,
+        None,
+        k,
+        groups,
+        names,
+        hasTicket = false
+      )
+    check(
+      "K5: a run with no ticket is refused at once for a node on required, certificate admin or not, naming the nodes",
+      noTicket(Command.Facts(None), Some(boss)).exists(m =>
+        m.contains("carol (no ticket) may not") &&
+          m.contains("tst0, tst1, tst2:") &&
+          m.contains("requires a Kerberos ticket") &&
+          !m.contains("tst3") && !m.contains("tst5")
+      ) &&
+        noTicket(Command.Facts(None), None).exists(
+          _.contains("this caller (no ticket)")
+        ),
+      noTicket(Command.Facts(None), Some(boss)).toString
+    )
+    check(
+      "K5: nodes on accept or off are not refused for lack of a ticket, and a run with a ticket is unchanged",
+      noTicket(Command.Facts(Some(List("tst3", "tst4", "tst5"))), Some(boss)).isEmpty &&
+        early3(Command.Facts(None), Some(boss), None).isEmpty
+    )
     check(
       "a ticket with no mapped group is not guessed at (the agent decides)",
       early3(runOn(List("tst0")), None, Some(kunmapped)).isEmpty

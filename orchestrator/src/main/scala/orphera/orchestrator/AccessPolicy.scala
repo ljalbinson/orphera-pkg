@@ -635,9 +635,7 @@ object AccessPolicy:
       operator: Option[Operator],
       krb: Option[CurrentOperator.KrbCaller]
   ): Option[(String, List[String])] =
-    val mode = spec.kerberos
-      .flatMap(k => kerberosMode(k, node, groups, nodeNames).toOption)
-      .getOrElse("off")
+    val mode = modeOf(spec, node, groups, nodeNames)
     val fromGroups = for
       k <- spec.kerberos
       c <- krb
@@ -649,6 +647,20 @@ object AccessPolicy:
       case "required" => fromGroups
       case "accept"   => fromGroups.orElse(fromCert)
       case _          => fromCert
+
+  /** The Kerberos mode `node` is on: `off` without a kerberos section. */
+  def modeOf(
+      spec: Spec,
+      node: String,
+      groups: List[Group],
+      nodeNames: List[String]
+  ): String =
+    spec.kerberos
+      .flatMap(k => kerberosMode(k, node, groups, nodeNames).toOption)
+      .getOrElse("off")
+
+  val NoTicket: String =
+    "this node requires a Kerberos ticket and this run carries none (kinit, then ORPHERA_KERBEROS=1)"
 
   /** The roles `groups` give under `k`, each once, in the order of `k`. */
   def rolesForGroups(k: KerberosSpec, groups: List[String]): List[String] =
@@ -669,23 +681,30 @@ object AccessPolicy:
       krb: Option[CurrentOperator.KrbCaller],
       spec: Spec,
       groups: List[Group],
-      nodeNames: List[String]
+      nodeNames: List[String],
+      hasTicket: Boolean = true
   ): Option[String] =
     callsOf(command).flatMap { case (methods, nodes, what) =>
       val targets = nodes.getOrElse(nodeNames).filter(nodeNames.contains)
+      val caller = operator.map(_.name).getOrElse("this caller")
       val refused = targets.flatMap { node =>
-        rolesOn(spec, node, groups, nodeNames, operator, krb).flatMap {
-          case (name, roles) =>
-            policyFor(spec, node, groups, nodeNames).toOption
-              .flatMap(text => Policy.parse(text).toOption)
-              .flatMap { p =>
-                val perRole = roles
-                  .map(r => methods.flatMap(m => p.refusal(r, m)).headOption)
-                if perRole.forall(_.isDefined) then
-                  perRole.flatten.headOption
-                    .map(why => node -> (name, roles, why))
-                else None
-              }
+        // A node on `required` takes no call without a ticket, whoever holds
+        // the certificate: said before anything is sent to it.
+        if !hasTicket && modeOf(spec, node, groups, nodeNames) == "required"
+        then Some(node -> (caller, Nil, NoTicket))
+        else
+          rolesOn(spec, node, groups, nodeNames, operator, krb).flatMap {
+            case (name, roles) =>
+              policyFor(spec, node, groups, nodeNames).toOption
+                .flatMap(text => Policy.parse(text).toOption)
+                .flatMap { p =>
+                  val perRole = roles
+                    .map(r => methods.flatMap(m => p.refusal(r, m)).headOption)
+                  if perRole.forall(_.isDefined) then
+                    perRole.flatten.headOption
+                      .map(why => node -> (name, roles, why))
+                  else None
+                }
         }
       }
       if refused.isEmpty then None
@@ -699,7 +718,7 @@ object AccessPolicy:
           case List(t) => t
           case _       => ("", Nil, "")
         Some(
-          s"$name (${roles.mkString(", ")}) may not $what (access.yaml); " +
+          s"$name (${if roles.isEmpty then "no ticket" else roles.mkString(", ")}) may not $what (access.yaml); " +
             "no node was contacted:\n" +
             byReason
               .map { case (why, nodes) =>
@@ -719,8 +738,11 @@ object AccessPolicy:
     else
       val operator = CurrentOperator.current
       val krb = CurrentOperator.kerberos
-      if operator.isEmpty && krb.isEmpty then None
-      else if !Files.isRegularFile(defaultFile) then None
+      // With no operator and no ticket there is still a check: a node on
+      // `required` refuses such a call. It says nothing about a policy file it
+      // cannot read, since this caller never asked for access control.
+      val asked = operator.isDefined || krb.isDefined
+      if !Files.isRegularFile(defaultFile) then None
       else
         read(defaultFile)
           .flatMap(spec =>
@@ -728,9 +750,10 @@ object AccessPolicy:
               .map(_ => spec)
           ) match
           case Left(err) =>
-            Console.err.println(
-              s"Warning: early access checks skipped: $err"
-            )
+            if asked then
+              Console.err.println(
+                s"Warning: early access checks skipped: $err"
+              )
             None
           case Right(spec) =>
             earlyRefusal(
@@ -739,7 +762,8 @@ object AccessPolicy:
               krb,
               spec,
               Inventory.groups,
-              Inventory.all.map(_.name)
+              Inventory.all.map(_.name),
+              Kerberos.principal.isDefined
             )
 
   /** `1.2.3` or `1.2.3+go` as numbers, for comparing. */
