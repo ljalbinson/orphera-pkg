@@ -17,6 +17,13 @@ object Auth:
   val KerberosKey: Metadata.Key[String] =
     Metadata.Key.of("orphera-krb", Metadata.ASCII_STRING_MARSHALLER)
 
+  /** The response trailer in which an agent tells the caller who it took the
+    * caller to be and what it decided (`orphera whoami`): the words of its own
+    * log line, for this call, refused or not.
+    */
+  val WhoKey: Metadata.Key[String] =
+    Metadata.Key.of("orphera-who", Metadata.ASCII_STRING_MARSHALLER)
+
   /** The token used when none is configured. It is in the source code, so it
     * protects nothing: an orchestrator may still send it (with a warning), but
     * an agent refuses to run with it.

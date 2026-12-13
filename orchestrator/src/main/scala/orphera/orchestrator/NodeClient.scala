@@ -10,7 +10,17 @@ import cats.effect.*
 
 import fs2.grpc.syntax.all.*
 
-import io.grpc.Metadata
+import io.grpc.{
+  CallOptions,
+  Channel,
+  ClientCall,
+  ClientInterceptor,
+  ForwardingClientCall,
+  ForwardingClientCallListener,
+  Metadata,
+  MethodDescriptor,
+  Status
+}
 import io.grpc.netty.shaded.io.grpc.netty.{GrpcSslContexts, NettyChannelBuilder}
 import io.grpc.netty.shaded.io.netty.handler.ssl.SslContextBuilder
 
@@ -646,6 +656,64 @@ object NodeClient:
       .use { stub =>
         stub.getVersion(VersionRequest(), authMetadata(node)).map(_.version)
       }
+
+  /** What the agent says about who it took this caller to be: the words it puts
+    * in the response trailers of a call (a `GetVersion`, which a refusal does
+    * not stop from answering), or why there is no answer.
+    */
+  def whoAmI(node: Node): IO[Whoami.Answer] =
+    val seen = new java.util.concurrent.atomic.AtomicReference[Option[String]](
+      None
+    )
+    channelBuilder(node)
+      .intercept(new WhoCapture(seen))
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.getVersion(VersionRequest(), authMetadata(node)).attempt
+      }
+      .attempt
+      .map { outcome =>
+        val failure = outcome.fold(
+          e => Some(NodeError.line(e)),
+          _.left.toOption.map(e => NodeError.line(e))
+        )
+        Whoami.Answer(seen.get, failure)
+      }
+
+  private final class WhoCapture(
+      seen: java.util.concurrent.atomic.AtomicReference[Option[String]]
+  ) extends ClientInterceptor:
+    override def interceptCall[ReqT, RespT](
+        method: MethodDescriptor[ReqT, RespT],
+        options: CallOptions,
+        next: Channel
+    ): ClientCall[ReqT, RespT] =
+      new WhoCall(next.newCall(method, options), seen)
+
+  private final class WhoCall[ReqT, RespT](
+      delegate: ClientCall[ReqT, RespT],
+      seen: java.util.concurrent.atomic.AtomicReference[Option[String]]
+  ) extends ForwardingClientCall.SimpleForwardingClientCall[ReqT, RespT](
+        delegate
+      ):
+    override def start(
+        listener: ClientCall.Listener[RespT],
+        headers: Metadata
+    ): Unit =
+      super.start(new WhoListener(listener, seen), headers)
+
+  private final class WhoListener[RespT](
+      delegate: ClientCall.Listener[RespT],
+      seen: java.util.concurrent.atomic.AtomicReference[Option[String]]
+  ) extends ForwardingClientCallListener.SimpleForwardingClientCallListener[
+        RespT
+      ](delegate):
+    override def onClose(status: Status, trailers: Metadata): Unit =
+      Option(trailers).flatMap(t => Option(t.get(Auth.WhoKey))).foreach(v =>
+        seen.set(Some(v))
+      )
+      super.onClose(status, trailers)
 
   def getUptime(node: Node): IO[UptimeInfo] =
     channelBuilder(node)

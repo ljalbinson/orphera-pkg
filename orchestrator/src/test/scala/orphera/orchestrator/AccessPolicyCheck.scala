@@ -920,6 +920,33 @@ object AccessPolicyCheck:
       orphera.common.Policy.parse(tst0).toString
     )
 
+    // whoami (what an agent says it sees)
+    check(
+      "whoami parses, with and without nodes, and refuses an unknown argument",
+      Cli.parse(List("whoami")) == Right(Command.Whoami(None)) &&
+        Cli.parse(List("whoami", "--nodes", "a, b")) ==
+        Right(Command.Whoami(Some(List("a", "b")))) &&
+        Cli.parse(List("whoami", "--x")).isLeft
+    )
+    check(
+      "whoami is not checked early (a refused caller must still be able to ask) and is not audited",
+      AccessPolicy.callsOf(Command.Whoami(None)).isEmpty &&
+        !AuditLog.isAuditable(Command.Whoami(None))
+    )
+    check(
+      "whoami prints the agent's words, or says why there are none",
+      Whoami.line(
+        "bao1",
+        Whoami.Answer(Some("krb=a@R.COM as viewer REFUSED: x"), None)
+      ) == "[bao1] krb=a@R.COM as viewer REFUSED: x" &&
+        Whoami
+          .line("bao1", Whoami.Answer(None, Some("unreachable")))
+          .contains("no answer: unreachable") &&
+        Whoami
+          .line("bao1", Whoami.Answer(None, None))
+          .contains("does not say who it sees")
+    )
+
     if failures > 0 then
       println(s"$failures check(s) failed, $passes passed")
       sys.exit(1)

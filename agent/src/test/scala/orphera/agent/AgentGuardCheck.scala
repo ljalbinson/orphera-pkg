@@ -426,6 +426,26 @@ object AgentGuardCheck:
           .isEmpty
     )
 
+    // What the caller is told about itself (orphera whoami)
+    check(
+      "the text for whoami is the log line's words, allowed or refused",
+      AuthInterceptor.whoText(
+        AuthInterceptor.Decision.Allow("krb=a@R.COM as viewer")
+      ) == "krb=a@R.COM as viewer allowed" &&
+        AuthInterceptor.whoText(
+          AuthInterceptor.Decision.Refuse("x", "no role")
+        ) == "x REFUSED: no role"
+    )
+    check(
+      "the text for whoami is printable ASCII and at most 1000 characters",
+      AuthInterceptor
+        .whoText(AuthInterceptor.Decision.Allow("J\u00fcrgen\t\n"))
+        .forall(c => c >= ' ' && c <= '~') &&
+        AuthInterceptor
+          .whoText(AuthInterceptor.Decision.Refuse("x", "y" * 5000))
+          .length == 1000
+    )
+
     // The decision, for a caller with a certificate and a ticket
     if !opensslInstalled then
       println("openssl is not installed: skipped the Kerberos decision cases")

@@ -433,6 +433,20 @@ object Main extends IOApp:
             }
           }
 
+      case Right(Command.Whoami(nodeNames)) =>
+        withTargets(nodeNames) { targets =>
+          Orchestrator.whoAmIs(targets).flatMap { answers =>
+            targets.traverse_ { node =>
+              IO.println(
+                Whoami.line(
+                  node.name,
+                  answers.getOrElse(node.name, Whoami.Answer(None, None))
+                )
+              )
+            }
+          }
+        }
+
       case Right(Command.Apply(source, check, nodes, stopOnFailure)) =>
         if source.endsWith(".yaml") || source.endsWith(".yml") then
           ApplyYaml

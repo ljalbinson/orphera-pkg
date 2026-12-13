@@ -132,6 +132,7 @@ enum Command:
       confirmed: Boolean
   )
   case Version(nodes: Option[List[String]])
+  case Whoami(nodes: Option[List[String]])
   case CertInfo(nodes: Option[List[String]])
   case Uptime(nodes: Option[List[String]])
   case Threads(
@@ -432,6 +433,7 @@ object Cli:
           case (resume, config) => Command.RunPlaybook(path, resume, config)
         }
       case "version" :: rest     => parseVersion(rest, None)
+      case "whoami" :: rest      => parseWhoami(rest, None)
       case "cert-info" :: rest   => parseCertInfo(rest, None)
       case "uptime" :: rest      => parseUptime(rest, None)
       case "thread-info" :: rest =>
@@ -1358,6 +1360,17 @@ object Cli:
       case other :: _ =>
         Left(s"Unknown argument to version: $other")
 
+  private def parseWhoami(
+      args: List[String],
+      nodes: Option[List[String]]
+  ): Either[String, Command] =
+    args match
+      case Nil                        => Right(Command.Whoami(nodes))
+      case "--nodes" :: value :: rest =>
+        parseWhoami(rest, Some(value.split(",").toList.map(_.trim)))
+      case other :: _ =>
+        Left(s"Unknown argument to whoami: $other")
+
   private def parseCertInfo(
       args: List[String],
       nodes: Option[List[String]]
@@ -1640,6 +1653,10 @@ object Cli:
       |                      --yes, and there is no remote way to power it back on;
       |                      skips nodes with never-reboot set in the inventory
       |  version           [--nodes host1,host2]
+      |  whoami            [--nodes host1,host2]
+      |                    — who each agent takes you to be (certificate, Kerberos ticket,
+      |                      groups, roles) and whether it would allow a call, in its own
+      |                      words; works when the call is refused too (agents 0.1.240+)
       |  uptime            [--nodes host1,host2]
       |  thread-info       [--nodes host1,host2] [--detail] [--reset-peak]
       |                    — how many threads each agent process has (java threads, the

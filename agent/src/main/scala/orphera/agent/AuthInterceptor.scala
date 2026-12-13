@@ -59,16 +59,21 @@ class AuthInterceptor(
         caller,
         method
       )
+      // What the caller is told about itself (orphera whoami): the words of the
+      // log line, in the response trailers, for a refused call too.
+      val told = AuthInterceptor.whoText(decision)
       decision match
         case AuthInterceptor.Decision.Allow(who, role) =>
           println(s"${Instant.now} $method $who allowed")
           role.foreach(headers.put(PathLimits.RoleKey, _))
-          next.startCall(call, headers)
+          next.startCall(new AuthInterceptor.Telling(call, told), headers)
         case AuthInterceptor.Decision.Refuse(who, why) =>
           println(s"${Instant.now} $method $who REFUSED: $why")
+          val trailers = new Metadata()
+          trailers.put(Auth.WhoKey, told)
           call.close(
             Status.PERMISSION_DENIED.withDescription(s"refused: $why"),
-            new Metadata()
+            trailers
           )
           new ServerCall.Listener[ReqT] {}
 
@@ -101,6 +106,24 @@ object AuthInterceptor:
       revoked match
         case Some(r) => Some((policy, Some(r)))
         case None    => Some(("", None))
+
+  /** A call that puts `told` in its response trailers when it closes. */
+  final class Telling[ReqT, RespT](call: ServerCall[ReqT, RespT], told: String)
+      extends ForwardingServerCall.SimpleForwardingServerCall[ReqT, RespT](
+        call
+      ):
+    override def close(status: Status, trailers: Metadata): Unit =
+      trailers.put(Auth.WhoKey, told)
+      super.close(status, trailers)
+
+  /** The log line's words for `decision` as printable ASCII, at most 1000
+    * characters: what `orphera whoami` shows.
+    */
+  def whoText(decision: Decision): String =
+    val text = decision match
+      case Decision.Allow(who, _)      => s"$who allowed"
+      case Decision.Refuse(who, why) => s"$who REFUSED: $why"
+    text.map(c => if c < ' ' || c > '~' then '?' else c).take(1000)
 
   /** The certificate the caller presented over TLS. The connection has verified
     * it against the CA; it cannot be set by the caller as a header could.

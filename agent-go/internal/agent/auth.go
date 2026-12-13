@@ -118,6 +118,9 @@ func admit(ctx context.Context, fullMethod string) (context.Context, error) {
 	method := bareMethod(fullMethod)
 	ctx, caller := withCaller(ctx)
 	d := DecideCaller(ReadPolicyFiles(PolicyPath, RevokedPath), caller, method)
+	// What the caller is told about itself (orphera whoami), refused or not; an
+	// error here (a context with no stream, in a test) is not worth a failed call.
+	_ = grpc.SetTrailer(ctx, metadata.Pairs(WhoKey, WhoText(d)))
 	if d.Allow {
 		log.Printf("%s %s allowed", method, d.Who)
 		return ctx, nil

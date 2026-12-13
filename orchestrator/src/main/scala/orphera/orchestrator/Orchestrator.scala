@@ -621,6 +621,11 @@ object Orchestrator:
         case (name, Left(e))  => name -> NodeError.line(e)
       }.toMap)
 
+  def whoAmIs(nodes: List[Node]): IO[Map[String, Whoami.Answer]] =
+    nodes
+      .parTraverse(node => NodeClient.whoAmI(node).map(node.name -> _))
+      .map(_.toMap)
+
   def shutdown(nodes: List[Node], delaySeconds: Int = 5): IO[Unit] =
     val protectedNodes = nodes.filter(Inventory.neverReboot)
     val allowed = nodes.filterNot(Inventory.neverReboot)

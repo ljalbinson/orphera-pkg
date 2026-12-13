@@ -1,6 +1,6 @@
 # Orphera: Kerberos identity for agent actions (design)
 
-Status: design, decisions taken. K1 (identity logged) is built and tested on the lab. K2 (roles from IPA groups, accept and required, in the Go agent and issue-policy) is built and tested on the lab. K3 (the orchestrator: early refusals by ticket and groups, principal in the audit log) is built and tested on the lab. K4 (the Scala agent, version 0.1.239) is built and tested on the lab (bao1). K5 (`required`: the early refusal and `manifests/test_kerberos.sh`) is written, not yet run on the lab. `orphera whoami` is still to do. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
+Status: design, decisions taken. K1 (identity logged) is built and tested on the lab. K2 (roles from IPA groups, accept and required, in the Go agent and issue-policy) is built and tested on the lab. K3 (the orchestrator: early refusals by ticket and groups, principal in the audit log) is built and tested on the lab. K4 (the Scala agent, version 0.1.239) is built and tested on the lab (bao1). K5 (`required`: the early refusal and `manifests/test_kerberos.sh`) is written, not yet run on the lab. `orphera whoami` (agents 0.1.240) is written, not yet compiled or run on the lab. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
 certificates with a role in the subject, the policy file at the agent, typed actions). Read that first.
 
 ## Summary

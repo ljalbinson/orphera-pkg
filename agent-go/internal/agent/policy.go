@@ -342,6 +342,32 @@ type Decision struct {
 	Why   string
 }
 
+// WhoKey is the response trailer in which the agent tells the caller who it
+// took the caller to be and what it decided (`orphera whoami`): the words of its
+// own log line, for this call only, so it shows a caller nothing but itself. It is
+// there for a refused call too.
+const WhoKey = "orphera-who"
+
+// WhoText is the log line's words for d, as printable ASCII (a header value may
+// hold nothing else) and not too long.
+func WhoText(d Decision) string {
+	text := d.Who + " allowed"
+	if !d.Allow {
+		text = d.Who + " REFUSED: " + d.Why
+	}
+	out := make([]rune, 0, len(text))
+	for _, r := range text {
+		if r < 0x20 || r > 0x7e {
+			r = '?'
+		}
+		out = append(out, r)
+		if len(out) == 1000 {
+			break
+		}
+	}
+	return string(out)
+}
+
 // PolicyFiles are the policy and the revoked list as text. Present is false
 // when the node has no policy (every call is then allowed, as before).
 type PolicyFiles struct {
