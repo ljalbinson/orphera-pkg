@@ -78,5 +78,20 @@ roles:
     paths: [/tmp/orphera-pathtest/]
 
 # Serial numbers (hexadecimal) of operator certificates to refuse before they
-# expire: openssl x509 -noout -serial -in certs/operators/alice.crt
-revoked: []   # in quotes, e.g. ["1a2b3c"]
+# expire: openssl x509 -noout -serial -in certs/operators/alice.crt, and Kerberos principals
+# (name@REALM) whose tickets are not to be accepted.
+revoked: []   # in quotes, e.g. ["1a2b3c", "mallory@LJALBINSON.COM"]
+
+# Kerberos (docs/KERBEROS-AUTHZ-DESIGN.md): the role a caller holds comes from its FreeIPA groups
+# (manifests/ipa_orphera_roles.scala makes them). Go agents only (0.1.238+go, built with GOTAGS=krb, with
+# ORPHERA_KERBEROS=on: utils/set-agent-kerberos.sh), on nodes that require client certificates.
+# mode: off (a ticket decides nothing), accept (ticket or certificate), required (ticket only).
+# Not enabled here: remove the leading # to try it on one node.
+#kerberos:
+#  realm: LJALBINSON.COM
+#  mode: off
+#  groups:
+#    orphera-viewers: viewer
+#    orphera-admins: admin
+#  nodes:
+#    accept: [bao0]

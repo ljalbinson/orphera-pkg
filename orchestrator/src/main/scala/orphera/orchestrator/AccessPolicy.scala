@@ -30,7 +30,16 @@ import orphera.common.{Operator, Policy}
   *     paths: ["/etc/ceph/"]      # the calls that name a file only under these
   *   admin:
   *     allow: all
-  * revoked: ["1a2b3c"]            # serial numbers, in quotes of certificates not to accept
+  * revoked: ["1a2b3c", "mallory@LJALBINSON.COM"]  # serial numbers of certificates, and Kerberos principals, not to accept
+  * kerberos:                      # K2, docs/KERBEROS-AUTHZ-DESIGN.md: roles from FreeIPA groups
+  *   realm: LJALBINSON.COM
+  *   mode: off                    # the default for every node: off | accept | required
+  *   groups:                      # IPA group: the role (or list of roles) it gives
+  *     orphera-viewers: viewer
+  *     orphera-deployers: [deployer, viewer]
+  *   nodes:                       # nodes (and group:<name>) that are not on the default mode
+  *     accept: [bao0, bao1]
+  *     required: [group:openbao]
   * }}}
   */
 object AccessPolicy:
@@ -51,6 +60,26 @@ object AccessPolicy:
     */
   val MinScalaAgentForPaths = "0.1.218"
 
+  /** The first Go agent that reads the `kerberos_*` lines of a policy. The Scala
+    * agent does not check tickets (docs/KERBEROS-AUTHZ-DESIGN.md, K4), so a
+    * policy with Kerberos in it is not placed on one.
+    */
+  val MinAgentForKerberos = "0.1.238"
+
+  /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles, the
+    * mode for nodes not named below, and the nodes that are on `accept` or
+    * `required` instead.
+    */
+  final case class KerberosSpec(
+      realm: String,
+      groups: List[(String, List[String])],
+      mode: String,
+      accept: List[String],
+      required: List[String]
+  )
+
+  private val KerberosModes = Set("off", "accept", "required")
+
   final case class Role(
       name: String,
       allow: Set[String],
@@ -61,7 +90,8 @@ object AccessPolicy:
   final case class Spec(
       defaultRole: String,
       roles: List[Role],
-      revoked: List[String]
+      revoked: List[String],
+      kerberos: Option[KerberosSpec] = None
   )
 
   private val RoleKeys = Set("allow", "nodes", "paths")
@@ -75,7 +105,9 @@ object AccessPolicy:
       .flatMap { json =>
         json.asObject.toRight("expected a mapping at the top").flatMap { top =>
           val unknown = top.keys.toList
-            .filterNot(k => Set("default_role", "roles", "revoked").contains(k))
+            .filterNot(k =>
+              Set("default_role", "roles", "revoked", "kerberos").contains(k)
+            )
           if unknown.nonEmpty then
             Left(s"unknown key(s): ${unknown.mkString(", ")}")
           else
@@ -96,25 +128,140 @@ object AccessPolicy:
                 case None       => Right(Nil)
                 case Some(json) =>
                   json.asArray
-                    .toRight("revoked must be a list of serial numbers")
+                    .toRight(
+                      "revoked must be a list of serial numbers and principals"
+                    )
                     .flatMap(
                       _.toList.traverse(j =>
                         j.asString
-                          .filter(_.matches("(0x)?[0-9a-fA-F]+"))
+                          .filter(r =>
+                            r.matches("(0x)?[0-9a-fA-F]+") || isPrincipal(r)
+                          )
                           .toRight(
-                            s"revoked: not a serial number: $j (write each one in quotes, as hexadecimal)"
+                            s"revoked: not a serial number or a principal: $j (write each one in quotes: a serial as hexadecimal, a principal as name@REALM)"
                           )
                       )
                     )
+              kerberos <- top("kerberos") match
+                case None       => Right(None)
+                case Some(json) => kerberosSpec(json, roles).map(Some(_))
               _ <- Either.cond(
                 roles.exists(_.name == default),
                 (),
                 s"default_role '$default' is not one of the roles; certificates with no role would be refused everywhere"
               )
               _ <- Either.cond(roles.nonEmpty, (), "roles: none given")
-            yield Spec(default, roles, revoked)
+            yield Spec(default, roles, revoked, kerberos)
         }
       }
+
+  /** `name@REALM`, as in the revoked list. */
+  def isPrincipal(text: String): Boolean =
+    text.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}@[A-Z0-9][A-Z0-9.-]{0,254}")
+
+  private val KerberosKeys = Set("realm", "mode", "groups", "nodes")
+
+  private def stringList(json: Json): Option[List[String]] =
+    json.asString
+      .map(List(_))
+      .orElse(json.asArray.flatMap(_.toList.traverse(_.asString)))
+      .filter(_.nonEmpty)
+
+  private def kerberosSpec(
+      json: Json,
+      roles: List[Role]
+  ): Either[String, KerberosSpec] =
+    for
+      obj <- json.asObject.toRight(
+        "kerberos: expected realm:, groups: and optionally mode: and nodes:"
+      )
+      _ <- obj.keys.toList.filterNot(KerberosKeys.contains) match
+        case Nil     => Right(())
+        case unknown =>
+          Left(s"kerberos: unknown key(s): ${unknown.mkString(", ")}")
+      realm <- obj("realm")
+        .flatMap(_.asString)
+        .filter(_.matches("[A-Z0-9][A-Z0-9.-]{0,254}"))
+        .toRight("kerberos: realm: is needed, in capitals (LJALBINSON.COM)")
+      mode <- obj("mode") match
+        case None       => Right("off")
+        case Some(json) =>
+          json.asString
+            .filter(KerberosModes.contains)
+            .toRight("kerberos: mode: is off, accept or required")
+      groupsObj <- obj("groups")
+        .flatMap(_.asObject)
+        .filter(_.nonEmpty)
+        .toRight(
+          "kerberos: groups: is needed, a mapping of IPA group to role (or list of roles)"
+        )
+      groups <- groupsObj.toList.traverse { case (group, body) =>
+        for
+          _ <- Either.cond(
+            group.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"),
+            (),
+            s"kerberos: group '$group' is not a usable IPA group name"
+          )
+          names <- stringList(body).toRight(
+            s"kerberos: group $group: a role name, or a list of them"
+          )
+          _ <- names.traverse(n =>
+            Either.cond(
+              roles.exists(_.name == n),
+              (),
+              s"kerberos: group $group gives the role '$n', which is not one of the roles"
+            )
+          )
+        yield group -> names.distinct
+      }
+      nodesObj <- obj("nodes") match
+        case None       => Right(None)
+        case Some(json) =>
+          json.asObject
+            .toRight("kerberos: nodes: has accept: and required: lists")
+            .map(Some(_))
+      _ <- nodesObj.map(_.keys.toList.filterNot(Set("accept", "required"))) match
+        case Some(unknown) if unknown.nonEmpty =>
+          Left(s"kerberos: nodes: unknown key(s): ${unknown.mkString(", ")}")
+        case _ => Right(())
+      accept <- nodeList(nodesObj, "accept")
+      required <- nodeList(nodesObj, "required")
+    yield KerberosSpec(realm, groups, mode, accept, required)
+
+  private def nodeList(
+      nodes: Option[io.circe.JsonObject],
+      key: String
+  ): Either[String, List[String]] =
+    nodes.flatMap(_(key)) match
+      case None       => Right(Nil)
+      case Some(json) =>
+        json.asArray
+          .flatMap(_.toList.traverse(_.asString))
+          .filter(_.forall(_.nonEmpty))
+          .toRight(
+            s"kerberos: nodes: $key: is a list of node names and group:<name>"
+          )
+
+  /** The Kerberos mode `node` is on: `required` or `accept` when it is named
+    * (or in a named group) there, else the default mode.
+    */
+  def kerberosMode(
+      k: KerberosSpec,
+      node: String,
+      groups: List[Group],
+      nodeNames: List[String]
+  ): Either[String, String] =
+    def listed(selectors: List[String]) =
+      selectors.traverse(members(_, groups, nodeNames)).map(_.flatten.contains(node))
+    for
+      req <- listed(k.required)
+      acc <- listed(k.accept)
+      _ <- Either.cond(
+        !(req && acc),
+        (),
+        s"node $node is in both kerberos nodes: accept and required"
+      )
+    yield if req then "required" else if acc then "accept" else k.mode
 
   private def role(name: String, body: Json): Either[String, Role] =
     for
@@ -229,6 +376,19 @@ object AccessPolicy:
       .traverse { case (role, sel) =>
         members(sel, groups, nodeNames).left.map(e => s"role $role: $e")
       }
+      .flatMap(_ =>
+        spec.kerberos.toList
+          .flatMap(k =>
+            (k.accept ++ k.required).map(sel =>
+              members(sel, groups, nodeNames).left
+                .map(e => s"kerberos nodes: $e")
+                .void
+            ) ++ nodeNames.map(n =>
+              kerberosMode(k, n, groups, nodeNames).void
+            )
+          )
+          .sequence
+      )
       .void
 
   /** The policy file for `node`: the roles that apply to it. A role limited to
@@ -251,7 +411,7 @@ object AccessPolicy:
         ).map(applies => r -> applies)
       }
       .map(_.collect { case (r, true) => r })
-      .map { applying =>
+      .flatMap { applying =>
         val lines = applying.flatMap { r =>
           val ops =
             if r.allow.contains(Policy.All) then Policy.All
@@ -259,19 +419,52 @@ object AccessPolicy:
           s"role ${r.name} $ops" ::
             r.paths.map(ps => s"paths ${r.name} ${ps.mkString(",")}").toList
         }
-        (List(
-          s"# Made by orphera issue-policy for $node from the access policy. Do not edit: it is replaced the next time.",
-          s"default_role ${spec.defaultRole}"
-        ) ++ lines).mkString("", "\n", "\n")
+        kerberosLines(spec, node, applying.map(_.name), groups, nodeNames)
+          .map { krb =>
+            (List(
+              s"# Made by orphera issue-policy for $node from the access policy. Do not edit: it is replaced the next time.",
+              s"default_role ${spec.defaultRole}"
+            ) ++ lines ++ krb).mkString("", "\n", "\n")
+          }
       }
+
+  /** The `kerberos_*` lines for `node`: none when it is on mode `off` (or
+    * access.yaml has no kerberos section); else the realm, the mode, and each
+    * group's roles that apply on this node. A node whose Kerberos groups give it
+    * no role at all is an error, not a policy nobody can use.
+    */
+  private def kerberosLines(
+      spec: Spec,
+      node: String,
+      rolesHere: List[String],
+      groups: List[Group],
+      nodeNames: List[String]
+  ): Either[String, List[String]] =
+    spec.kerberos match
+      case None    => Right(Nil)
+      case Some(k) =>
+        kerberosMode(k, node, groups, nodeNames).flatMap {
+          case "off" => Right(Nil)
+          case mode  =>
+            val groupLines = k.groups.flatMap { case (group, roles) =>
+              roles.filter(rolesHere.contains).map(r => s"kerberos_group $group $r")
+            }
+            Either.cond(
+              groupLines.nonEmpty,
+              s"kerberos_realm ${k.realm}" :: s"kerberos_mode $mode" :: groupLines,
+              s"node $node is on Kerberos mode $mode, but none of the roles its groups give applies to this node"
+            )
+        }
 
   def revokedText(spec: Spec): String =
     spec.revoked
-      .map(Policy.normaliseSerial(_))
+      .map(r =>
+        if r.contains("@") then r.toLowerCase else Policy.normaliseSerial(r)
+      )
       .distinct
       .sorted
       .mkString(
-        "# Serial numbers (hexadecimal) of client certificates not accepted.\n",
+        "# Serial numbers (hexadecimal) of client certificates, and Kerberos principals, not accepted.\n",
         "\n",
         "\n"
       )
@@ -510,6 +703,14 @@ object AccessPolicy:
   /** Whether `policy` (a node's policy file) limits any role to paths. */
   def limitsPaths(policy: String): Boolean =
     policy.linesIterator.exists(_.startsWith("paths "))
+
+  /** Whether `policy` (a node's policy file) has Kerberos lines in it. */
+  def usesKerberos(policy: String): Boolean =
+    policy.linesIterator.exists(_.startsWith("kerberos_"))
+
+  /** Only the Go agent, from `MinAgentForKerberos`, checks tickets. */
+  def agentCanUseKerberos(agentVersion: String): Boolean =
+    agentVersion.contains("+go") && atLeast(agentVersion, MinAgentForKerberos)
 
   /** The first agent version that knows each operation added after the policy
     * itself. An agent that does not know an operation refuses the whole policy

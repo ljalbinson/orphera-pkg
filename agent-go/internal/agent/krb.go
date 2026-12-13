@@ -59,9 +59,10 @@ var kerberos atomic.Pointer[Kerberos]
 func EnableKerberos(k *Kerberos) { kerberos.Store(k) }
 
 // KerberosFromEnv builds the node's Kerberos state from the agent's environment.
-// ORPHERA_KERBEROS unset or empty: off (nil). "log": tickets are verified and
-// the caller named in the log, and nothing is refused on it (K1 of the
-// design). ORPHERA_KERBEROS_REALM is required; ORPHERA_KEYTAB defaults to
+// ORPHERA_KERBEROS unset or empty: off (nil). "on" (or "log"): tickets are
+// verified and the caller named in the log; what a ticket is worth is the
+// policy's kerberos_mode (K2: with none, or "off", nothing is refused on a
+// ticket). ORPHERA_KERBEROS_REALM is required; ORPHERA_KEYTAB defaults to
 // /etc/krb5.keytab. A node that is asked for Kerberos and cannot do it does not
 // start, rather than running without what was asked for.
 func KerberosFromEnv(getenv func(string) string) (*Kerberos, error) {
@@ -69,9 +70,9 @@ func KerberosFromEnv(getenv func(string) string) (*Kerberos, error) {
 	switch mode {
 	case "":
 		return nil, nil
-	case "log":
+	case "on", "log":
 	default:
-		return nil, fmt.Errorf("ORPHERA_KERBEROS is '%s'; the only value this agent knows is 'log'", mode)
+		return nil, fmt.Errorf("ORPHERA_KERBEROS is '%s'; this agent knows 'on' (or 'log', the same)", mode)
 	}
 	realm := getenv("ORPHERA_KERBEROS_REALM")
 	if !validRealm.MatchString(realm) {
@@ -182,20 +183,6 @@ func Identify(ctx context.Context, k *Kerberos) (*KrbIdentity, error) {
 		return nil, fmt.Errorf("cannot find the groups of %s: %w", user, err)
 	}
 	return &KrbIdentity{Principal: principal, User: user, Groups: groups}, nil
-}
-
-// krbNote is what the call log gets about the caller's ticket, " krb=... ", or
-// the reason a ticket was not accepted, or nothing at all when there is no
-// ticket.
-func krbNote(ctx context.Context) string {
-	id, err := Identify(ctx, kerberos.Load())
-	switch {
-	case err != nil:
-		return " krb=REJECTED(" + err.Error() + ")"
-	case id != nil:
-		return " " + id.Describe()
-	}
-	return ""
 }
 
 // GroupLookup finds a user's groups through the node's own account database

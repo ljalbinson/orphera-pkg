@@ -194,7 +194,7 @@ func TestAdmitNamesTheTicketAndRefusesNothingOnIt(t *testing.T) {
 	defer EnableKerberos(nil)
 
 	EnableKerberos(krbWith(&fakeVerifier{principal: "alice@R.COM"}))
-	if err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil {
+	if _, err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil {
 		t.Fatalf("refused: %v", err)
 	}
 	if !strings.Contains(buf.String(), "krb=alice@R.COM groups=orphera-deployers,staff") {
@@ -203,7 +203,7 @@ func TestAdmitNamesTheTicketAndRefusesNothingOnIt(t *testing.T) {
 
 	buf.Reset()
 	EnableKerberos(krbWith(&fakeVerifier{err: errors.New("clock skew too great")}))
-	if err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil {
+	if _, err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil {
 		t.Fatalf("a rejected ticket changed the decision: %v", err)
 	}
 	if !strings.Contains(buf.String(), "krb=REJECTED(") || !strings.Contains(buf.String(), "clock skew too great") {
@@ -212,7 +212,7 @@ func TestAdmitNamesTheTicketAndRefusesNothingOnIt(t *testing.T) {
 
 	buf.Reset()
 	EnableKerberos(nil)
-	if err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil || strings.Contains(buf.String(), "krb=") {
+	if _, err := admit(ctxWithTicket([]byte("a")), "/orphera.common.Agent/Install"); err != nil || strings.Contains(buf.String(), "krb=") {
 		t.Errorf("Kerberos off: %v, log %s", err, buf.String())
 	}
 }

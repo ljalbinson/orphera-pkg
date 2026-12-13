@@ -154,6 +154,12 @@ object Policy:
                     Left(s"role $name: the path $bad is not absolute")
                   case None =>
                     Right(p.copy(paths = p.paths + (name -> prefixes)))
+            case word :: _ if word.startsWith("kerberos_") =>
+              Left(
+                "this policy uses Kerberos, which this agent does not check (only the Go agent does: " +
+                  "docs/KERBEROS-AUTHZ-DESIGN.md); deploy the Go agent to this node, or put it on Kerberos mode off in access.yaml " +
+                  "and run orphera issue-policy again"
+              )
             case _ => Left(s"cannot read the policy line: $line")
         }
       }

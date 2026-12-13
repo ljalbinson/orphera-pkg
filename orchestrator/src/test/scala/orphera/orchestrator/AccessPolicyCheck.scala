@@ -607,6 +607,148 @@ object AccessPolicyCheck:
       refusal(runOn(List("nope")), viewer).isEmpty
     )
 
+    // Kerberos (K2): roles from IPA groups, a mode for each node.
+    val krbText = good +
+      """kerberos:
+        |  realm: R.COM
+        |  groups:
+        |    orphera-viewers: viewer
+        |    orphera-deployers: [deployer, viewer]
+        |    orphera-admins: admin
+        |  nodes:
+        |    accept: [tst3, tst4]
+        |    required: [group:ceph]
+        |""".stripMargin
+    val krb = AccessPolicy.parse(krbText)
+    check("a kerberos section parses", krb.isRight, krb.toString)
+    val k = krb.toOption.get
+    check(
+      "its realm, groups, default mode and node lists",
+      k.kerberos.exists(x =>
+        x.realm == "R.COM" && x.mode == "off" &&
+          x.groups == List(
+            "orphera-viewers" -> List("viewer"),
+            "orphera-deployers" -> List("deployer", "viewer"),
+            "orphera-admins" -> List("admin")
+          ) && x.accept == List("tst3", "tst4") &&
+          x.required == List("group:ceph")
+      )
+    )
+    check(
+      "a policy with no kerberos section has none",
+      s.kerberos.isEmpty &&
+        AccessPolicy.policyFor(s, "tst0", groups, names).exists(!_.contains("kerberos"))
+    )
+    check("the nodes of the section are in the inventory", AccessPolicy.check(k, groups, names).isRight)
+    check(
+      "a node that is not in the inventory is an error",
+      AccessPolicy
+        .parse(krbText.replace("accept: [tst3, tst4]", "accept: [nope]"))
+        .toOption
+        .exists(sp => AccessPolicy.check(sp, groups, names).left.exists(_.contains("nope")))
+    )
+    check(
+      "a node in both lists is an error",
+      AccessPolicy
+        .parse(krbText.replace("accept: [tst3, tst4]", "accept: [tst0]"))
+        .toOption
+        .exists(sp => AccessPolicy.check(sp, groups, names).left.exists(_.contains("both")))
+    )
+    val tst0 = AccessPolicy.policyFor(k, "tst0", groups, names).toOption.get
+    check(
+      "a node on required gets the realm, the mode and every group line",
+      tst0.linesIterator.filter(_.startsWith("kerberos_")).toList == List(
+        "kerberos_realm R.COM",
+        "kerberos_mode required",
+        "kerberos_group orphera-viewers viewer",
+        "kerberos_group orphera-deployers deployer",
+        "kerberos_group orphera-deployers viewer",
+        "kerberos_group orphera-admins admin"
+      ),
+      tst0
+    )
+    val tst3 = AccessPolicy.policyFor(k, "tst3", groups, names).toOption.get
+    check("a node on accept says so", tst3.contains("kerberos_mode accept"))
+    val tst4 = AccessPolicy.policyFor(k, "tst4", groups, names).toOption.get
+    check(
+      "a group line for a role that does not apply on the node is left out",
+      tst4.contains("kerberos_mode accept") &&
+        !tst4.contains("kerberos_group orphera-deployers deployer") &&
+        tst4.contains("kerberos_group orphera-deployers viewer"),
+      tst4
+    )
+    check(
+      "a node on the default mode off gets no kerberos line",
+      AccessPolicy
+        .policyFor(k, "tst5", groups, names)
+        .exists(!_.contains("kerberos"))
+    )
+    check(
+      "the policy file each node gets is a policy the agent reads (roles come before their groups)",
+      tst0.indexOf("role admin") < tst0.indexOf("kerberos_group orphera-admins")
+    )
+    check(
+      "a node whose Kerberos groups give it no role is an error",
+      AccessPolicy
+        .parse(
+          krbText
+            .replace("orphera-viewers: viewer", "orphera-viewers: deployer")
+            .replace("orphera-deployers: [deployer, viewer]", "orphera-deployers: deployer")
+            .replace("orphera-admins: admin", "orphera-admins: deployer")
+        )
+        .toOption
+        .exists(sp =>
+          AccessPolicy
+            .policyFor(sp, "tst4", groups, names)
+            .left
+            .exists(_.contains("none of the roles"))
+        )
+    )
+    List(
+        krbText.replace("realm: R.COM", "realm: r.com") -> "realm",
+        krbText.replace("realm: R.COM\n", "") -> "realm",
+        krbText.replace("orphera-viewers: viewer", "orphera-viewers: nobody") -> "not one of the roles",
+        krbText.replace("accept: [tst3, tst4]", "accept: tst3") -> "list of node names",
+        krbText.replace("  nodes:\n    accept", "  nodes:\n    maybe: [tst1]\n    accept") -> "unknown key",
+        krbText.replace("kerberos:\n", "kerberos:\n  mode: strict\n") -> "mode",
+        krbText.replace("kerberos:\n", "kerberos:\n  colour: red\n") -> "unknown key",
+        good + "kerberos: yes\n" -> "kerberos:"
+      ).foreach { case (bad, part) =>
+        check(s"a bad kerberos section is refused ($part)", rejects(bad, part), bad)
+      }
+    check(
+      "the revoked list takes principals as well as serial numbers",
+      AccessPolicy
+        .parse(good.replace("\"0x0f\"", "\"0x0f\", \"Mallory@R.COM\""))
+        .toOption
+        .exists(sp =>
+          AccessPolicy.revokedText(sp).linesIterator.toList.contains("mallory@r.com") &&
+            AccessPolicy.revokedText(sp).contains("1a2b")
+        )
+    )
+    check(
+      "a revoked entry that is neither is refused",
+      rejects(good.replace("\"0x0f\"", "\"not a thing\""), "principal")
+    )
+    check(
+      "a policy with kerberos lines is recognised",
+      AccessPolicy.usesKerberos(tst0) && !AccessPolicy.usesKerberos(tst4.replace("kerberos_", "x_"))
+    )
+    check(
+      "only a Go agent of 0.1.238 or later is given Kerberos",
+      AccessPolicy.agentCanUseKerberos("0.1.238+go") &&
+        AccessPolicy.agentCanUseKerberos("0.1.300+go") &&
+        !AccessPolicy.agentCanUseKerberos("0.1.237+go") &&
+        !AccessPolicy.agentCanUseKerberos("0.1.300")
+    )
+    check(
+      "the Scala agent refuses a Kerberos policy and says why",
+      orphera.common.Policy
+        .parse(tst0)
+        .left
+        .exists(m => m.contains("Kerberos") && m.contains("Go agent"))
+    )
+
     if failures > 0 then
       println(s"$failures check(s) failed, $passes passed")
       sys.exit(1)

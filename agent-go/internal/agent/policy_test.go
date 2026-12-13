@@ -216,23 +216,23 @@ func TestPathDeniedBy(t *testing.T) {
 	viewer := operatorCert("alice", "viewer", 1)
 	inside := filepath.Join(dir, "a")
 	outside := filepath.Join(filepath.Dir(dir), "elsewhere")
-	if err := pathDeniedBy(files(text, ""), viewer, inside); err != nil {
+	if err := pathDeniedBy(files(text, ""), Caller{Cert: viewer}, inside); err != nil {
 		t.Errorf("inside refused: %v", err)
 	}
-	err := pathDeniedBy(files(text, ""), viewer, outside)
+	err := pathDeniedBy(files(text, ""), Caller{Cert: viewer}, outside)
 	if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), "refused: role 'viewer'") {
 		t.Errorf("outside: %v", err)
 	}
-	if err := pathDeniedBy(files(text, ""), orchestratorCert(2), outside); err != nil {
+	if err := pathDeniedBy(files(text, ""), Caller{Cert: orchestratorCert(2)}, outside); err != nil {
 		t.Errorf("the default role is not limited: %v", err)
 	}
-	if err := pathDeniedBy(PolicyFiles{}, viewer, outside); err != nil {
+	if err := pathDeniedBy(PolicyFiles{}, Caller{Cert: viewer}, outside); err != nil {
 		t.Errorf("no policy, no limit: %v", err)
 	}
-	if err := pathDeniedBy(files("rubbish\n", ""), viewer, outside); err != nil {
+	if err := pathDeniedBy(files("rubbish\n", ""), Caller{Cert: viewer}, outside); err != nil {
 		t.Errorf("an unparseable policy is refused by the interceptor, not here: %v", err)
 	}
-	if err := pathDeniedBy(files(text, ""), nil, outside); err != nil {
+	if err := pathDeniedBy(files(text, ""), Caller{Cert: nil}, outside); err != nil {
 		t.Errorf("no certificate is refused by the interceptor, not here: %v", err)
 	}
 }

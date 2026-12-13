@@ -111,19 +111,28 @@ func bareMethod(full string) string {
 }
 
 // admit allows the call, or refuses it by the node's access policy; the log line
-// carries the same words as the refusal.
-func admit(ctx context.Context, fullMethod string) error {
+// carries the same words as the refusal. It checks the certificate and the
+// Kerberos ticket once and returns a context that keeps the result, for the
+// handlers that check a path.
+func admit(ctx context.Context, fullMethod string) (context.Context, error) {
 	method := bareMethod(fullMethod)
-	d := Decide(ReadPolicyFiles(PolicyPath, RevokedPath), peerCertificate(ctx), method)
-	// A Kerberos ticket is only named in the log for now: it changes no decision.
-	d.Who += krbNote(ctx)
+	ctx, caller := withCaller(ctx)
+	d := DecideCaller(ReadPolicyFiles(PolicyPath, RevokedPath), caller, method)
 	if d.Allow {
 		log.Printf("%s %s allowed", method, d.Who)
-		return nil
+		return ctx, nil
 	}
 	log.Printf("%s %s REFUSED: %s", method, d.Who, d.Why)
-	return status.Error(codes.PermissionDenied, "refused: "+d.Why)
+	return ctx, status.Error(codes.PermissionDenied, "refused: "+d.Why)
 }
+
+// callerStream gives a stream handler the context that admit made.
+type callerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s callerStream) Context() context.Context { return s.ctx }
 
 // AuthInterceptors let a call through only when it carries the token and, on a
 // node that has a policy file, only when the caller's role may make it. Each
@@ -134,7 +143,8 @@ func AuthInterceptors(token string) []grpc.ServerOption {
 			if !authorised(ctx, token) {
 				return nil, errUnauthenticated
 			}
-			if err := admit(ctx, info.FullMethod); err != nil {
+			ctx, err := admit(ctx, info.FullMethod)
+			if err != nil {
 				return nil, err
 			}
 			return h(ctx, req)
@@ -143,10 +153,11 @@ func AuthInterceptors(token string) []grpc.ServerOption {
 			if !authorised(ss.Context(), token) {
 				return errUnauthenticated
 			}
-			if err := admit(ss.Context(), info.FullMethod); err != nil {
+			ctx, err := admit(ss.Context(), info.FullMethod)
+			if err != nil {
 				return err
 			}
-			return h(srv, ss)
+			return h(srv, callerStream{ServerStream: ss, ctx: ctx})
 		}),
 	}
 }

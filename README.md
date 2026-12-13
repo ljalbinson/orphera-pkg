@@ -379,6 +379,20 @@ it, and the agent decides either way. For a `.yaml` description the check names 
 role with `observe`, `facts` and `apply-files` is allowed to apply a description of directories and lines and refused one
 with a `command`; a viewer with `facts` and `observe` can use `apply --check`.
 
+**Kerberos (FreeIPA).** With the Go agent built with `make GOTAGS=krb` in `agent-go` and `ORPHERA_KERBEROS=on` on the node
+(`utils/set-agent-kerberos.sh --nodes ... --realm LJALBINSON.COM`), an agent checks the Kerberos ticket a caller sends
+(`kinit`, then `ORPHERA_KERBEROS=1 orphera ...`; the ticket is for `host/<node>` and is checked with the node's host
+keytab) and names the caller and the groups it has on the node in its journal. What a ticket is worth is set per node in
+the `kerberos:` section of `access.yaml` (a realm, which IPA group gives which role, and a mode): `off` (a ticket decides
+nothing), `accept` (a call with a ticket takes its roles from the caller's groups; one without a ticket keeps the role of
+its certificate; a ticket that is sent and not accepted is refused, never ignored) or `required` (a ticket is needed and
+the certificate's role is not used). A caller in several groups holds all of their roles, and a call is allowed when any
+of them allows it. A node with Kerberos in its policy also needs client certificates (`issue-certs --client-auth`), and
+an agent that does not check tickets refuses to start with such a policy. `manifests/ipa_orphera_roles.scala` makes the
+three IPA groups. The roles come from `id -Gn <user>` on the node, so an IPA user with a local account of the same name
+(`localadmin` on the lab nodes) shows only its local groups there. `revoked:` takes principals (`"name@REALM"`) as well as
+serial numbers. Design: `docs/KERBEROS-AUTHZ-DESIGN.md`.
+
 `issue-certs --client-auth` renews the node's certificate as usual and also puts `certs/ca.crt` on the node as
 `/etc/orphera-agent/tls/ca.crt`. While that file is there, the agent (Scala or Go) refuses a caller without a client
 certificate from that CA, and its start line says `client certificates required`. It refuses to run if this

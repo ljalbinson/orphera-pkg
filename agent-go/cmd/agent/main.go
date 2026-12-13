@@ -66,6 +66,10 @@ func run() error {
 	svc := agent.NewService()
 	svc.Init()
 
+	if why := agent.KerberosPolicyProblem(agent.ReadPolicyFiles(agent.PolicyPath, agent.RevokedPath), krb); why != "" {
+		//lint:ignore ST1005 printed to the operator as a sentence, as by the Scala agent
+		return errors.New(why)
+	}
 	if _, err := os.Stat(agent.PolicyPath); err == nil {
 		if _, mutual := agent.ClientCA(); !mutual {
 			//lint:ignore ST1005 printed to the operator as a sentence, as by the Scala agent
@@ -112,7 +116,7 @@ func run() error {
 	}()
 
 	if krb != nil {
-		clientAuthNote += "; Kerberos tickets for realm " + krb.Realm + " are named in the log"
+		clientAuthNote += "; Kerberos tickets for realm " + krb.Realm + " are checked (what they allow is the policy's kerberos_mode)"
 	}
 	fmt.Printf("Orphera Agent listening on %d (TLS, %s%s)\n", port, certFile, clientAuthNote)
 	return server.Serve(lis)

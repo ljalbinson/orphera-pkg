@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Turns the agents' Kerberos ticket checking (step K1 of docs/KERBEROS-AUTHZ-DESIGN.md) on
-# or off on the named nodes and restarts them. In K1 an agent that is on checks the ticket
-# a caller sends, and names the caller (principal and groups) in its journal, and refuses
-# nothing on it. The node needs an agent built with Kerberos support (make GOTAGS=krb in
+# Turns the agents' Kerberos ticket checking (docs/KERBEROS-AUTHZ-DESIGN.md) on or off on
+# the named nodes and restarts them. An agent that is on checks the ticket a caller sends,
+# and names the caller (principal and groups) in its journal. What a ticket is worth is the
+# node's policy (orphera issue-policy, the kerberos section of access.yaml): with none, or
+# mode off, nothing is refused on it. The node needs an agent built with Kerberos support (make GOTAGS=krb in
 # agent-go) and a host keytab (an IPA client has /etc/krb5.keytab).
 #
 #   utils/set-agent-kerberos.sh --nodes tst0,tst1 --realm LJALBINSON.COM
 #   utils/set-agent-kerberos.sh --nodes tst0,tst1 --off
 #
-# It sets ORPHERA_KERBEROS=log and ORPHERA_KERBEROS_REALM in /etc/orphera-agent/agent.env
+# It sets ORPHERA_KERBEROS=on and ORPHERA_KERBEROS_REALM in /etc/orphera-agent/agent.env
 # (--off removes them); other lines stay. SSH_USER defaults to localadmin.
 set -uo pipefail
 
@@ -42,7 +43,7 @@ STRIP='f=${AGENT_ENV:-/etc/orphera-agent/agent.env}; { grep -v "^#*ORPHERA_KERBE
 if [ "$off" -eq 1 ]; then
   REMOTE="umask 077; $STRIP > \"\$f.new\" && mv \"\$f.new\" \"\$f\" && systemctl restart orphera-agent"
 else
-  REMOTE="umask 077; $STRIP > \"\$f.new\"; { echo ORPHERA_KERBEROS=log; echo ORPHERA_KERBEROS_REALM=$realm; } >> \"\$f.new\" && mv \"\$f.new\" \"\$f\" && systemctl restart orphera-agent"
+  REMOTE="umask 077; $STRIP > \"\$f.new\"; { echo ORPHERA_KERBEROS=on; echo ORPHERA_KERBEROS_REALM=$realm; } >> \"\$f.new\" && mv \"\$f.new\" \"\$f\" && systemctl restart orphera-agent"
 fi
 
 failed=()

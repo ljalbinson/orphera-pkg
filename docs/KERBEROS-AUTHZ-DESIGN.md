@@ -1,6 +1,6 @@
 # Orphera: Kerberos identity for agent actions (design)
 
-Status: design, decisions taken. K1 (identity logged, nothing refused) is written for the Go agent and the orchestrator; K2 onwards is not. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
+Status: design, decisions taken. K1 (identity logged) is built and tested on the lab. K2 (roles from IPA groups, accept and required, in the Go agent and issue-policy) is written, not yet tested on the lab. K3 onwards is not. It extends `docs/ACCESS-CONTROL-DESIGN.md`, which is built (operator
 certificates with a role in the subject, the policy file at the agent, typed actions). Read that first.
 
 ## Summary
