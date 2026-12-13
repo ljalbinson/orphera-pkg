@@ -379,7 +379,7 @@ it, and the agent decides either way. For a `.yaml` description the check names 
 role with `observe`, `facts` and `apply-files` is allowed to apply a description of directories and lines and refused one
 with a `command`; a viewer with `facts` and `observe` can use `apply --check`.
 
-**Kerberos (FreeIPA).** With the Go agent built with `make GOTAGS=krb` in `agent-go` (or the Scala agent, 0.1.239 or later, which needs no special build: it uses the JDK's own Kerberos and the node's `/etc/krb5.conf`) and `ORPHERA_KERBEROS=on` on the node
+**Kerberos (FreeIPA).** A step-by-step guide is in [`docs/KERBEROS-TUTORIAL.md`](docs/KERBEROS-TUTORIAL.md). With the Go agent built with `make GOTAGS=krb` in `agent-go` (or the Scala agent, 0.1.239 or later, which needs no special build: it uses the JDK's own Kerberos and the node's `/etc/krb5.conf`) and `ORPHERA_KERBEROS=on` on the node
 (`utils/set-agent-kerberos.sh --nodes ... --realm LJALBINSON.COM`), an agent checks the Kerberos ticket a caller sends
 (`kinit`, then `ORPHERA_KERBEROS=1 orphera ...`; the ticket is for `host/<node>` and is checked with the node's host
 keytab) and names the caller and the groups it has on the node in its journal. What a ticket is worth is set per node in
