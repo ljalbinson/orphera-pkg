@@ -5,6 +5,13 @@ package orphera.orchestrator
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
+import javax.security.auth.Subject
+import javax.security.auth.login.{
+  AppConfigurationEntry,
+  Configuration,
+  LoginContext
+}
+
 import scala.util.Try
 
 import io.grpc.Metadata
@@ -25,7 +32,8 @@ import orphera.common.Auth
   * fully qualified name, the one in its IPA host entry.
   *
   * A call is never held up by a missing ticket in this step: the reason is
-  * printed once per node, and the call goes without it.
+  * printed once per node, and the call goes without it. The cache is read
+  * without prompting, so a script never waits for a password.
   */
 object Kerberos:
 
@@ -41,30 +49,73 @@ object Kerberos:
     * authenticator it has already seen.
     */
   def tokenFor(host: String): Either[String, String] =
-    // Use the ticket cache without a JAAS login, the way kinit users expect.
-    if System.getProperty("javax.security.auth.useSubjectCredsOnly") == null
-    then System.setProperty("javax.security.auth.useSubjectCredsOnly", "false")
     Try {
-      val manager = GSSManager.getInstance()
-      val mech = new Oid(Krb5Mechanism)
-      val service =
-        manager.createName(s"host@$host", GSSName.NT_HOSTBASED_SERVICE, mech)
-      val context = manager.createContext(
-        service,
-        mech,
-        null,
-        GSSContext.DEFAULT_LIFETIME
+      val subject = login()
+      Subject.callAs[String](
+        subject,
+        () =>
+          val manager = GSSManager.getInstance()
+          val mech = new Oid(Krb5Mechanism)
+          val service =
+            manager.createName(
+              s"host@$host",
+              GSSName.NT_HOSTBASED_SERVICE,
+              mech
+            )
+          val context = manager.createContext(
+            service,
+            mech,
+            null,
+            GSSContext.DEFAULT_LIFETIME
+          )
+          try
+            context.requestMutualAuth(false)
+            context.requestConf(false)
+            context.requestInteg(false)
+            val token = context.initSecContext(Array.emptyByteArray, 0, 0)
+            Base64.getEncoder.encodeToString(token)
+          finally context.dispose()
       )
-      try
-        context.requestMutualAuth(false)
-        context.requestConf(false)
-        context.requestInteg(false)
-        val token = context.initSecContext(Array.emptyByteArray, 0, 0)
-        Base64.getEncoder.encodeToString(token)
-      finally context.dispose()
     }.toEither.left.map(e =>
-      s"no Kerberos ticket for host/$host (is there a ticket? run: kinit <you>): ${e.getMessage}"
+      s"no Kerberos ticket for host/$host (is there a ticket? run: kinit <you>): ${rootMessage(e)}"
     )
+
+  /** The operator's credentials from the ticket cache, and never a question:
+    * `doNotPrompt` stops the JDK asking for a user name and password on the
+    * terminal when there is no ticket, which would hang a script.
+    */
+  private def login(): Subject =
+    val configuration = new Configuration:
+      override def getAppConfigurationEntry(
+          name: String
+      ): Array[AppConfigurationEntry] =
+        Array(
+          new AppConfigurationEntry(
+            "com.sun.security.auth.module.Krb5LoginModule",
+            AppConfigurationEntry.LoginModuleControlFlag.REQUIRED,
+            java.util.Map.of(
+              "useTicketCache",
+              "true",
+              "doNotPrompt",
+              "true",
+              "refreshKrb5Config",
+              "true"
+            )
+          )
+        )
+    val context = new LoginContext("orphera", null, null, configuration)
+    context.login()
+    context.getSubject
+
+  private def rootMessage(e: Throwable): String =
+    Iterator
+      .iterate(e)(_.getCause)
+      .takeWhile(_ != null)
+      .map(_.getMessage)
+      .filter(m => m != null && m.nonEmpty)
+      .toList
+      .lastOption
+      .getOrElse(e.getClass.getSimpleName)
 
   private val warned = ConcurrentHashMap.newKeySet[String]()
 
