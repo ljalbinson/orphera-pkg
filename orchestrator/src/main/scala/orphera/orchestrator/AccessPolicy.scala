@@ -186,7 +186,9 @@ object AccessPolicy:
       mode <- obj("mode") match
         case None       => Right("off")
         case Some(json) =>
+          // YAML reads an unquoted off as the boolean false.
           json.asString
+            .orElse(json.asBoolean.filterNot(identity).map(_ => "off"))
             .filter(KerberosModes.contains)
             .toRight("kerberos: mode: is off, accept or required")
       groupsObj <- obj("groups")

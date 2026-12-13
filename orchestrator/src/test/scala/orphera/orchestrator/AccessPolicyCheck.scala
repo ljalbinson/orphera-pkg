@@ -745,6 +745,17 @@ object AccessPolicyCheck:
       )
     }
     check(
+      "mode: off written without quotes (YAML reads it as false) means off",
+      AccessPolicy
+        .parse(krbText.replace("  realm: R.COM\n", "  realm: R.COM\n  mode: off\n"))
+        .toOption
+        .exists(_.kerberos.exists(_.mode == "off"))
+    )
+    check(
+      "mode: on is not a mode",
+      rejects(krbText.replace("  realm: R.COM\n", "  realm: R.COM\n  mode: on\n"), "mode")
+    )
+    check(
       "the revoked list takes principals as well as serial numbers",
       AccessPolicy
         .parse(good.replace("\"0x0f\"", "\"0x0f\", \"Mallory@R.COM\""))
