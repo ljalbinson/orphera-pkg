@@ -266,9 +266,10 @@ checksum (download if missing, refuse to serve a mismatch).
 Ironic reports `active` when the image is written and the node reboots from disk. Then:
 
 1. `HealthCheck.Ssh` waits for sshd (cloud-init's `localadmin` key).
-2. `orphera bootstrap` installs the Go agent, as for every other node. Phase 3 keeps this a separate step, as the
-   provision playbooks do; folding it into the configdrive (the agent and its certificate in user-data) is a later
-   choice, since it puts a credential in the configdrive.
+2. `orphera bootstrap` installs the Go agent over SSH, as for every other node (decision D7). The `ironic_node`
+   apply kind runs it itself once SSH answers, so a deploy ends with a managed node and no step by hand. The
+   configdrive carries only the public SSH key: no agent certificate, private key or token, which would otherwise
+   stay on the node's disk and in Ironic's database.
 3. From there, the node's own manifests apply as usual.
 
 ## Physical machines (the DL380p, tst23)
@@ -349,9 +350,12 @@ as it is, beside this one).
   (a file in `/var/lib/libvirt/boot/` on the hypervisor). `ConfigYaml` (`VmParams`), the MariaDB config tables and
   `orphera db load`/`export` gain the new fields.
 - **D2.** Ironic runs from Kolla 2025.1 images, from the tst21 registry, as the rest of the lab's OpenStack does.
+- **D7.** The agent is installed by `orphera bootstrap` over SSH after the deploy, run by the apply kind (section 7).
+  Later, as separate framework work with its own design: a one-time enrolment token in the configdrive, with which
+  the agent makes its own key at first boot and has its certificate signed by the control host, so no long-lived
+  secret is ever in a configdrive.
 - **D6 (deferred).** The DL380p disk layout is decided before phase 5, not now.
 
 ## Open decisions
 
 - **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24). To be supplied.
-- **D7.** Whether the Orphera agent bootstrap stays a separate step or goes into the configdrive later.
