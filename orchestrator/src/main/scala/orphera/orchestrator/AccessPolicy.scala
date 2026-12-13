@@ -705,7 +705,7 @@ object AccessPolicy:
                       .map(why => node -> (name, roles, why))
                   else None
                 }
-        }
+          }
       }
       if refused.isEmpty then None
       else
@@ -718,7 +718,9 @@ object AccessPolicy:
           case List(t) => t
           case _       => ("", Nil, "")
         Some(
-          s"$name (${if roles.isEmpty then "no ticket" else roles.mkString(", ")}) may not $what (access.yaml); " +
+          s"$name (${
+              if roles.isEmpty then "no ticket" else roles.mkString(", ")
+            }) may not $what (access.yaml); " +
             "no node was contacted:\n" +
             byReason
               .map { case (why, nodes) =>

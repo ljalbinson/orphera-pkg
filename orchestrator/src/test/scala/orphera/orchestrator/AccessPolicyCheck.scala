@@ -805,7 +805,10 @@ object AccessPolicyCheck:
     )
     check(
       "K5: nodes on accept or off are not refused for lack of a ticket, and a run with a ticket is unchanged",
-      noTicket(Command.Facts(Some(List("tst3", "tst4", "tst5"))), Some(boss)).isEmpty &&
+      noTicket(
+        Command.Facts(Some(List("tst3", "tst4", "tst5"))),
+        Some(boss)
+      ).isEmpty &&
         early3(Command.Facts(None), Some(boss), None).isEmpty
     )
     check(
