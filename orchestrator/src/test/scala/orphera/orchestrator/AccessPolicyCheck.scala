@@ -637,22 +637,31 @@ object AccessPolicyCheck:
     check(
       "a policy with no kerberos section has none",
       s.kerberos.isEmpty &&
-        AccessPolicy.policyFor(s, "tst0", groups, names).exists(!_.contains("kerberos"))
+        AccessPolicy
+          .policyFor(s, "tst0", groups, names)
+          .exists(!_.contains("kerberos"))
     )
-    check("the nodes of the section are in the inventory", AccessPolicy.check(k, groups, names).isRight)
+    check(
+      "the nodes of the section are in the inventory",
+      AccessPolicy.check(k, groups, names).isRight
+    )
     check(
       "a node that is not in the inventory is an error",
       AccessPolicy
         .parse(krbText.replace("accept: [tst3, tst4]", "accept: [nope]"))
         .toOption
-        .exists(sp => AccessPolicy.check(sp, groups, names).left.exists(_.contains("nope")))
+        .exists(sp =>
+          AccessPolicy.check(sp, groups, names).left.exists(_.contains("nope"))
+        )
     )
     check(
       "a node in both lists is an error",
       AccessPolicy
         .parse(krbText.replace("accept: [tst3, tst4]", "accept: [tst0]"))
         .toOption
-        .exists(sp => AccessPolicy.check(sp, groups, names).left.exists(_.contains("both")))
+        .exists(sp =>
+          AccessPolicy.check(sp, groups, names).left.exists(_.contains("both"))
+        )
     )
     val tst0 = AccessPolicy.policyFor(k, "tst0", groups, names).toOption.get
     check(
@@ -693,7 +702,10 @@ object AccessPolicyCheck:
         .parse(
           krbText
             .replace("orphera-viewers: viewer", "orphera-viewers: deployer")
-            .replace("orphera-deployers: [deployer, viewer]", "orphera-deployers: deployer")
+            .replace(
+              "orphera-deployers: [deployer, viewer]",
+              "orphera-deployers: deployer"
+            )
             .replace("orphera-admins: admin", "orphera-admins: deployer")
         )
         .toOption
@@ -705,24 +717,44 @@ object AccessPolicyCheck:
         )
     )
     List(
-        krbText.replace("realm: R.COM", "realm: r.com") -> "realm",
-        krbText.replace("  realm: R.COM\n", "") -> "realm",
-        krbText.replace("orphera-viewers: viewer", "orphera-viewers: nobody") -> "not one of the roles",
-        krbText.replace("accept: [tst3, tst4]", "accept: tst3") -> "list of node names",
-        krbText.replace("  nodes:\n    accept", "  nodes:\n    maybe: [tst1]\n    accept") -> "unknown key",
-        krbText.replace("kerberos:\n", "kerberos:\n  mode: strict\n") -> "mode",
-        krbText.replace("kerberos:\n", "kerberos:\n  colour: red\n") -> "unknown key",
-        good + "kerberos: yes\n" -> "kerberos:"
-      ).foreach { case (bad, part) =>
-        check(s"a bad kerberos section is refused ($part)", rejects(bad, part), bad)
-      }
+      krbText.replace("realm: R.COM", "realm: r.com") -> "realm",
+      krbText.replace("  realm: R.COM\n", "") -> "realm",
+      krbText.replace(
+        "orphera-viewers: viewer",
+        "orphera-viewers: nobody"
+      ) -> "not one of the roles",
+      krbText.replace(
+        "accept: [tst3, tst4]",
+        "accept: tst3"
+      ) -> "list of node names",
+      krbText.replace(
+        "  nodes:\n    accept",
+        "  nodes:\n    maybe: [tst1]\n    accept"
+      ) -> "unknown key",
+      krbText.replace("kerberos:\n", "kerberos:\n  mode: strict\n") -> "mode",
+      krbText.replace(
+        "kerberos:\n",
+        "kerberos:\n  colour: red\n"
+      ) -> "unknown key",
+      good + "kerberos: yes\n" -> "kerberos:"
+    ).foreach { case (bad, part) =>
+      check(
+        s"a bad kerberos section is refused ($part)",
+        rejects(bad, part),
+        bad
+      )
+    }
     check(
       "the revoked list takes principals as well as serial numbers",
       AccessPolicy
         .parse(good.replace("\"0x0f\"", "\"0x0f\", \"Mallory@R.COM\""))
         .toOption
         .exists(sp =>
-          AccessPolicy.revokedText(sp).linesIterator.toList.contains("mallory@r.com") &&
+          AccessPolicy
+            .revokedText(sp)
+            .linesIterator
+            .toList
+            .contains("mallory@r.com") &&
             AccessPolicy.revokedText(sp).contains("1a2b")
         )
     )
@@ -732,7 +764,9 @@ object AccessPolicyCheck:
     )
     check(
       "a policy with kerberos lines is recognised",
-      AccessPolicy.usesKerberos(tst0) && !AccessPolicy.usesKerberos(tst4.replace("kerberos_", "x_"))
+      AccessPolicy.usesKerberos(tst0) && !AccessPolicy.usesKerberos(
+        tst4.replace("kerberos_", "x_")
+      )
     )
     check(
       "only a Go agent of 0.1.238 or later is given Kerberos",

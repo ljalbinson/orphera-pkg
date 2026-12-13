@@ -38,8 +38,16 @@ object ipa_orphera_roles extends OrpheraApply:
   // group, what it is for, the users to put in it
   private val roleGroups: List[(String, String, List[String])] = List(
     ("orphera-viewers", "Orphera role viewer", list("IPA_ORPHERA_VIEWERS", "")),
-    ("orphera-deployers", "Orphera role deployer", list("IPA_ORPHERA_DEPLOYERS", "")),
-    ("orphera-admins", "Orphera role admin", list("IPA_ORPHERA_ADMINS", "admin"))
+    (
+      "orphera-deployers",
+      "Orphera role deployer",
+      list("IPA_ORPHERA_DEPLOYERS", "")
+    ),
+    (
+      "orphera-admins",
+      "Orphera role admin",
+      list("IPA_ORPHERA_ADMINS", "admin")
+    )
   )
   require(
     roleGroups.flatMap(_._3).forall(_.matches("[a-z_][a-z0-9_.-]{0,31}")),
@@ -73,7 +81,9 @@ object ipa_orphera_roles extends OrpheraApply:
         command(
           s"put $user in $group",
           asAdmin(s"ipa group-add-member $group --users=$user"),
-          unless = asAdmin(s"ipa group-show $group --raw | grep -q '^ *member: uid=$user,'"),
+          unless = asAdmin(
+            s"ipa group-show $group --raw | grep -q '^ *member: uid=$user,'"
+          ),
           timeout = 120
         ).after(made)
       )

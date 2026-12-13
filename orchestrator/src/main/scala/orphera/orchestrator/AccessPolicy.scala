@@ -60,14 +60,14 @@ object AccessPolicy:
     */
   val MinScalaAgentForPaths = "0.1.218"
 
-  /** The first Go agent that reads the `kerberos_*` lines of a policy. The Scala
-    * agent does not check tickets (docs/KERBEROS-AUTHZ-DESIGN.md, K4), so a
-    * policy with Kerberos in it is not placed on one.
+  /** The first Go agent that reads the `kerberos_*` lines of a policy. The
+    * Scala agent does not check tickets (docs/KERBEROS-AUTHZ-DESIGN.md, K4), so
+    * a policy with Kerberos in it is not placed on one.
     */
   val MinAgentForKerberos = "0.1.238"
 
-  /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles, the
-    * mode for nodes not named below, and the nodes that are on `accept` or
+  /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
+    * the mode for nodes not named below, and the nodes that are on `accept` or
     * `required` instead.
     */
   final case class KerberosSpec(
@@ -220,7 +220,9 @@ object AccessPolicy:
           json.asObject
             .toRight("kerberos: nodes: has accept: and required: lists")
             .map(Some(_))
-      _ <- nodesObj.map(_.keys.toList.filterNot(Set("accept", "required"))) match
+      _ <- nodesObj.map(
+        _.keys.toList.filterNot(Set("accept", "required"))
+      ) match
         case Some(unknown) if unknown.nonEmpty =>
           Left(s"kerberos: nodes: unknown key(s): ${unknown.mkString(", ")}")
         case _ => Right(())
@@ -252,7 +254,9 @@ object AccessPolicy:
       nodeNames: List[String]
   ): Either[String, String] =
     def listed(selectors: List[String]) =
-      selectors.traverse(members(_, groups, nodeNames)).map(_.flatten.contains(node))
+      selectors
+        .traverse(members(_, groups, nodeNames))
+        .map(_.flatten.contains(node))
     for
       req <- listed(k.required)
       acc <- listed(k.accept)
@@ -383,9 +387,7 @@ object AccessPolicy:
               members(sel, groups, nodeNames).left
                 .map(e => s"kerberos nodes: $e")
                 .void
-            ) ++ nodeNames.map(n =>
-              kerberosMode(k, n, groups, nodeNames).void
-            )
+            ) ++ nodeNames.map(n => kerberosMode(k, n, groups, nodeNames).void)
           )
           .sequence
       )
@@ -430,8 +432,8 @@ object AccessPolicy:
 
   /** The `kerberos_*` lines for `node`: none when it is on mode `off` (or
     * access.yaml has no kerberos section); else the realm, the mode, and each
-    * group's roles that apply on this node. A node whose Kerberos groups give it
-    * no role at all is an error, not a policy nobody can use.
+    * group's roles that apply on this node. A node whose Kerberos groups give
+    * it no role at all is an error, not a policy nobody can use.
     */
   private def kerberosLines(
       spec: Spec,
@@ -447,7 +449,9 @@ object AccessPolicy:
           case "off" => Right(Nil)
           case mode  =>
             val groupLines = k.groups.flatMap { case (group, roles) =>
-              roles.filter(rolesHere.contains).map(r => s"kerberos_group $group $r")
+              roles
+                .filter(rolesHere.contains)
+                .map(r => s"kerberos_group $group $r")
             }
             Either.cond(
               groupLines.nonEmpty,
