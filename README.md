@@ -391,7 +391,9 @@ of them allows it. A node with Kerberos in its policy also needs client certific
 an agent that does not check tickets refuses to start with such a policy. `manifests/ipa_orphera_roles.scala` makes the
 three IPA groups. The roles come from `id -Gn <user>` on the node, so an IPA user with a local account of the same name
 (`localadmin` on the lab nodes) shows only its local groups there. `revoked:` takes principals (`"name@REALM"`) as well as
-serial numbers. Design: `docs/KERBEROS-AUTHZ-DESIGN.md`.
+serial numbers. On the control host, `ORPHERA_KERBEROS=1` sends the ticket, and the early refusal (before any node is
+contacted) and the audit log (`krb`, `groups`) use it too; the early refusal needs the host to resolve the caller's IPA
+groups (`id -Gn <user>`), else the agent's own refusal is the one you see. Design: `docs/KERBEROS-AUTHZ-DESIGN.md`.
 
 `issue-certs --client-auth` renews the node's certificate as usual and also puts `certs/ca.crt` on the node as
 `/etc/orphera-agent/tls/ca.crt`. While that file is there, the agent (Scala or Go) refuses a caller without a client

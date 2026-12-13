@@ -341,7 +341,11 @@ object AuditLog:
       Files.createDirectories(auditDir)
       rotateIfNeeded()
       val who = CurrentOperator.current.toList
-        .flatMap(o => List("operator" -> o.name, "role" -> o.role))
+        .flatMap(o => List("operator" -> o.name, "role" -> o.role)) ++
+        CurrentOperator.kerberos.toList.flatMap(k =>
+          List("krb" -> k.principal) ++
+            Option.when(k.groups.nonEmpty)("groups" -> k.groups.mkString(","))
+        )
       val line = toJson((fields ++ who) :+ ("ts" -> Instant.now().toString))
       Files.write(
         auditFile,

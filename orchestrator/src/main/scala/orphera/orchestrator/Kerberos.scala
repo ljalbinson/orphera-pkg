@@ -6,6 +6,7 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 import javax.security.auth.Subject
+import javax.security.auth.kerberos.KerberosPrincipal
 import javax.security.auth.login.{
   AppConfigurationEntry,
   Configuration,
@@ -116,6 +117,17 @@ object Kerberos:
       .toList
       .lastOption
       .getOrElse(e.getClass.getSimpleName)
+
+  /** The principal in the operator's ticket cache (`alice@REALM`), read once
+    * per run, or None without `ORPHERA_KERBEROS` or without a ticket.
+    */
+  lazy val principal: Option[String] =
+    if !requested then None
+    else
+      Try {
+        import scala.jdk.CollectionConverters.*
+        login().getPrincipals(classOf[KerberosPrincipal]).asScala.toList
+      }.toOption.flatMap(_.headOption).map(_.getName)
 
   private val warned = ConcurrentHashMap.newKeySet[String]()
 

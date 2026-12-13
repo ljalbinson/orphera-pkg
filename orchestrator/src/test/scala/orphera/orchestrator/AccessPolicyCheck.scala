@@ -463,7 +463,7 @@ object AccessPolicyCheck:
       .toOption
       .get
     def refusal(c: Command, who: orphera.common.Operator) =
-      AccessPolicy.earlyRefusal(c, who, early, groups, names)
+      AccessPolicy.earlyRefusal(c, Some(who), None, early, groups, names)
     val viewer = op("alice", "viewer")
     val deployer = op("bob", "deployer")
     val boss = op("carol", "admin")
@@ -716,6 +716,72 @@ object AccessPolicyCheck:
             .exists(_.contains("none of the roles"))
         )
     )
+    // Kerberos (K3): the early refusal by ticket and groups, per node mode.
+    def krbCaller(user: String, gs: String*) =
+      CurrentOperator.KrbCaller(s"$user@R.COM", user, gs.toList)
+    def early3(
+        c: Command,
+        cert: Option[orphera.common.Operator],
+        krbWho: Option[CurrentOperator.KrbCaller]
+    ) = AccessPolicy.earlyRefusal(c, cert, krbWho, k, groups, names)
+    val ktest = krbCaller("ktest", "ktest", "orphera-viewers")
+    val kadmin = krbCaller("kadmin", "orphera-admins")
+    val kunmapped = krbCaller("nobody", "staff")
+    check(
+      "a ticket's groups give a viewer role; on a required node it may not run",
+      early3(runOn(List("tst0")), None, Some(ktest)).exists(m =>
+        m.contains("ktest (viewer) may not run commands") &&
+          m.contains("tst0:") && m.contains("no node was contacted")
+      ),
+      early3(runOn(List("tst0")), None, Some(ktest)).toString
+    )
+    check(
+      "the same viewer may read, which is what apply --check needs",
+      early3(Command.Facts(None), None, Some(ktest)).isEmpty &&
+        early3(Command.Apply("x.yaml", true, None, false), None, Some(ktest)).isEmpty
+    )
+    check(
+      "an admin by group may run anywhere",
+      early3(runOn(List("tst0", "tst3", "tst5")), None, Some(kadmin)).isEmpty
+    )
+    check(
+      "on an accept node the groups win over the certificate role",
+      early3(runOn(List("tst3")), Some(boss), Some(ktest)).isDefined &&
+        early3(runOn(List("tst3")), Some(viewer), Some(kadmin)).isEmpty
+    )
+    check(
+      "on an accept node with no mapped group the certificate role stands",
+      early3(runOn(List("tst3")), Some(viewer), Some(kunmapped)).exists(
+        _.contains("alice (viewer)")
+      ) && early3(runOn(List("tst3")), Some(boss), Some(kunmapped)).isEmpty
+    )
+    check(
+      "on a required node the certificate role is not used",
+      early3(runOn(List("tst0")), Some(boss), Some(ktest)).isDefined &&
+        early3(runOn(List("tst0")), Some(boss), None).isEmpty
+    )
+    check(
+      "a ticket with no mapped group is not guessed at (the agent decides)",
+      early3(runOn(List("tst0")), None, Some(kunmapped)).isEmpty
+    )
+    check(
+      "on a node with Kerberos off the ticket is ignored",
+      early3(runOn(List("tst5")), None, Some(ktest)).isEmpty &&
+        early3(runOn(List("tst5")), Some(viewer), Some(kadmin)).isDefined
+    )
+    check(
+      "a principal gives its account name, lower-cased",
+      CurrentOperator.userOf("Alice@R.COM").contains("alice") &&
+        CurrentOperator.userOf("host/x@R.COM").isEmpty
+    )
+    check(
+      "roles of groups: each once, in the order of the access.yaml",
+      AccessPolicy.rolesForGroups(
+        k.kerberos.get,
+        List("orphera-admins", "orphera-deployers", "x")
+      ) == List("deployer", "viewer", "admin")
+    )
+
     List(
       krbText.replace("realm: R.COM", "realm: r.com") -> "realm",
       krbText.replace("  realm: R.COM\n", "") -> "realm",

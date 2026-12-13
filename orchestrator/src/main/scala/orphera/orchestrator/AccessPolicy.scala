@@ -620,14 +620,52 @@ object AccessPolicy:
           Option.when(runs)("ExecuteCommand")
         ).flatten
 
-  /** Why `operator` may not run `command`, by the policy `spec`, or None. The
+  /** The roles a caller has on `node`, and whom to call them, or None when the
+    * orchestrator cannot tell (so it says nothing and the agent decides). The
+    * node's Kerberos mode decides: `off` is the certificate's role; `accept` is
+    * the roles of the caller's IPA groups when any are known, else the
+    * certificate's; `required` is the groups' roles only.
+    */
+  def rolesOn(
+      spec: Spec,
+      node: String,
+      groups: List[Group],
+      nodeNames: List[String],
+      operator: Option[Operator],
+      krb: Option[CurrentOperator.KrbCaller]
+  ): Option[(String, List[String])] =
+    val mode = spec.kerberos
+      .flatMap(k => kerberosMode(k, node, groups, nodeNames).toOption)
+      .getOrElse("off")
+    val fromGroups = for
+      k <- spec.kerberos
+      c <- krb
+      roles = rolesForGroups(k, c.groups)
+      if roles.nonEmpty
+    yield c.user -> roles
+    val fromCert = operator.map(o => o.name -> List(o.role))
+    mode match
+      case "required" => fromGroups
+      case "accept"   => fromGroups.orElse(fromCert)
+      case _          => fromCert
+
+  /** The roles `groups` give under `k`, each once, in the order of `k`. */
+  def rolesForGroups(k: KerberosSpec, groups: List[String]): List[String] =
+    k.groups
+      .filter { case (g, _) => groups.contains(g) }
+      .flatMap(_._2)
+      .distinct
+
+  /** Why the caller may not run `command`, by the policy `spec`, or None. The
     * same words as the agent's refusal, but before any node is contacted, and
-    * for every node at once. Only advice: the agent is what enforces, and a
-    * node may hold an older policy than `access.yaml`.
+    * for every node at once. A caller with several roles may do what any of
+    * them may. Only advice: the agent is what enforces, and a node may hold an
+    * older policy than `access.yaml`.
     */
   def earlyRefusal(
       command: Command,
-      operator: Operator,
+      operator: Option[Operator],
+      krb: Option[CurrentOperator.KrbCaller],
       spec: Spec,
       groups: List[Group],
       nodeNames: List[String]
@@ -635,22 +673,34 @@ object AccessPolicy:
     callsOf(command).flatMap { case (methods, nodes, what) =>
       val targets = nodes.getOrElse(nodeNames).filter(nodeNames.contains)
       val refused = targets.flatMap { node =>
-        policyFor(spec, node, groups, nodeNames).toOption
-          .flatMap(text => Policy.parse(text).toOption)
-          .flatMap(p =>
-            methods.flatMap(m => p.refusal(operator.role, m)).headOption
-          )
-          .map(node -> _)
+        rolesOn(spec, node, groups, nodeNames, operator, krb).flatMap {
+          case (name, roles) =>
+            policyFor(spec, node, groups, nodeNames).toOption
+              .flatMap(text => Policy.parse(text).toOption)
+              .flatMap { p =>
+                val perRole = roles.map(r =>
+                  methods.flatMap(m => p.refusal(r, m)).headOption
+                )
+                if perRole.forall(_.isDefined) then
+                  perRole.flatten.headOption.map(why =>
+                    node -> (name, roles, why)
+                  )
+                else None
+              }
+        }
       }
       if refused.isEmpty then None
       else
         val byReason =
           refused
-            .map(_._2)
+            .map(_._2._3)
             .distinct
-            .map(why => why -> refused.filter(_._2 == why).map(_._1))
+            .map(why => why -> refused.filter(_._2._3 == why).map(_._1))
+        val (name, roles, _) = refused.map(_._2).take(1) match
+          case List(t) => t
+          case _       => ("", Nil, "")
         Some(
-          s"${operator.name} (${operator.role}) may not $what (access.yaml); " +
+          s"$name (${roles.mkString(", ")}) may not $what (access.yaml); " +
             "no node was contacted:\n" +
             byReason
               .map { case (why, nodes) =>
@@ -661,35 +711,37 @@ object AccessPolicy:
     }
 
   /** The early check for a command this orchestrator is about to run: only when
-    * `ORPHERA_OPERATOR` is set (otherwise there is no role to check) and an
-    * `access.yaml` is there; `ORPHERA_ACCESS_CHECK=off` turns it off. A policy
+    * there is a caller (`ORPHERA_OPERATOR`, or `ORPHERA_KERBEROS` with a ticket)
+    * and an `access.yaml`; `ORPHERA_ACCESS_CHECK=off` turns it off. A policy
     * that cannot be read is a warning, not a refusal: the agent decides.
     */
   def early(command: Command): Option[String] =
     if sys.env.get("ORPHERA_ACCESS_CHECK").map(_.trim).contains("off") then None
     else
-      CurrentOperator.current.flatMap { operator =>
-        if !Files.isRegularFile(defaultFile) then None
-        else
-          read(defaultFile)
-            .flatMap(spec =>
-              check(spec, Inventory.groups, Inventory.all.map(_.name))
-                .map(_ => spec)
-            ) match
-            case Left(err) =>
-              Console.err.println(
-                s"Warning: early access checks skipped: $err"
-              )
-              None
-            case Right(spec) =>
-              earlyRefusal(
-                command,
-                operator,
-                spec,
-                Inventory.groups,
-                Inventory.all.map(_.name)
-              )
-      }
+      val operator = CurrentOperator.current
+      val krb = CurrentOperator.kerberos
+      if operator.isEmpty && krb.isEmpty then None
+      else if !Files.isRegularFile(defaultFile) then None
+      else
+        read(defaultFile)
+          .flatMap(spec =>
+            check(spec, Inventory.groups, Inventory.all.map(_.name))
+              .map(_ => spec)
+          ) match
+          case Left(err) =>
+            Console.err.println(
+              s"Warning: early access checks skipped: $err"
+            )
+            None
+          case Right(spec) =>
+            earlyRefusal(
+              command,
+              operator,
+              krb,
+              spec,
+              Inventory.groups,
+              Inventory.all.map(_.name)
+            )
 
   /** `1.2.3` or `1.2.3+go` as numbers, for comparing. */
   def versionOf(text: String): Option[(Int, Int, Int)] =

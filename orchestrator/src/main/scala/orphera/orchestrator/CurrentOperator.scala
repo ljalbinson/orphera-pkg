@@ -5,6 +5,7 @@ package orphera.orchestrator
 import java.nio.file.{Files, Path, Paths}
 import java.security.cert.{CertificateFactory, X509Certificate}
 
+import scala.sys.process.*
 import scala.util.{Try, Using}
 
 import orphera.common.Operator
@@ -66,4 +67,39 @@ object CurrentOperator:
   def current: Option[Operator] =
     Installation.operatorName.flatMap(_ =>
       fromFile(Paths.get(Installation.clientCert)).toOption
+    )
+
+  /** A caller known by a Kerberos ticket: the principal (`alice@REALM`), the
+    * account name in it, and the groups this machine knows that account by.
+    */
+  final case class KrbCaller(
+      principal: String,
+      user: String,
+      groups: List[String]
+  )
+
+  /** The account name in a principal: `alice` in `alice@REALM`, lower-cased,
+    * when it is a plain account name.
+    */
+  def userOf(principal: String): Option[String] =
+    Option(principal.takeWhile(_ != '@').toLowerCase)
+      .filter(_.matches("[a-z_][a-z0-9_.-]{0,31}"))
+
+  /** `id -Gn` of `user`, or Nil when this machine does not know the account.
+    * On a control host that is not an IPA client the IPA groups are not there,
+    * and the early check then says nothing.
+    */
+  private def idGroups(user: String): List[String] =
+    Try(
+      Process(Seq("id", "-Gn", "--", user)).!!(ProcessLogger(_ => ()))
+    ).toOption
+      .map(_.trim.split("\\s+").toList.filter(_.nonEmpty))
+      .getOrElse(Nil)
+
+  /** Who the ticket in the cache names, with groups; None without
+    * `ORPHERA_KERBEROS` or without a ticket.
+    */
+  lazy val kerberos: Option[KrbCaller] =
+    Kerberos.principal.flatMap(p =>
+      userOf(p).map(u => KrbCaller(p, u, idGroups(u)))
     )
