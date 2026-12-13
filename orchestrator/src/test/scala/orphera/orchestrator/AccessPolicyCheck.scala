@@ -735,10 +735,30 @@ object AccessPolicyCheck:
       ),
       early3(runOn(List("tst0")), None, Some(ktest)).toString
     )
+    val observing = AccessPolicy
+      .parse(
+        krbText.replace(
+          "allow: [facts, version, uptime]",
+          "allow: [facts, version, uptime, observe]"
+        )
+      )
+      .toOption
+      .get
+    val check1 = Command.Apply("x.yaml", true, None, false)
     check(
-      "the same viewer may read, which is what apply --check needs",
+      "a viewer by ticket may read; apply --check needs the observe operation",
       early3(Command.Facts(None), None, Some(ktest)).isEmpty &&
-        early3(Command.Apply("x.yaml", true, None, false), None, Some(ktest)).isEmpty
+        early3(check1, None, Some(ktest)).exists(_.contains("ObserveNode")) &&
+        AccessPolicy
+          .earlyRefusal(
+            check1,
+            None,
+            Some(ktest),
+            observing,
+            groups,
+            names
+          )
+          .isEmpty
     )
     check(
       "an admin by group may run anywhere",
