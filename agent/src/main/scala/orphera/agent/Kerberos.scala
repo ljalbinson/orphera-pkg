@@ -4,6 +4,7 @@ package orphera.agent
 
 import java.nio.file.{Files, Paths}
 import java.util.Base64
+import java.security.PrivilegedExceptionAction
 import java.util.concurrent.TimeUnit
 
 import javax.security.auth.Subject
@@ -13,6 +14,7 @@ import javax.security.auth.login.{
   LoginContext
 }
 
+import scala.annotation.nowarn
 import scala.util.Try
 
 import org.ietf.jgss.{GSSContext, GSSCredential, GSSManager}
@@ -222,24 +224,36 @@ object Kerberos:
   * own replay cache of the authenticators it has seen.
   */
 final class JgssVerifier(subject: Subject) extends TicketVerifier:
+
+  // Subject.doAs, not Subject.callAs: callAs is Java 18 and later, and the
+  // agent runs on Java 17 as well. doAs is deprecated from Java 18 but still
+  // works in the versions in use.
+  @nowarn("cat=deprecation")
   def verify(token: Array[Byte]): Either[String, String] =
-    Try {
-      Subject.callAs[String](
-        subject,
-        () =>
-          val credential: GSSCredential = null
-          val context: GSSContext =
-            GSSManager.getInstance().createContext(credential)
-          try
-            context.acceptSecContext(token, 0, token.length)
-            if !context.isEstablished then
-              throw new IllegalStateException(
-                "the ticket did not establish a context"
-              )
-            context.getSrcName.toString
-          finally context.dispose()
+    try
+      Right(
+        Subject.doAs[String](
+          subject,
+          new PrivilegedExceptionAction[String]:
+            def run(): String =
+              val credential: GSSCredential = null
+              val context: GSSContext =
+                GSSManager.getInstance().createContext(credential)
+              try
+                val _ = context.acceptSecContext(token, 0, token.length)
+                if !context.isEstablished then
+                  throw new IllegalStateException(
+                    "the ticket did not establish a context"
+                  )
+                context.getSrcName.toString
+              finally context.dispose()
+        )
       )
-    }.toEither.left.map(JgssVerifier.rootMessage)
+    catch
+      // A LinkageError (a JDK call this Java does not have) is not NonFatal:
+      // it must still refuse the one call, not escape the interceptor.
+      case e: (Exception | LinkageError) =>
+        Left(JgssVerifier.rootMessage(e))
 
 object JgssVerifier:
 
