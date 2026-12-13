@@ -685,13 +685,11 @@ object AccessPolicy:
               )
               .flatMap(text => Policy.parse(text).toOption)
               .flatMap { p =>
-                val perRole = roles.map(r =>
-                  methods.flatMap(m => p.refusal(r, m)).headOption
-                )
+                val perRole = roles
+                  .map(r => methods.flatMap(m => p.refusal(r, m)).headOption)
                 if perRole.forall(_.isDefined) then
-                  perRole.flatten.headOption.map(why =>
-                    node -> (name, roles, why)
-                  )
+                  perRole.flatten.headOption
+                    .map(why => node -> (name, roles, why))
                 else None
               }
         }
@@ -718,9 +716,9 @@ object AccessPolicy:
     }
 
   /** The early check for a command this orchestrator is about to run: only when
-    * there is a caller (`ORPHERA_OPERATOR`, or `ORPHERA_KERBEROS` with a ticket)
-    * and an `access.yaml`; `ORPHERA_ACCESS_CHECK=off` turns it off. A policy
-    * that cannot be read is a warning, not a refusal: the agent decides.
+    * there is a caller (`ORPHERA_OPERATOR`, or `ORPHERA_KERBEROS` with a
+    * ticket) and an `access.yaml`; `ORPHERA_ACCESS_CHECK=off` turns it off. A
+    * policy that cannot be read is a warning, not a refusal: the agent decides.
     */
   def early(command: Command): Option[String] =
     if sys.env.get("ORPHERA_ACCESS_CHECK").map(_.trim).contains("off") then None

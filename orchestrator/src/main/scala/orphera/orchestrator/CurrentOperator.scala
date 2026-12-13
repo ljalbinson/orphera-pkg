@@ -85,9 +85,9 @@ object CurrentOperator:
     Option(principal.takeWhile(_ != '@').toLowerCase)
       .filter(_.matches("[a-z_][a-z0-9_.-]{0,31}"))
 
-  /** `id -Gn` of `user`, or Nil when this machine does not know the account.
-    * On a control host that is not an IPA client the IPA groups are not there,
-    * and the early check then says nothing.
+  /** `id -Gn` of `user`, or Nil when this machine does not know the account. On
+    * a control host that is not an IPA client the IPA groups are not there, and
+    * the early check then says nothing.
     */
   private def idGroups(user: String): List[String] =
     Try(
