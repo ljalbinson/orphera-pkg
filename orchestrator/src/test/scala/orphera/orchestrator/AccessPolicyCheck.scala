@@ -706,7 +706,7 @@ object AccessPolicyCheck:
     )
     List(
         krbText.replace("realm: R.COM", "realm: r.com") -> "realm",
-        krbText.replace("realm: R.COM\n", "") -> "realm",
+        krbText.replace("  realm: R.COM\n", "") -> "realm",
         krbText.replace("orphera-viewers: viewer", "orphera-viewers: nobody") -> "not one of the roles",
         krbText.replace("accept: [tst3, tst4]", "accept: tst3") -> "list of node names",
         krbText.replace("  nodes:\n    accept", "  nodes:\n    maybe: [tst1]\n    accept") -> "unknown key",
