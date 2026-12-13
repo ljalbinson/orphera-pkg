@@ -676,6 +676,13 @@ object AccessPolicy:
         rolesOn(spec, node, groups, nodeNames, operator, krb).flatMap {
           case (name, roles) =>
             policyFor(spec, node, groups, nodeNames).toOption
+              // The roles only: this parser refuses kerberos_ lines, which
+              // the early check has already applied through the groups.
+              .map(
+                _.linesIterator
+                  .filterNot(_.startsWith("kerberos_"))
+                  .mkString("\n")
+              )
               .flatMap(text => Policy.parse(text).toOption)
               .flatMap { p =>
                 val perRole = roles.map(r =>
