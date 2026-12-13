@@ -346,13 +346,12 @@ as it is, beside this one).
   the field absent, it is built as now. The other new fields are named `pxe`, `bmc` and `boot_mode`, as in section 3.
   With `provisioned: ironic`, `os:` is a key in `catalogues/os-images.yaml` (for example `rocky9`), not a file name;
   a key that is not in the catalogue is refused when the config is read. Without it, `os:` keeps its present meaning
-  (a file in `/var/lib/libvirt/boot/` on the hypervisor). `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
+  (a file in `/var/lib/libvirt/boot/` on the hypervisor).
+- **D2.** Ironic runs from Kolla 2025.1 images, from the tst21 registry, as the rest of the lab's OpenStack does.
+- **D6 (deferred).** The DL380p disk layout is decided before phase 5, not now. `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
   gain the field.
 
 ## Open decisions
 
-- **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24).
-- **D2.** Container images (Kolla 2025.1 from the tst21 registry) or distribution packages for Ironic.
-- **D6.** The DL380p disk layout under Ironic: a bootable logical drive for the OS, or a separate boot device with
-  all drives in HBA mode.
+- **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24). To be supplied.
 - **D7.** Whether the Orphera agent bootstrap stays a separate step or goes into the configdrive later.
