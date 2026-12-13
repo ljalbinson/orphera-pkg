@@ -84,8 +84,8 @@ The existing `config/<node>.yaml` shape is kept. Additions, all optional, so exi
 params:
   hostname: tst60
   hypervisor: gs9                 # VMs only
-  provision: ironic               # new. Absent or `image`: today's way (kvm_*_vm_provision)
-  os: rocky9                      # with provision: ironic, a key in catalogues/os-images.yaml, not a file name
+  provisioned: ironic             # new (D4). Absent: today's way (kvm_*_vm_provision)
+  os: rocky9                      # with provisioned: ironic, a key in catalogues/os-images.yaml, not a file name
   boot_mode: uefi                 # new. uefi | bios
   disk: '64'
   memory: '4096'
@@ -113,8 +113,10 @@ For a VM, MACs are chosen by Orphera (a fixed prefix plus the address) and writt
 domain, dnsmasq and cloud-init all agree. For a physical server they are read from the machine (inspection, or
 by hand) and written into the config.
 
-`provision: ironic` with a provision playbook (`kvm_*_vm_provision`) is refused, and the other way round, so the two
-paths cannot both act on one node.
+`provisioned:` has one value, `ironic`; any other value is refused when the config is read, so a typo cannot fall
+back silently to today's way. With `provisioned` absent, nothing changes: the node is made as now. A provision
+playbook (`kvm_*_vm_provision`) refuses a config with `provisioned: ironic`, and the Ironic path refuses one without
+it, so the two paths cannot both act on one node.
 
 ### 4. OS catalogue
 
@@ -146,7 +148,7 @@ A new playbook (`manifests/kvm_ironic_vm_define.scala`) on the hypervisor:
   with their fixed MACs), the guest agent channel; no cidata ISO; **not started**;
 - adds the VirtualBMC endpoint (`utils/vbmc-vm.sh add`).
 
-From then on, only Ironic powers the VM on and off. `vmctl.sh start/stop` should refuse a `provision: ironic` VM (or
+From then on, only Ironic powers the VM on and off. `vmctl.sh start/stop` should refuse a `provisioned: ironic` VM (or
 go through Ironic) so the two do not fight over its power state.
 
 Two VirtualBMC limits to deal with:
@@ -236,7 +238,7 @@ the desired and observed state) stay pure in Scala in the orchestrator.
 |---|---|
 | name, driver, driver_info (address, port, username, password) | `hostname`, `bmc` (password from the secret) |
 | boot_mode, root_device, ports (the `pxe` MAC) | config |
-| target state: `available` or `active` | `provision: ironic` (`active`) or an explicit `enroll-only` |
+| target state: `available` or `active` | `provisioned: ironic` (`active`) or an explicit `enroll-only` |
 | image (url, checksum) when `active` | `os` through the catalogue |
 | configdrive when `active` | rendered by Orphera: user-data, meta-data, network data for `nic0` and `nics` |
 
@@ -340,13 +342,16 @@ as it is, beside this one).
 - **D3.** Ironic's database is the database `ironic` on the lab Galera cluster.
 - **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to Galera by
   `orphera db load`, and maintained with `orphera bmc-port` (section 5a). Any VM name is allowed.
+- **D4 (in part).** A node is built through Ironic when its config has `provisioned: ironic`; with `provisioned`
+  absent it is built as now. `ConfigYaml` (`VmParams`), the MariaDB config tables and `orphera db load`/`export`
+  gain the field.
 
 ## Open decisions
 
 - **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24).
 - **D2.** Container images (Kolla 2025.1 from the tst21 registry) or distribution packages for Ironic.
-- **D4.** The field names in the config (`provision`, `pxe`, `bmc`, `boot_mode`), and whether `os:` changes meaning
-  with `provision: ironic` or a new field (`os_name:`) is used instead.
+- **D4 (rest).** The other field names (`pxe`, `bmc`, `boot_mode`), and whether `os:` changes meaning with
+  `provisioned: ironic` (a catalogue key instead of a file name) or a new field (`os_name:`) is used instead.
 - **D6.** The DL380p disk layout under Ironic: a bootable logical drive for the OS, or a separate boot device with
   all drives in HBA mode.
 - **D7.** Whether the Orphera agent bootstrap stays a separate step or goes into the configdrive later.
