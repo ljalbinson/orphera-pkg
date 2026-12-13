@@ -221,5 +221,5 @@ object AuthInterceptor:
               case Right(roles) =>
                 val names = roles.mkString(",")
                 p.refusalAny(roles, method) match
-                  case None      => Decision.Allow(s"$who as $names", Some(names))
+                  case None => Decision.Allow(s"$who as $names", Some(names))
                   case Some(why) => Decision.Refuse(s"$who as $names", why)

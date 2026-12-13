@@ -36,9 +36,9 @@ final case class KrbIdentity(
 trait TicketVerifier:
   def verify(token: Array[Byte]): Either[String, String]
 
-/** This node's Kerberos state (docs/KERBEROS-AUTHZ-DESIGN.md, step K4: the Scala
-  * agent does what the Go agent does in `krb.go`): how to check a ticket and
-  * how to find the caller's groups.
+/** This node's Kerberos state (docs/KERBEROS-AUTHZ-DESIGN.md, step K4: the
+  * Scala agent does what the Go agent does in `krb.go`): how to check a ticket
+  * and how to find the caller's groups.
   */
 final class Kerberos(
     val realm: String,
@@ -62,7 +62,10 @@ final class Kerberos(
             (),
             "not a GSS-API Kerberos token"
           )
-          principal <- verifier.verify(raw).left.map(w => s"ticket not accepted: $w")
+          principal <- verifier
+            .verify(raw)
+            .left
+            .map(w => s"ticket not accepted: $w")
           user <- Kerberos.userOf(principal, realm)
           gs <- groups
             .of(user)
@@ -106,8 +109,8 @@ object Kerberos:
       }
     }
 
-  /** A plain account name: no instance (so not `alice/admin`), nothing a command
-    * line or a path could take as something else.
+  /** A plain account name: no instance (so not `alice/admin`), nothing a
+    * command line or a path could take as something else.
     */
   private val AccountName = "[a-z_][a-z0-9_.-]{0,31}"
 
@@ -163,21 +166,22 @@ object Kerberos:
 
   /** The node's Kerberos state from the agent's environment: None when
     * `ORPHERA_KERBEROS` is unset or empty; `on` (or `log`) turns ticket
-    * checking on, and what a ticket is worth is the policy's `kerberos_mode`.
-    * A node that is asked for Kerberos and cannot do it does not start, rather
+    * checking on, and what a ticket is worth is the policy's `kerberos_mode`. A
+    * node that is asked for Kerberos and cannot do it does not start, rather
     * than running without what was asked for.
     */
   def fromEnv(env: String => Option[String]): Either[String, Option[Kerberos]] =
     env("ORPHERA_KERBEROS").filter(_.nonEmpty) match
-      case None                          => Right(None)
-      case Some("on") | Some("log")      =>
+      case None                     => Right(None)
+      case Some("on") | Some("log") =>
         val realm = env("ORPHERA_KERBEROS_REALM").getOrElse("")
         if !realm.matches("[A-Z0-9][A-Z0-9.-]{0,254}") then
           Left(
             "ORPHERA_KERBEROS is set but ORPHERA_KERBEROS_REALM is missing or not a realm name (for example LJALBINSON.COM)"
           )
         else
-          val keytab = env("ORPHERA_KEYTAB").filter(_.nonEmpty).getOrElse(DefaultKeytab)
+          val keytab =
+            env("ORPHERA_KEYTAB").filter(_.nonEmpty).getOrElse(DefaultKeytab)
           JgssVerifier
             .open(keytab)
             .map(v => Some(new Kerberos(realm, v, new GroupLookup(idGroups))))
@@ -194,7 +198,9 @@ object Kerberos:
       policyText: Option[String],
       k: Option[Kerberos]
   ): Option[String] =
-    policyText.flatMap(text => Policy.parse(text).toOption).filter(_.usesKerberos)
+    policyText
+      .flatMap(text => Policy.parse(text).toOption)
+      .filter(_.usesKerberos)
       .flatMap { p =>
         k match
           case None =>
@@ -227,7 +233,9 @@ final class JgssVerifier(subject: Subject) extends TicketVerifier:
           try
             context.acceptSecContext(token, 0, token.length)
             if !context.isEstablished then
-              throw new IllegalStateException("the ticket did not establish a context")
+              throw new IllegalStateException(
+                "the ticket did not establish a context"
+              )
             context.getSrcName.toString
           finally context.dispose()
       )
@@ -267,7 +275,8 @@ object JgssVerifier:
                 )
               )
             )
-        val context = new LoginContext("orphera-agent", null, null, configuration)
+        val context =
+          new LoginContext("orphera-agent", null, null, configuration)
         context.login()
         new JgssVerifier(context.getSubject)
       }.toEither.left.map(e =>

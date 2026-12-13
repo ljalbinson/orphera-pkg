@@ -242,8 +242,8 @@ object AgentGuardCheck:
         |""".stripMargin
 
   private def krbToken(payload: List[Int]): Array[Byte] =
-    val oid = List(0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02,
-      0x02)
+    val oid =
+      List(0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02)
     val body = oid ++ List(0x01, 0x00) ++ payload
     (0x60 :: body.length :: body).map(_.toByte).toArray
 
@@ -341,7 +341,9 @@ object AgentGuardCheck:
       "a good ticket names the principal, the user and the groups",
       krb(Right("alice@R.COM"), List("orphera-viewers"))
         .identify(Some(good64)) ==
-        Right(Some(KrbIdentity("alice@R.COM", "alice", List("orphera-viewers"))))
+        Right(
+          Some(KrbIdentity("alice@R.COM", "alice", List("orphera-viewers")))
+        )
     )
     check(
       "a ticket that is not base64, not a token, not verified or of another realm is not accepted",
@@ -356,10 +358,10 @@ object AgentGuardCheck:
         krb(Right("alice@OTHER.COM"), Nil).identify(Some(good64)).isLeft
     )
     check(
-      "the verifier is not asked about a call with no ticket or a bad token",
-      {
+      "the verifier is not asked about a call with no ticket or a bad token", {
         val v = new StubVerifier(Right("alice@R.COM"))
-        val k = new Kerberos("R.COM", v, new Kerberos.GroupLookup(_ => Right(Nil)))
+        val k =
+          new Kerberos("R.COM", v, new Kerberos.GroupLookup(_ => Right(Nil)))
         val _ = (k.identify(None), k.identify(Some("AAAA")))
         v.asked == 0
       }
@@ -416,7 +418,9 @@ object AgentGuardCheck:
         Kerberos.policyProblem(None, None).isEmpty &&
         Kerberos
           .policyProblem(
-            Some(krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")),
+            Some(
+              krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")
+            ),
             None
           )
           .isEmpty
@@ -469,8 +473,7 @@ object AgentGuardCheck:
             .contains("viewer")
       )
       check(
-        "a caller in two groups holds both roles, and may do what either may",
-        {
+        "a caller in two groups holds both roles, and may do what either may", {
           val d = decide(
             krbPolicy,
             caller(orch, ident("bob", "orphera-deployers")),
@@ -507,7 +510,11 @@ object AgentGuardCheck:
           decide(krbPolicy, caller(orch, ident("eve", "staff")), "GatherFacts")
         ).contains("eve has no role") &&
           why(
-            decide(krbPolicy, caller(orch, ident("eve", "staff")), "GatherFacts")
+            decide(
+              krbPolicy,
+              caller(orch, ident("eve", "staff")),
+              "GatherFacts"
+            )
           ).contains("orphera-viewers")
       )
       check(
@@ -517,7 +524,9 @@ object AgentGuardCheck:
             krbPolicy,
             caller(
               orch,
-              Some(KrbIdentity("ktest@OTHER.COM", "ktest", List("orphera-admins")))
+              Some(
+                KrbIdentity("ktest@OTHER.COM", "ktest", List("orphera-admins"))
+              )
             ),
             "GatherFacts"
           )
@@ -540,9 +549,9 @@ object AgentGuardCheck:
         ).contains("does not check tickets")
       )
       check(
-        "mode off: the ticket decides nothing, the certificate's role does",
-        {
-          val off = krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")
+        "mode off: the ticket decides nothing, the certificate's role does", {
+          val off =
+            krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")
           allowed(decide(off, caller(orch, viewer), "ExecuteCommand"))
         }
       )

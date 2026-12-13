@@ -84,7 +84,8 @@ object Main extends IOApp.Simple:
             .forPort(50051)
             .sslContext(sslContext)
             .addService(
-              ServerInterceptors.intercept(bound, new AuthInterceptor(token, kerberos = krb))
+              ServerInterceptors
+                .intercept(bound, new AuthInterceptor(token, kerberos = krb))
             )
             .resource[IO]
         }
