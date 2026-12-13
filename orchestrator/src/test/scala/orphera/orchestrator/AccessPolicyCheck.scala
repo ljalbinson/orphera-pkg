@@ -871,18 +871,22 @@ object AccessPolicyCheck:
       )
     )
     check(
-      "only a Go agent of 0.1.238 or later is given Kerberos",
+      "a Go agent of 0.1.238 or later and a Scala agent of 0.1.239 or later are given Kerberos",
       AccessPolicy.agentCanUseKerberos("0.1.238+go") &&
         AccessPolicy.agentCanUseKerberos("0.1.300+go") &&
         !AccessPolicy.agentCanUseKerberos("0.1.237+go") &&
-        !AccessPolicy.agentCanUseKerberos("0.1.300")
+        AccessPolicy.agentCanUseKerberos("0.1.239") &&
+        AccessPolicy.agentCanUseKerberos("0.1.300") &&
+        !AccessPolicy.agentCanUseKerberos("0.1.238")
     )
     check(
-      "the Scala agent refuses a Kerberos policy and says why",
+      "the shared policy parser reads a Kerberos policy (the Scala agent checks tickets since K4)",
       orphera.common.Policy
         .parse(tst0)
-        .left
-        .exists(m => m.contains("Kerberos") && m.contains("Go agent"))
+        .exists(p =>
+          p.usesKerberos && p.krbRealm == "R.COM" && p.krbGroups.nonEmpty
+        ),
+      orphera.common.Policy.parse(tst0).toString
     )
 
     if failures > 0 then

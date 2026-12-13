@@ -22,7 +22,8 @@ import orphera.common.{Auth, Operator, Policy}
 class AuthInterceptor(
     token: String,
     policyPath: Path = AuthInterceptor.PolicyPath,
-    revokedPath: Path = AuthInterceptor.RevokedPath
+    revokedPath: Path = AuthInterceptor.RevokedPath,
+    kerberos: Option[Kerberos] = None
 ) extends ServerInterceptor:
   override def interceptCall[ReqT, RespT](
       call: ServerCall[ReqT, RespT],
@@ -40,9 +41,22 @@ class AuthInterceptor(
       new ServerCall.Listener[ReqT] {}
     else
       val method = call.getMethodDescriptor.getBareMethodName
-      val decision = AuthInterceptor.decide(
-        AuthInterceptor.readPolicy(policyPath, revokedPath),
+      // The ticket is checked once, here: the JDK refuses an authenticator it
+      // has seen, and the handlers only read the roles from the header.
+      val (krb, krbErr) = kerberos
+        .map(_.identify(Option(headers.get(Auth.KerberosKey))))
+        .fold[(Option[KrbIdentity], Option[String])]((None, None))(r =>
+          (r.toOption.flatten, r.left.toOption)
+        )
+      val caller = AuthInterceptor.Caller(
         AuthInterceptor.peerCertificate(call.getAttributes),
+        krb,
+        krbErr,
+        kerberos.isDefined
+      )
+      val decision = AuthInterceptor.decideCaller(
+        AuthInterceptor.readPolicy(policyPath, revokedPath),
+        caller,
         method
       )
       decision match
@@ -100,13 +114,98 @@ object AuthInterceptor:
   def callerOf(attributes: Attributes): String =
     peerCertificate(attributes).fold("no client certificate")(Operator.describe)
 
-  /** Whether the call `method` (its bare name) may go ahead. */
+  /** Who made a call: the certificate its connection presented, and the
+    * Kerberos ticket it carried when this agent checks tickets (`krbSeen`):
+    * `krb` when one was sent and accepted, `krbErr` why one that was sent was
+    * not.
+    */
+  final case class Caller(
+      cert: Option[X509Certificate],
+      krb: Option[KrbIdentity] = None,
+      krbErr: Option[String] = None,
+      krbSeen: Boolean = false
+  ):
+    def who: String =
+      val base = cert.fold("no client certificate")(Operator.describe)
+      krbErr match
+        case Some(why) => s"$base krb=REJECTED($why)"
+        case None      => krb.fold(base)(k => s"$base ${k.describe}")
+
+  /** The roles `caller` holds on this node, or why it holds none. With Kerberos
+    * off (the default) it is the role in the certificate. In `accept` mode a
+    * call with a ticket takes its roles from the ticket's groups, and one
+    * without falls back to the certificate; a ticket that was sent and not
+    * accepted is refused and never falls back. In `required` mode there is no
+    * fallback at all. The same as the Go agent's `rolesOf`.
+    */
+  def rolesOf(
+      p: Policy,
+      revokedText: Option[String],
+      caller: Caller
+  ): Either[String, List[String]] =
+    caller.cert match
+      case None    => Left("no client certificate, so no role")
+      case Some(c) =>
+        val revoked = revokedText.map(Policy.parseRevoked).getOrElse(Set.empty)
+        if revoked.contains(Policy.serialOf(c)) then
+          Left("the client certificate has been revoked")
+        else if p.usesKerberos then
+          if !caller.krbSeen then
+            Left(
+              s"this node's access policy uses Kerberos (${p.krbMode}), but its agent does not check tickets " +
+                "(ORPHERA_KERBEROS is not on in /etc/orphera-agent/agent.env); every call is refused until it does or the policy changes"
+            )
+          else
+            (caller.krbErr, caller.krb) match
+              case (Some(why), _) =>
+                Left(s"the Kerberos ticket was not accepted ($why)")
+              case (None, Some(k)) =>
+                if !k.principal.endsWith("@" + p.krbRealm) then
+                  Left(
+                    s"the ticket's principal ${k.principal} is not in the policy's realm ${p.krbRealm}"
+                  )
+                else if revoked.contains(k.principal.toLowerCase) then
+                  Left(s"the principal ${k.principal} has been revoked")
+                else
+                  p.rolesForGroups(k.groups) match
+                    case Nil =>
+                      val listed = p.krbGroups.keys.toList.sorted.mkString(", ")
+                      Left(
+                        s"${k.user} has no role on this node (not in any of the groups $listed)"
+                      )
+                    case roles => Right(roles)
+              case (None, None) if p.krbMode == "required" =>
+                Left(
+                  "this node requires a Kerberos ticket and the call carried none (kinit, then ORPHERA_KERBEROS=1)"
+                )
+              case (None, None) => certRole(p, c)
+        else certRole(p, c)
+
+  private def certRole(
+      p: Policy,
+      c: X509Certificate
+  ): Either[String, List[String]] =
+    Policy.roleOf(c, p.defaultRole).map(List(_))
+
+  /** Whether the call `method` (its bare name) may go ahead, for a caller that
+    * has only a certificate.
+    */
   def decide(
       policy: Option[(String, Option[String])],
       cert: Option[X509Certificate],
       method: String
+  ): Decision = decideCaller(policy, Caller(cert), method)
+
+  /** Whether the call `method` may go ahead for `caller`. With several roles (a
+    * caller in several groups) it may when any role may; the `Allow` then
+    * carries the roles comma-separated.
+    */
+  def decideCaller(
+      policy: Option[(String, Option[String])],
+      caller: Caller,
+      method: String
   ): Decision =
-    val who = cert.fold("no client certificate")(Operator.describe)
+    val who = caller.who
     policy match
       case None                      => Decision.Allow(who)
       case Some((text, revokedText)) =>
@@ -117,22 +216,10 @@ object AuthInterceptor:
               s"this node's access policy cannot be read ($why); every call is refused until it is fixed"
             )
           case Right(p) =>
-            cert match
-              case None =>
-                Decision.Refuse(who, "no client certificate, so no role")
-              case Some(c) =>
-                val revoked =
-                  revokedText.map(Policy.parseRevoked).getOrElse(Set.empty)
-                if revoked.contains(Policy.serialOf(c)) then
-                  Decision.Refuse(
-                    who,
-                    "the client certificate has been revoked"
-                  )
-                else
-                  Policy.roleOf(c, p.defaultRole) match
-                    case Left(why)   => Decision.Refuse(who, why)
-                    case Right(role) =>
-                      p.refusal(role, method) match
-                        case None =>
-                          Decision.Allow(s"$who as $role", Some(role))
-                        case Some(why) => Decision.Refuse(s"$who as $role", why)
+            rolesOf(p, revokedText, caller) match
+              case Left(why)    => Decision.Refuse(who, why)
+              case Right(roles) =>
+                val names = roles.mkString(",")
+                p.refusalAny(roles, method) match
+                  case None      => Decision.Allow(s"$who as $names", Some(names))
+                  case Some(why) => Decision.Refuse(s"$who as $names", why)

@@ -2582,6 +2582,13 @@ object AgentTypedCheck:
         refused(Some("deployer"), s"$d/allowed2/x")
     )
     check(
+      "path limits: a caller with several roles may use what any of them may (comma-separated in the header)",
+      !refused(Some("deployer,admin"), "/etc/passwd") &&
+        !refused(Some("admin,deployer"), "/etc/passwd") &&
+        refused(Some("deployer,deployer"), "/etc/passwd") &&
+        !refused(Some("deployer,viewer"), s"$d/allowed/x")
+    )
+    check(
       "path limits: a role with no paths, and no role, are not limited",
       !refused(Some("admin"), "/etc/passwd") && !refused(None, "/etc/passwd")
     )

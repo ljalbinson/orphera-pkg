@@ -31,8 +31,37 @@ import scala.jdk.CollectionConverters.*
 final case class Policy(
     defaultRole: String,
     roles: Map[String, Set[String]],
-    paths: Map[String, List[String]] = Map.empty
+    paths: Map[String, List[String]] = Map.empty,
+    krbRealm: String = "",
+    krbMode: String = "",
+    krbGroups: Map[String, List[String]] = Map.empty
 ):
+
+  /** Whether tickets decide anything on this node (Kerberos mode `accept` or
+    * `required`; docs/KERBEROS-AUTHZ-DESIGN.md).
+    */
+  def usesKerberos: Boolean = krbMode == "accept" || krbMode == "required"
+
+  /** The roles the groups give: sorted, each once. */
+  def rolesForGroups(groups: List[String]): List[String] =
+    groups.flatMap(g => krbGroups.getOrElse(g, Nil)).distinct.sorted
+
+  /** Why none of `roles` may make the call `method`, or None when one may (a
+    * caller in several groups may do what any of its roles may).
+    */
+  def refusalAny(roles: List[String], method: String): Option[String] =
+    val reasons = roles.map(r => refusal(r, method))
+    if reasons.exists(_.isEmpty) then None
+    else Some(reasons.flatten.mkString("; "))
+
+  /** Why none of `roles` may use `path`, or None when one may, or when there
+    * are no roles (nobody to limit).
+    */
+  def pathRefusalAny(roles: List[String], path: String): Option[String] =
+    val reasons = roles.map(r => pathRefusal(r, path))
+    if reasons.forall(_.isDefined) && reasons.nonEmpty then
+      Some(reasons.flatten.mkString("; "))
+    else None
 
   /** Why `role` may not use `path` with a call that names a file, or None: the
     * role has no `paths`, or `path` is one of them or under one, after making
@@ -154,20 +183,44 @@ object Policy:
                     Left(s"role $name: the path $bad is not absolute")
                   case None =>
                     Right(p.copy(paths = p.paths + (name -> prefixes)))
-            case word :: _ if word.startsWith("kerberos_") =>
-              Left(
-                "this policy uses Kerberos, which this agent does not check (only the Go agent does: " +
-                  "docs/KERBEROS-AUTHZ-DESIGN.md); deploy the Go agent to this node, or put it on Kerberos mode off in access.yaml " +
-                  "and run orphera issue-policy again"
-              )
+            case "kerberos_realm" :: realm :: Nil if validRealm(realm) =>
+              Right(p.copy(krbRealm = realm))
+            case "kerberos_mode" :: mode :: Nil
+                if Set("off", "accept", "required").contains(mode) =>
+              Right(p.copy(krbMode = mode))
+            case "kerberos_group" :: group :: role :: Nil
+                if krbGroupName.matches(group) && Operator.validName(role) =>
+              if !p.roles.contains(role) then
+                Left(
+                  s"kerberos_group $group: the role $role is not defined above it"
+                )
+              else
+                val had = p.krbGroups.getOrElse(group, Nil)
+                Right(
+                  p.copy(krbGroups =
+                    p.krbGroups + (group -> (if had.contains(role) then had
+                                             else had :+ role))
+                  )
+                )
             case _ => Left(s"cannot read the policy line: $line")
         }
       }
       .flatMap(p =>
         if p.defaultRole.isEmpty then
           Left("the policy has no default_role line")
+        else if p.usesKerberos && p.krbRealm.isEmpty then
+          Left(s"kerberos_mode ${p.krbMode} needs a kerberos_realm line")
+        else if p.usesKerberos && p.krbGroups.isEmpty then
+          Left(
+            s"kerberos_mode ${p.krbMode} needs at least one kerberos_group line, or nobody has a role"
+          )
         else Right(p)
       )
+
+  private def validRealm(r: String): Boolean =
+    r.matches("[A-Z0-9][A-Z0-9.-]{0,254}")
+
+  private val krbGroupName = "[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}".r
 
   /** `path` made absolute, `..` resolved, and symbolic links followed (for a
     * file that does not exist yet, those in its directory).

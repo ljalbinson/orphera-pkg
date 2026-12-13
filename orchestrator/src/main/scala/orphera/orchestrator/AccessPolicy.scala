@@ -60,11 +60,12 @@ object AccessPolicy:
     */
   val MinScalaAgentForPaths = "0.1.218"
 
-  /** The first Go agent that reads the `kerberos_*` lines of a policy. The
-    * Scala agent does not check tickets (docs/KERBEROS-AUTHZ-DESIGN.md, K4), so
-    * a policy with Kerberos in it is not placed on one.
+  /** The first Go agent that reads the `kerberos_*` lines of a policy, and the
+    * first Scala agent (docs/KERBEROS-AUTHZ-DESIGN.md, K4). An older agent
+    * refuses every call under such a policy, so one is not placed on it.
     */
   val MinAgentForKerberos = "0.1.238"
+  val MinScalaAgentForKerberos = "0.1.239"
 
   /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
     * the mode for nodes not named below, and the nodes that are on `accept` or
@@ -676,13 +677,6 @@ object AccessPolicy:
         rolesOn(spec, node, groups, nodeNames, operator, krb).flatMap {
           case (name, roles) =>
             policyFor(spec, node, groups, nodeNames).toOption
-              // The roles only: this parser refuses kerberos_ lines, which
-              // the early check has already applied through the groups.
-              .map(
-                _.linesIterator
-                  .filterNot(_.startsWith("kerberos_"))
-                  .mkString("\n")
-              )
               .flatMap(text => Policy.parse(text).toOption)
               .flatMap { p =>
                 val perRole = roles
@@ -771,9 +765,13 @@ object AccessPolicy:
   def usesKerberos(policy: String): Boolean =
     policy.linesIterator.exists(_.startsWith("kerberos_"))
 
-  /** Only the Go agent, from `MinAgentForKerberos`, checks tickets. */
+  /** Whether this agent checks tickets: a Go agent from `MinAgentForKerberos`,
+    * a Scala agent from `MinScalaAgentForKerberos`.
+    */
   def agentCanUseKerberos(agentVersion: String): Boolean =
-    agentVersion.contains("+go") && atLeast(agentVersion, MinAgentForKerberos)
+    if agentVersion.contains("+go") then
+      atLeast(agentVersion, MinAgentForKerberos)
+    else atLeast(agentVersion, MinScalaAgentForKerberos)
 
   /** The first agent version that knows each operation added after the policy
     * itself. An agent that does not know an operation refuses the whole policy

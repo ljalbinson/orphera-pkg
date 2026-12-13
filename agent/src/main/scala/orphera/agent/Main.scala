@@ -20,20 +20,38 @@ object Main extends IOApp.Simple:
         IO.println(why) >>
           IO.raiseError(new RuntimeException("no usable ORPHERA_TOKEN"))
       case Right(token) =>
-        TlsFiles.policyProblem match
-          case Some(why) =>
-            IO.println(why) >> IO.raiseError(new RuntimeException(why))
-          case None => start(token)
+        val problem = TlsFiles.policyProblem
+        Kerberos.fromEnv(sys.env.get) match
+          case Left(why) =>
+            IO.println(s"Refusing to start: $why") >>
+              IO.raiseError(new RuntimeException(why))
+          case Right(krb) =>
+            problem
+              .orElse(
+                Kerberos.policyProblem(
+                  AuthInterceptor
+                    .readPolicy(
+                      AuthInterceptor.PolicyPath,
+                      AuthInterceptor.RevokedPath
+                    )
+                    .map(_._1),
+                  krb
+                )
+              ) match
+              case Some(why) =>
+                IO.println(why) >> IO.raiseError(new RuntimeException(why))
+              case None => start(token, krb)
 
-  private def start(token: String): IO[Unit] =
+  private def start(token: String, krb: Option[Kerberos]): IO[Unit] =
     TlsFiles.choose match
       case None =>
         IO.println(TlsFiles.Missing) >>
           IO.raiseError(new RuntimeException("no TLS certificate"))
-      case Some((certFile, keyFile)) => serve(token, certFile, keyFile)
+      case Some((certFile, keyFile)) => serve(token, krb, certFile, keyFile)
 
   private def serve(
       token: String,
+      krb: Option[Kerberos],
       certFile: java.io.File,
       keyFile: java.io.File
   ): IO[Unit] =
@@ -50,6 +68,8 @@ object Main extends IOApp.Simple:
       .build()
     val clientAuthNote = clientCa.fold("")(ca =>
       s"; client certificates required, signed by ${ca.getPath}"
+    ) + krb.fold("")(k =>
+      s"; Kerberos tickets for realm ${k.realm} are checked (what they allow is the policy's kerberos_mode)"
     )
 
     for
@@ -64,7 +84,7 @@ object Main extends IOApp.Simple:
             .forPort(50051)
             .sslContext(sslContext)
             .addService(
-              ServerInterceptors.intercept(bound, new AuthInterceptor(token))
+              ServerInterceptors.intercept(bound, new AuthInterceptor(token, kerberos = krb))
             )
             .resource[IO]
         }

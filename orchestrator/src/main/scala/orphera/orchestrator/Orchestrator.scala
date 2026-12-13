@@ -433,9 +433,10 @@ object Orchestrator:
                             AccessPolicy.agentCanUseKerberos(version)
                         )(
                           new RuntimeException(
-                            s"its agent is $version, which cannot check Kerberos tickets (only the Go agent " +
-                              s"${AccessPolicy.MinAgentForKerberos} or later can) and would refuse every call " +
-                              "under this policy: orphera deploy-agent first (built with make GOTAGS=krb in agent-go), " +
+                            s"its agent is $version, which cannot check Kerberos tickets (the Go agent " +
+                              s"${AccessPolicy.MinAgentForKerberos} or later can, built with make GOTAGS=krb, and the Scala agent " +
+                              s"${AccessPolicy.MinScalaAgentForKerberos} or later) and would refuse every call " +
+                              "under this policy: orphera deploy-agent first, " +
                               "or put this node on Kerberos mode off in access.yaml. Nothing was changed"
                           )
                         )

@@ -83,8 +83,8 @@ roles:
 revoked: []   # in quotes, e.g. ["1a2b3c", "mallory@LJALBINSON.COM"]
 
 # Kerberos (docs/KERBEROS-AUTHZ-DESIGN.md): the role a caller holds comes from its FreeIPA groups
-# (manifests/ipa_orphera_roles.scala makes them). Go agents only (0.1.238+go, built with GOTAGS=krb, with
-# ORPHERA_KERBEROS=on: utils/set-agent-kerberos.sh), on nodes that require client certificates.
+# (manifests/ipa_orphera_roles.scala makes them). Go agents (0.1.238+go, built with GOTAGS=krb) and Scala agents (0.1.239 or later), with
+# ORPHERA_KERBEROS=on (utils/set-agent-kerberos.sh), on nodes that require client certificates.
 # mode: off (a ticket decides nothing), accept (ticket or certificate), required (ticket only).
 # Not enabled here: remove the leading # to try it on one node.
 #kerberos:

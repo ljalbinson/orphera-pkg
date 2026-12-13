@@ -230,6 +230,344 @@ object AgentGuardCheck:
       )
       Files.deleteIfExists(dir)
 
+  // Kerberos (K4): the same cases as the Go agent's krb_policy_test.go.
+  private val krbPolicy =
+    testPolicy +
+      """kerberos_realm R.COM
+        |kerberos_mode accept
+        |kerberos_group orphera-viewers viewer
+        |kerberos_group orphera-deployers deployer
+        |kerberos_group orphera-deployers viewer
+        |kerberos_group orphera-admins admin
+        |""".stripMargin
+
+  private def krbToken(payload: List[Int]): Array[Byte] =
+    val oid = List(0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02,
+      0x02)
+    val body = oid ++ List(0x01, 0x00) ++ payload
+    (0x60 :: body.length :: body).map(_.toByte).toArray
+
+  private final class StubVerifier(answer: Either[String, String])
+      extends TicketVerifier:
+    var asked = 0
+    def verify(token: Array[Byte]): Either[String, String] =
+      asked += 1
+      answer
+
+  private def kerberosChecks(): Unit =
+    val parsed = Policy.parse(krbPolicy)
+    check(
+      "a policy with Kerberos lines parses (mode, realm, groups with several roles)",
+      parsed.exists(p =>
+        p.krbMode == "accept" && p.krbRealm == "R.COM" &&
+          p.krbGroups("orphera-deployers") == List("deployer", "viewer") &&
+          p.usesKerberos
+      ),
+      parsed.toString
+    )
+    check(
+      "a policy without Kerberos lines does not use it",
+      Policy.parse(testPolicy).exists(!_.usesKerberos)
+    )
+    check(
+      "bad Kerberos lines are refused: group for an undefined role, mode with no realm or no group, odd mode or realm",
+      List(
+        testPolicy + "kerberos_group g nosuch\n",
+        testPolicy + "kerberos_mode accept\nkerberos_group g viewer\n",
+        testPolicy + "kerberos_realm R.COM\nkerberos_mode required\n",
+        testPolicy + "kerberos_mode maybe\n",
+        testPolicy + "kerberos_realm r.com\n"
+      ).forall(t => Policy.parse(t).isLeft)
+    )
+    check(
+      "the roles of groups: sorted, each once",
+      parsed.exists(
+        _.rolesForGroups(List("orphera-admins", "orphera-deployers", "x")) ==
+          List("admin", "deployer", "viewer")
+      )
+    )
+
+    // Tokens and principals
+    check(
+      "a GSS-API Kerberos token is recognised, anything else is not",
+      Kerberos.isKrb5Token(krbToken(List(1, 2, 3, 4))) &&
+        !Kerberos.isKrb5Token(Array[Byte](1, 2, 3)) &&
+        !Kerberos.isKrb5Token(krbToken(List(1)).dropRight(1)) &&
+        !Kerberos.isKrb5Token(
+          krbToken(List(1, 2)).updated(3, 0x07.toByte)
+        )
+    )
+    check(
+      "a principal of the realm gives its account name; another realm, an instance or an odd name does not",
+      Kerberos.userOf("alice@R.COM", "R.COM") == Right("alice") &&
+        Kerberos.userOf("alice@OTHER.COM", "R.COM").isLeft &&
+        Kerberos.userOf("alice/admin@R.COM", "R.COM").isLeft &&
+        Kerberos.userOf("-x@R.COM", "R.COM").isLeft &&
+        Kerberos.userOf("Alice@R.COM", "R.COM").isLeft
+    )
+    var runs = 0
+    var clock = 0L
+    val lookup = new Kerberos.GroupLookup(
+      { u =>
+        runs += 1
+        Right(List(u, "staff"))
+      },
+      60000L,
+      () => clock
+    )
+    check(
+      "groups are looked up once a minute, not for every call, and only for a plain name",
+      lookup.of("alice") == Right(List("alice", "staff")) && {
+        clock = 59000L
+        lookup.of("alice").isRight && runs == 1
+      } && {
+        clock = 61000L
+        lookup.of("alice").isRight && runs == 2
+      } && lookup.of("a b").isLeft && lookup.of("-x").isLeft && runs == 2
+    )
+    def krb(answer: Either[String, String], groups: List[String]) =
+      new Kerberos(
+        "R.COM",
+        new StubVerifier(answer),
+        new Kerberos.GroupLookup(_ => Right(groups))
+      )
+    val good64 =
+      java.util.Base64.getEncoder.encodeToString(krbToken(List(1, 2, 3, 4)))
+    check(
+      "a call with no ticket has no identity",
+      krb(Right("alice@R.COM"), Nil).identify(None) == Right(None)
+    )
+    check(
+      "a good ticket names the principal, the user and the groups",
+      krb(Right("alice@R.COM"), List("orphera-viewers"))
+        .identify(Some(good64)) ==
+        Right(Some(KrbIdentity("alice@R.COM", "alice", List("orphera-viewers"))))
+    )
+    check(
+      "a ticket that is not base64, not a token, not verified or of another realm is not accepted",
+      krb(Right("alice@R.COM"), Nil).identify(Some("!!!")).isLeft &&
+        krb(Right("alice@R.COM"), Nil)
+          .identify(Some("AAAA"))
+          .isLeft &&
+        krb(Left("replay"), Nil)
+          .identify(Some(good64))
+          .left
+          .exists(_.contains("replay")) &&
+        krb(Right("alice@OTHER.COM"), Nil).identify(Some(good64)).isLeft
+    )
+    check(
+      "the verifier is not asked about a call with no ticket or a bad token",
+      {
+        val v = new StubVerifier(Right("alice@R.COM"))
+        val k = new Kerberos("R.COM", v, new Kerberos.GroupLookup(_ => Right(Nil)))
+        val _ = (k.identify(None), k.identify(Some("AAAA")))
+        v.asked == 0
+      }
+    )
+    check(
+      "the identity reads as krb=principal groups=a,b",
+      KrbIdentity("alice@R.COM", "alice", List("a", "b")).describe ==
+        "krb=alice@R.COM groups=a,b"
+    )
+
+    // The environment
+    def env(pairs: (String, String)*): String => Option[String] =
+      pairs.toMap.get
+    check(
+      "Kerberos is off with no ORPHERA_KERBEROS, and is an error with a bad value, no realm or an unreadable keytab",
+      Kerberos.fromEnv(env()) == Right(None) &&
+        Kerberos.fromEnv(env("ORPHERA_KERBEROS" -> "")) == Right(None) &&
+        Kerberos.fromEnv(env("ORPHERA_KERBEROS" -> "yes")).isLeft &&
+        Kerberos
+          .fromEnv(env("ORPHERA_KERBEROS" -> "on"))
+          .left
+          .exists(_.contains("ORPHERA_KERBEROS_REALM")) &&
+        Kerberos
+          .fromEnv(
+            env(
+              "ORPHERA_KERBEROS" -> "on",
+              "ORPHERA_KERBEROS_REALM" -> "R.COM",
+              "ORPHERA_KEYTAB" -> "/nonexistent/keytab"
+            )
+          )
+          .left
+          .exists(_.contains("cannot read the keytab"))
+    )
+    val someKrb = Some(krb(Right("alice@R.COM"), Nil))
+    check(
+      "the agent does not start when the policy uses Kerberos and the agent does not, or is for another realm",
+      Kerberos
+        .policyProblem(Some(krbPolicy), None)
+        .exists(_.contains("ORPHERA_KERBEROS is not on")) &&
+        Kerberos
+          .policyProblem(
+            Some(krbPolicy),
+            Some(
+              new Kerberos(
+                "OTHER.COM",
+                new StubVerifier(Left("x")),
+                new Kerberos.GroupLookup(_ => Right(Nil))
+              )
+            )
+          )
+          .exists(_.contains("OTHER.COM")) &&
+        Kerberos.policyProblem(Some(krbPolicy), someKrb).isEmpty &&
+        Kerberos.policyProblem(Some(testPolicy), None).isEmpty &&
+        Kerberos.policyProblem(None, None).isEmpty &&
+        Kerberos
+          .policyProblem(
+            Some(krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")),
+            None
+          )
+          .isEmpty
+    )
+
+    // The decision, for a caller with a certificate and a ticket
+    if !opensslInstalled then
+      println("openssl is not installed: skipped the Kerberos decision cases")
+    else
+      val dir = Files.createTempDirectory("agent-krb-check")
+      val orch = certFor(dir, "/CN=orphera-orchestrator@scala0")
+      val viewerCert = certFor(dir, "/CN=alice/OU=viewer")
+      check(
+        "the certificates for the Kerberos cases were made",
+        orch.isDefined && viewerCert.isDefined
+      )
+      def ident(user: String, groups: String*) =
+        Some(
+          KrbIdentity(s"$user@R.COM", user, groups.toList)
+        )
+      def caller(
+          cert: Option[java.security.cert.X509Certificate],
+          krbId: Option[KrbIdentity] = None,
+          err: Option[String] = None,
+          seen: Boolean = true
+      ) = AuthInterceptor.Caller(cert, krbId, err, seen)
+      def decide(
+          policy: String,
+          c: AuthInterceptor.Caller,
+          method: String,
+          revoked: String = ""
+      ) =
+        AuthInterceptor.decideCaller(Some((policy, Some(revoked))), c, method)
+      def allowed(d: AuthInterceptor.Decision) = d match
+        case AuthInterceptor.Decision.Allow(_, _) => true
+        case _                                    => false
+      def why(d: AuthInterceptor.Decision) = d match
+        case AuthInterceptor.Decision.Refuse(_, w) => w
+        case _                                     => ""
+      def roles(d: AuthInterceptor.Decision) = d match
+        case AuthInterceptor.Decision.Allow(_, r) => r
+        case _                                    => None
+      val viewer = ident("ktest", "ktest", "orphera-viewers")
+      check(
+        "accept: a ticket's groups give the role, not the certificate's (an admin certificate with a viewer ticket is a viewer)",
+        allowed(decide(krbPolicy, caller(orch, viewer), "GatherFacts")) &&
+          why(decide(krbPolicy, caller(orch, viewer), "ExecuteCommand"))
+            .contains("role 'viewer'") &&
+          roles(decide(krbPolicy, caller(orch, viewer), "GatherFacts"))
+            .contains("viewer")
+      )
+      check(
+        "a caller in two groups holds both roles, and may do what either may",
+        {
+          val d = decide(
+            krbPolicy,
+            caller(orch, ident("bob", "orphera-deployers")),
+            "CopyFile"
+          )
+          allowed(d) && roles(d).contains("deployer,viewer")
+        } &&
+          !allowed(
+            decide(
+              krbPolicy,
+              caller(orch, ident("bob", "orphera-deployers")),
+              "TriggerReboot"
+            )
+          )
+      )
+      check(
+        "accept: a call with no ticket keeps the certificate's role",
+        allowed(decide(krbPolicy, caller(orch), "ExecuteCommand")) &&
+          !allowed(decide(krbPolicy, caller(viewerCert), "ExecuteCommand"))
+      )
+      check(
+        "a ticket that was sent and not accepted is refused, even with an admin certificate",
+        why(
+          decide(
+            krbPolicy,
+            caller(orch, None, Some("ticket not accepted: replay")),
+            "GatherFacts"
+          )
+        ).contains("not accepted")
+      )
+      check(
+        "a ticket for a user in no listed group is refused and the groups named",
+        why(
+          decide(krbPolicy, caller(orch, ident("eve", "staff")), "GatherFacts")
+        ).contains("eve has no role") &&
+          why(
+            decide(krbPolicy, caller(orch, ident("eve", "staff")), "GatherFacts")
+          ).contains("orphera-viewers")
+      )
+      check(
+        "a principal of another realm is refused",
+        why(
+          decide(
+            krbPolicy,
+            caller(
+              orch,
+              Some(KrbIdentity("ktest@OTHER.COM", "ktest", List("orphera-admins")))
+            ),
+            "GatherFacts"
+          )
+        ).contains("not in the policy's realm")
+      )
+      check(
+        "required: a call with no ticket is refused, the certificate's role is not used",
+        why(
+          decide(
+            krbPolicy.replace("kerberos_mode accept", "kerberos_mode required"),
+            caller(orch),
+            "GatherFacts"
+          )
+        ).contains("requires a Kerberos ticket")
+      )
+      check(
+        "a policy that uses Kerberos on an agent that does not check tickets refuses every call",
+        why(
+          decide(krbPolicy, caller(orch, seen = false), "GatherFacts")
+        ).contains("does not check tickets")
+      )
+      check(
+        "mode off: the ticket decides nothing, the certificate's role does",
+        {
+          val off = krbPolicy.replace("kerberos_mode accept", "kerberos_mode off")
+          allowed(decide(off, caller(orch, viewer), "ExecuteCommand"))
+        }
+      )
+      check(
+        "a revoked principal is refused (case does not matter)",
+        why(
+          decide(
+            krbPolicy,
+            caller(orch, ident("ktest", "orphera-admins")),
+            "GatherFacts",
+            "# gone\nKtest@R.COM\n"
+          )
+        ).contains("has been revoked")
+      )
+      check(
+        "the caller is named with the principal and groups in the log",
+        caller(orch, viewer).who
+          .contains("krb=ktest@R.COM groups=ktest,orphera-viewers") &&
+          caller(orch, None, Some("replay")).who.contains(
+            "krb=REJECTED(replay)"
+          )
+      )
+      List("k.pem", "c.pem").foreach(f => Files.deleteIfExists(dir.resolve(f)))
+      Files.deleteIfExists(dir)
+
   private def opensslInstalled: Boolean =
     scala.util
       .Try {
@@ -249,6 +587,7 @@ object AgentGuardCheck:
     )
 
     policyChecks()
+    kerberosChecks()
 
     val dir = Files.createTempDirectory("agent-guard-check")
     val marker = dir.resolve("never-reboot")

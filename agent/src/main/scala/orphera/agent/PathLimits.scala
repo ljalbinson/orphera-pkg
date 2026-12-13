@@ -11,10 +11,11 @@ import io.grpc.{Metadata, Status}
 import orphera.common.Policy
 
 /** A role's `paths` (see `Policy`): the calls that name a file refuse a path
-  * outside them, with `PERMISSION_DENIED`. The role is the one the interceptor
-  * found in the caller's certificate and put in the request headers (a caller's
-  * own header of that name is removed first); a node with no policy, or a
-  * caller with no role, is not limited.
+  * outside them, with `PERMISSION_DENIED`. The roles are the ones the
+  * interceptor found (in the caller's certificate, or from its Kerberos groups)
+  * and put in the request headers, comma-separated (a caller's own header of
+  * that name is removed first), and a path is allowed when any of them allows
+  * it; a node with no policy, or a caller with no role, is not limited.
   */
 object PathLimits:
 
@@ -31,10 +32,11 @@ object PathLimits:
       revokedPath: Path = AuthInterceptor.RevokedPath
   ): Option[String] =
     for
-      role <- Option(headers.get(RoleKey))
+      header <- Option(headers.get(RoleKey))
+      roles = header.split(",").toList.filter(_.nonEmpty)
       (text, _) <- AuthInterceptor.readPolicy(policyPath, revokedPath)
       policy <- Policy.parse(text).toOption
-      why <- policy.pathRefusal(role, path)
+      why <- policy.pathRefusalAny(roles, path)
     yield why
 
   /** The call's failure when any of `paths` is refused: nothing is changed or

@@ -5,8 +5,8 @@
 # the named nodes and restarts them. An agent that is on checks the ticket a caller sends,
 # and names the caller (principal and groups) in its journal. What a ticket is worth is the
 # node's policy (orphera issue-policy, the kerberos section of access.yaml): with none, or
-# mode off, nothing is refused on it. The node needs an agent built with Kerberos support (make GOTAGS=krb in
-# agent-go) and a host keytab (an IPA client has /etc/krb5.keytab).
+# mode off, nothing is refused on it. The node needs a Go agent built with Kerberos support (make GOTAGS=krb in
+# agent-go) or a Scala agent of 0.1.239 or later, and a host keytab (an IPA client has /etc/krb5.keytab).
 #
 #   utils/set-agent-kerberos.sh --nodes tst0,tst1 --realm LJALBINSON.COM
 #   utils/set-agent-kerberos.sh --nodes tst0,tst1 --off
