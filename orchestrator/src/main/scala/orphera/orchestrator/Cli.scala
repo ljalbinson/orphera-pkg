@@ -1695,6 +1695,8 @@ object Cli:
       |                      writes the files as SQL on standard output, `export` reads
       |                      the database (SELECT only) and writes or compares it;
       |                      nothing is sent to a node (docs/MARIADB.md)
+      |  ironic-configdrive <vm> [--ssh-key FILE] — the configdrive (JSON) of a VM built
+      |                      through Ironic, for its deploy (docs/IRONIC-DESIGN.md)
       |  bmc-port          list | port <vm> | allocate <vm> | release <vm> | move <vm> <hv>
       |                    | check | import <hv> — the VirtualBMC port table of each
       |                      hypervisor (<config-dir>/bmc-ports/); changes the files for

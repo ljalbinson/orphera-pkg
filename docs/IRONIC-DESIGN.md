@@ -7,7 +7,8 @@ merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4: `manifests/i
 `test_ironic_host.sh` 26/26, a second apply changes nothing). Phase 2 (blank VMs and enrolment: `kvm_ironic_vm_define.scala`,
 `kvm_ironic_vm_teardown.scala`, `test_ironic_enroll.sh`, the test VMs irt0 and irt1) is built and tested on the lab
 (2026-12-14, `test_ironic_enroll.sh` 40/40: enrolment, manage and provide, power and boot device against libvirt, in
-UEFI and BIOS).
+UEFI and BIOS). Phase 3 (the deploy: `orphera ironic-configdrive`, dnsmasq's MAC list from the configs,
+`test_ironic_deploy.sh`) is written and waiting for its run on the lab.
 
 ## Summary
 
@@ -376,7 +377,25 @@ Each phase is a branch, tested on the lab and merged before the next one starts.
    `baremetal` CLI (just for this phase), `manage`, `provide`, power on and off through Ironic. Test: Ironic's power
    state agrees with libvirt; `bootdev pxe` then `disk` in UEFI and BIOS.
 3. **Deploy.** Deploy `rocky9` and `noble` to a blank VM with a configdrive; SSH up at the right address; `orphera
-   bootstrap`; one ordinary manifest applied. Undeploy and deploy again. Test: `manifests/test_ironic.sh`.
+   bootstrap`; one ordinary manifest applied. Undeploy and deploy again. Test: `manifests/test_ironic_deploy.sh`.
+   As built:
+   - `ironic_host.scala` writes `/etc/ironic-dnsmasq/hosts.d/orphera`, one `<pxe mac>,<vm>` line for each config
+     with `provisioned: ironic`, so dnsmasq answers exactly those machines. It is rewritten on every apply from the
+     configs; dnsmasq rereads the directory when it changes.
+   - `orphera ironic-configdrive <vm>` prints the configdrive as the JSON Ironic takes with a deploy, and Ironic
+     builds the ISO. `meta_data`: name, FQDN, the public key. `user_data`: cloud-config with `localadmin` (sudo,
+     the key, password locked, no `chpasswd`, no SSH password login), `/etc/hosts`, the apt timers off as in the
+     provision playbooks. `network_data`: nic0 by MAC with its address, netmask, default route and the two DNS
+     servers; `nics:` with an address get it, without a route. The provisioning NIC is not listed, so the
+     installed OS leaves it unconfigured. The key is the one the provision playbooks use (`--ssh-key`, else
+     `ORPHERA_SSH_PUBKEY_PATH`, else `~/.ssh/id_ed25519.pub`, else `id_rsa.pub`).
+   - The image is given to Ironic as `instance_info.image_source` on iro0's HTTP server, with
+     `image_os_hash_algo: sha256` and the catalogue's checksum, which Ironic's agent checks after download.
+   - The test checks the conductor's image has an ISO tool, then per VM: enrolled and available, a deploy with a
+     wrong checksum failing with a checksum error (asserted; `SKIP_BAD_CHECKSUM=1` skips it), the deploy, SSH,
+     hostname, OS, firmware, nic0's address and none on 10.10.4.0/24, the password locked, `orphera bootstrap`,
+     `orphera run`, `gen_set_dns.scala`, undeploy (libvirt shows the domain shut off), a second deploy giving a
+     fresh disk, and bootstrap again. It leaves the VMs deployed unless `CLEANUP=1`.
 4. **Apply kinds.** `ironic_node` and `ironic_image` (Go agent first), replacing the CLI of phase 2; check mode;
    drift report on a changed `os:`; the redeploy and delete flags.
 5. **The DL380p.** iLO IPMI, VLAN 104 on the switch port, the boot-mode and disk decisions, inspection, deploy.

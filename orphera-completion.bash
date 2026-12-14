@@ -116,7 +116,7 @@ _orphera_completions() {
   local verbs="install remove autoremove dist-upgrade copy write-file network-apply reboot shutdown uptime whoami thread-info run run-local
     apply playbook cluster-playbook deploy-agent bootstrap issue-certs issue-policy policy-info issue-client-cert teardown fetch facts
     version cert-info log-summary audit-log pipeline secrets show-config validate-schemas db slim-catalogue
-    zfs-backup-sets nodes init-ca os10 ilo bmc-port help"
+    zfs-backup-sets nodes init-ca os10 ilo bmc-port ironic-configdrive help"
 
   # Flags common to most verbs that take --nodes
   local nodes_flag="--nodes"
@@ -361,6 +361,21 @@ _orphera_completions() {
 
     zfs-backup-sets)
       _orphera_zfs_backup_sets_complete "$prev" "$cur"
+      ;;
+
+    ironic-configdrive)
+      # <vm>: the configs with provisioned: ironic
+      local cfg="${_ORPHERA_CFG:-${ORPHERA_CONFIG_DIR:-config}}" names=""
+      cfg="${cfg#file://}"
+      if [[ "$cur" == -* ]]; then
+        COMPREPLY=($(compgen -W "--ssh-key" -- "$cur"))
+      elif [ "${words[cword-1]}" = --ssh-key ]; then
+        COMPREPLY=($(compgen -f -- "$cur"))
+      else
+        case "$cfg" in *://*) cfg="" ;; esac
+        [ -n "$cfg" ] && names=$(grep -l '^  provisioned: *ironic' "$cfg"/*.yaml 2>/dev/null | sed 's#.*/##; s#\.yaml$##')
+        COMPREPLY=($(compgen -W "$names" -- "$cur"))
+      fi
       ;;
 
     bmc-port)

@@ -61,6 +61,8 @@ object Main extends IOApp:
         IO.blocking(DbTool.run(rest))
           .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)
       // Its exit code as it is: 2 for a usage error, as its help says.
+      case "ironic-configdrive" :: rest =>
+        IO.blocking(IronicConfigDrive.run(rest)).map(ExitCode(_))
       case "bmc-port" :: rest =>
         IO.blocking(BmcPortTool.run(rest)).map(ExitCode(_))
       case "zfs-backup-sets" :: rest =>
