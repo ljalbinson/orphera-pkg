@@ -295,6 +295,8 @@ object ironic_host extends OrpheraApply:
        |
        |[pxe]
        |tftp_root = $tftpRoot
+       |# The default, /tftpboot/master_images, is outside the conductor's mounts, and its user cannot create it.
+       |tftp_master_path = $tftpRoot/master_images
        |tftp_server = $provIp
        |
        |[service_catalog]

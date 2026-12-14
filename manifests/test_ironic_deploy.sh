@@ -104,8 +104,9 @@ ssh_wait() {  # ssh_wait <host> <seconds>
 }
 
 # Ironic builds the configdrive ISO from the JSON given with the deploy; the conductor's image needs an ISO tool.
-OUT=$(on_node iro0 "sudo podman exec ironic-conductor sh -c 'command -v genisoimage || command -v mkisofs || command -v xorrisofs' || echo no-iso-tool")
-assert_absent "the conductor's image can build a configdrive ISO" "no-iso-tool" "$OUT"
+# (The markers asserted on are printed by the command and do not appear in its text, which the output repeats.)
+OUT=$(on_node iro0 "sudo podman exec ironic-conductor sh -c 'echo iso-tool=\$(command -v genisoimage || command -v mkisofs || command -v xorrisofs)'")
+assert_contains "the conductor's image can build a configdrive ISO" "iso-tool=/" "$OUT"
 
 OUT=$(on_node iro0 "cat /etc/ironic-dnsmasq/hosts.d/orphera")
 for vm in $VMS; do
@@ -180,7 +181,7 @@ for vm in $VMS; do
   if orphera bootstrap --ssh-user localadmin --nodes "$vm" --forget-host-key >/tmp/ironic-bootstrap.$$ 2>&1; then pass "orphera bootstrap installs the agent on $vm"
   else fail "orphera bootstrap installs the agent on $vm" "$(tail -20 /tmp/ironic-bootstrap.$$)"; fi
   rm -f /tmp/ironic-bootstrap.$$
-  assert_contains "orphera run reaches $vm" "agent-ok" "$(on_node "$vm" "echo agent-ok")"
+  assert_contains "orphera run reaches $vm" "agent-ok" "$(on_node "$vm" "printf 'agent-%s\n' ok")"
   if OUT=$(orphera cluster-playbook gen_set_dns.scala --config "$f" 2>&1); then pass "an ordinary playbook (gen_set_dns.scala) runs on $vm"
   else fail "an ordinary playbook (gen_set_dns.scala) runs on $vm" "$(printf '%s\n' "$OUT" | tail -20)"; fi
 
@@ -198,7 +199,7 @@ for vm in $VMS; do
   if orphera bootstrap --ssh-user localadmin --nodes "$vm" --forget-host-key >/tmp/ironic-bootstrap.$$ 2>&1; then pass "orphera bootstrap installs the agent on $vm again"
   else fail "orphera bootstrap installs the agent on $vm again" "$(tail -20 /tmp/ironic-bootstrap.$$)"; fi
   rm -f /tmp/ironic-bootstrap.$$
-  assert_contains "orphera run reaches $vm again" "agent-ok" "$(on_node "$vm" "echo agent-ok")"
+  assert_contains "orphera run reaches $vm again" "agent-ok" "$(on_node "$vm" "printf 'agent-%s\n' ok")"
 
   if [ -n "${CLEANUP:-}" ]; then
     undeploy "$vm"; wait_state "$vm" available 900 >/dev/null
