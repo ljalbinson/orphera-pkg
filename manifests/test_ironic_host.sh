@@ -46,10 +46,6 @@ assert_absent() {
   if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
 }
 
-PW=$(orphera secrets get ironic/api 2>/dev/null) || { log "cannot read the secret ironic/api"; exit 1; }
-# curl with the password on standard input, not on a command line where ps would show it
-api() { printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -H 'X-OpenStack-Ironic-API-Version: latest' "$@"; }
-
 DESCRIPTIONS="ironic_database.scala ironic_host.scala"
 if [ -z "${NO_APPLY:-}" ]; then
   log "install"
@@ -57,6 +53,11 @@ if [ -z "${NO_APPLY:-}" ]; then
     orphera apply "$d" || { log "FAIL: $d did not complete"; exit 1; }
   done
 fi
+
+# The secret is made by the first apply, so it is read after it.
+PW=$(orphera secrets get ironic/api 2>/dev/null) || { log "cannot read the secret ironic/api (apply ironic_host.scala first)"; exit 1; }
+# curl with the password on standard input, not on a command line where ps would show it
+api() { printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -H 'X-OpenStack-Ironic-API-Version: latest' "$@"; }
 
 for u in ironic-conductor ironic-api; do
   assert_contains "orphera-$u is active" "state=active" "$(run_on "echo state=\$(systemctl is-active orphera-$u)")"
