@@ -116,7 +116,7 @@ _orphera_completions() {
   local verbs="install remove autoremove dist-upgrade copy write-file network-apply reboot shutdown uptime whoami thread-info run run-local
     apply playbook cluster-playbook deploy-agent bootstrap issue-certs issue-policy policy-info issue-client-cert teardown fetch facts
     version cert-info log-summary audit-log pipeline secrets show-config validate-schemas db slim-catalogue
-    zfs-backup-sets nodes init-ca os10 ilo help"
+    zfs-backup-sets nodes init-ca os10 ilo bmc-port help"
 
   # Flags common to most verbs that take --nodes
   local nodes_flag="--nodes"
@@ -361,6 +361,37 @@ _orphera_completions() {
 
     zfs-backup-sets)
       _orphera_zfs_backup_sets_complete "$prev" "$cur"
+      ;;
+
+    bmc-port)
+      # <action>, then VM names (the config files) or hypervisors (the port tables in <config-dir>/bmc-ports/).
+      local cfg="${_ORPHERA_CFG:-${ORPHERA_CONFIG_DIR:-config}}" names=""
+      cfg="${cfg#file://}"
+      if [ "$cword" -eq 2 ]; then
+        COMPREPLY=($(compgen -W "list port allocate release move check import" -- "$cur"))
+      elif [[ "$cur" == -* ]]; then
+        case "${words[2]}" in allocate|import) COMPREPLY=($(compgen -W "--range" -- "$cur")) ;; esac
+      else
+        case "$cfg" in *://*) cfg="" ;; esac
+        if [ -n "$cfg" ]; then
+          case "${words[2]}" in
+            port|allocate|release)
+              names=$(cd "$cfg" 2>/dev/null && for f in *.yaml; do [ -e "$f" ] && echo "${f%.yaml}"; done) ;;
+            move)
+              if [ "$cword" -eq 3 ]; then
+                names=$(cd "$cfg" 2>/dev/null && for f in *.yaml; do [ -e "$f" ] && echo "${f%.yaml}"; done)
+              else
+                names=$(cd "$cfg/bmc-ports" 2>/dev/null && for f in *.yaml; do [ -e "$f" ] && echo "${f%.yaml}"; done)
+              fi ;;
+            list|check)
+              names=$(cd "$cfg/bmc-ports" 2>/dev/null && for f in *.yaml; do [ -e "$f" ] && echo "${f%.yaml}"; done) ;;
+            import)
+              # the hypervisors the VM configs name
+              names=$(sed -n "s/^  hypervisor: *['\"]\{0,1\}\([A-Za-z0-9._-]*\).*/\1/p" "$cfg"/*.yaml 2>/dev/null | sort -u) ;;
+          esac
+        fi
+        COMPREPLY=($(compgen -W "$names" -- "$cur"))
+      fi
       ;;
 
     ilo)

@@ -3076,9 +3076,17 @@ Worth knowing:
   reboot); the scripts stay, and are the way to do several VMs in one command;
   `vbmc-vm.sh add|remove|start|stop|list|power|bootdev` gives each VM an IPMI endpoint through VirtualBMC
   (installed on the hypervisors by `manifests/virtualbmc.scala`, undone by `virtualbmc_teardown.scala`, checked by `test_virtualbmc.sh`):
-  the hypervisor's address, UDP port 6230 plus the VM's number, user `admin`, password in the secret `vbmc/password`. `vbmc-vm.sh
+  the hypervisor's address, the VM's UDP port from the port table of its hypervisor, user `admin`, password in the secret `vbmc/password`. `vbmc-vm.sh
   power tst17 off` and `ipmitool -I lanplus -H gs2.ljalbinson.com -p 6247 -U admin -E chassis power status` (password in
-  `IPMI_PASSWORD`) work the same way, and so does OpenStack Ironic's ipmi driver; power, reset and boot device only, no serial-over-LAN;
+  `IPMI_PASSWORD`) work the same way, and so does OpenStack Ironic's ipmi driver; power, reset and boot device only, no serial-over-LAN.
+  The port tables are `config/bmc-ports/<hypervisor>.yaml`, one per hypervisor, kept in git with `orphera bmc-port`:
+  `allocate <vm>` (the lowest free port of the VM's hypervisor, 6230-6999 by default), `release <vm>`, `move <vm> <hypervisor>`,
+  `list`, `port <vm>`, `check` (each table against the endpoints VirtualBMC runs and the configs; read-only) and `import <hypervisor>`
+  (a table from the endpoints running there now, ports unchanged). The actions that change a file leave it for you to commit and
+  refuse while it has uncommitted changes; `orphera validate-schemas` checks the tables (`schemas/bmc-ports.schema.json`, a port once
+  per hypervisor, a VM in one table, its config naming that hypervisor) and `orphera db load` copies them into the database
+  (`schemas/mariadb/003-bmc-ports.sql`). `vbmc-vm.sh add`, `power` and `bootdev` refuse a VM with no port; `add --all` adds every VM in
+  the tables. See docs/IRONIC-DESIGN.md, section 5a;
   `ilo.py status|on|off|shutdown|reset|soft-reset <ilo>...` powers a physical HPE ProLiant (DL385p and other iLO 4 servers) on and
   off, and resets it, through its iLO, with nothing to install (Python standard library, the iLO's Redfish API, or its older
   HP REST API on iLO 4 firmware that has no Redfish). `off` and `reset` are the hard ones (power cut, restart at once);

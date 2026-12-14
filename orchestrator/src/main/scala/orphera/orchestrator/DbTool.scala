@@ -29,6 +29,9 @@ object DbTool:
       |  orphera [-I <inventory>] [-c <config-dir>] db load [--replace] [--schemas <dir>] [<config-file>...]
       |  orphera [-I <inventory>] [-c <config-dir>] db export --from mariadb://<user>@<host>[:<port>]/<database> [--out <dir> [--force]] [--compare]
       |
+      |Both include the VirtualBMC port tables (<config-dir>/bmc-ports/, schemas/mariadb/003-bmc-ports.sql);
+      |load includes them only when no config files are named.
+      |
       |db load     the inventory and the configs as SQL on standard output, for `mariadb orphera`.
       |            They are checked first (as validate-schemas does) and nothing is written if there is
       |            an error. By default it only inserts, so loading twice fails and changes nothing;
@@ -142,7 +145,15 @@ object DbTool:
             .flatMap(DbLoad.config(ValidateSchemas.stem(path), _))
         yield inserts
       })
-    yield DbLoad.inventory(inventory) ++ configs.flatten
+      // The VirtualBMC port tables (config/bmc-ports/) refer to every VM
+      // config, so they are loaded only with all of them, after them.
+      ports <-
+        if files.nonEmpty then Right(Nil)
+        else
+          BmcPortTool
+            .readTables(configDir)
+            .map(ts => BmcPorts.inserts(ts.map(_._2)))
+    yield DbLoad.inventory(inventory) ++ configs.flatten ++ ports
 
   // ---- db export ---------------------------------------------------------------
 
@@ -214,7 +225,9 @@ object DbTool:
         paths.map(p => readYaml(p).map(doc => ValidateSchemas.stem(p) -> doc))
       )
       lines <- DbExport.compare(rows, inventory, configs)
-    yield lines
+      fileTables <- BmcPortTool.readTables(configDir)
+      dbTables <- BmcPorts.fromRows(rows)
+    yield lines ++ BmcPorts.compare(fileTables.map(_._2), dbTables)
 
   private def isEmptyDir(dir: Path): Boolean =
     !Files.exists(dir) ||
@@ -239,8 +252,23 @@ object DbTool:
     else
       for
         configs <- DbExport.configs(rows)
+        tables <- BmcPorts.fromRows(rows)
         _ <- Try {
           Files.createDirectories(out.resolve("config"))
+          if tables.nonEmpty then
+            Files.createDirectories(
+              out.resolve("config").resolve(BmcPorts.DirName)
+            )
+          tables.foreach(t =>
+            Files.writeString(
+              out
+                .resolve("config")
+                .resolve(BmcPorts.DirName)
+                .resolve(s"${t.hypervisor}.yaml"),
+              BmcPorts.render(t),
+              UTF_8
+            )
+          )
           Files.writeString(
             out.resolve("inventory.yaml"),
             DbExport.yamlText(DbDocuments.inventory(rows)),
@@ -256,4 +284,6 @@ object DbTool:
         }.toEither.left.map(e =>
           s"cannot write under $out: ${ValidateSchemas.message(e)}"
         )
-      yield println(s"wrote ${1 + configs.size} file(s) under $out")
+      yield println(
+        s"wrote ${1 + configs.size + tables.size} file(s) under $out"
+      )

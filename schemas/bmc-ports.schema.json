@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ljalbinson/orphera-pkg/main/schemas/bmc-ports.schema.json",
+  "title": "Orphera VirtualBMC port table",
+  "description": "The VirtualBMC (IPMI) ports in use on one hypervisor: config/bmc-ports/<hypervisor>.yaml. Kept by `orphera bmc-port` (docs/IRONIC-DESIGN.md, section 5a). The rules across files (a port once per hypervisor, a VM in one table only, the VM's config names this hypervisor) are checked by orphera validate-schemas and orphera db load.",
+  "type": "object",
+  "required": ["hypervisor", "range", "ports"],
+  "additionalProperties": false,
+  "properties": {
+    "hypervisor": {
+      "description": "The hypervisor, by inventory name; the file is named after it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+    },
+    "range": {
+      "description": "The first and last port that `orphera bmc-port allocate` may hand out on this hypervisor.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 1024, "maximum": 65535 }
+    },
+    "ports": {
+      "description": "One entry per VM that has an IPMI endpoint on this hypervisor.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["port", "node"],
+        "additionalProperties": false,
+        "properties": {
+          "port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
+          "node": {
+            "description": "The VM, by its config's hostname (config/<node>.yaml).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$"
+          }
+        }
+      }
+    }
+  }
+}

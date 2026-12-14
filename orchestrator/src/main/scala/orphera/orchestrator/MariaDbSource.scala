@@ -120,11 +120,15 @@ object MariaDbSource:
       )
 
   /** Every table of the database at `location`
-    * (`mariadb://<user>@<host>[:<port>]/<database>`), for `orphera db export`.
+    * (`mariadb://<user>@<host>[:<port>]/<database>`), for `orphera db export`,
+    * the VirtualBMC port tables of 003-bmc-ports.sql included.
     */
   def allRows(location: String): Either[String, DbDocuments.Rows] =
     parse(s"${location.stripSuffix("/")}/inventory").flatMap(target =>
-      fetch(target, DbDocuments.InventoryTables ++ DbDocuments.ConfigTables)
+      fetch(
+        target,
+        DbDocuments.InventoryTables ++ DbDocuments.ConfigTables ++ BmcPorts.DbTables
+      )
     )
 
   // ---- the registered reader ----------------------------------------------

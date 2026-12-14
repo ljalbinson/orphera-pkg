@@ -126,7 +126,14 @@ inventory does not depend on the cluster it describes.
 ```
 mariadb < schemas/mariadb/001-tables.sql      # the orphera database and its tables
 mariadb < schemas/mariadb/002-roles.sql       # roles orphera_reader and orphera_admin, no accounts
+mariadb < schemas/mariadb/003-bmc-ports.sql   # the VirtualBMC port tables (schema version 2)
 ```
+
+`003-bmc-ports.sql` adds `bmc_port_range` and `bmc_port`, the copy of `config/bmc-ports/<hypervisor>.yaml`
+(docs/IRONIC-DESIGN.md, section 5a), and a unique key on `vm_config (hostname, hypervisor)` for their foreign key. It can be
+run again safely. Run it on an existing database before the next `orphera db load --replace` and `orphera db export`, which
+now delete from and read those tables too. `db load` includes the tables only when it loads every config (no file names
+given), and inserts them after the configs.
 
 The accounts are made by hand, so that no password is in this repository. Generate one in the secret store and put it
 in the statement through the shell, not on a command line, where `ps` would show it:
