@@ -18,7 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/.." || exit 1
 . utils/vm-common.sh
 
-HOSTS=$(printf '%s' "${VBMC_HOSTS:-gs1,gs2,gs3,st0}" | tr ',' ' ')
+HOSTS=$(printf '%s' "${VBMC_HOSTS:-gs1,gs2,gs3,gs9,st0}" | tr ',' ' ')
 PASS=0
 FAIL=0
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }

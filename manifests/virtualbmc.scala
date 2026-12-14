@@ -7,7 +7,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // cycled and told to boot from the network with ordinary IPMI tools (ipmitool, and OpenStack Ironic's ipmi driver).
 // This installs the daemon; utils/vbmc-vm.sh makes, starts and removes the endpoint of each VM.
 //
-// What it does on each hypervisor (default gs1, gs2, gs3, st0; VBMC_HOSTS=gs2,gs3 chooses others):
+// What it does on each hypervisor (default gs1, gs2, gs3, gs9, st0; VBMC_HOSTS=gs2,gs3 chooses others):
 //   - packages: python3-venv, python3-libvirt (VirtualBMC needs the libvirt bindings; the venv uses the system
 //     ones), ipmitool
 //   - a virtualenv /opt/virtualbmc with `virtualbmc` from pip (VBMC_SPEC sets the requirement, default
@@ -31,7 +31,7 @@ object virtualbmc extends OrpheraClusterPlaybook:
     sys.env.get(name).map(_.trim).filter(_.nonEmpty).getOrElse(default)
 
   private val hosts: List[String] =
-    env("VBMC_HOSTS", "gs1,gs2,gs3,st0")
+    env("VBMC_HOSTS", "gs1,gs2,gs3,gs9,st0")
       .split(",")
       .map(_.trim)
       .filter(_.nonEmpty)

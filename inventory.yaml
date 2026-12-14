@@ -485,6 +485,13 @@ nodes:
     vars:
       cluster_ip: "10.10.1.72"
 
+  # iro0: the standalone Ironic host (manifests/ironic_host.scala, docs/IRONIC-DESIGN.md), Ubuntu 24.04 on gs9.
+  # cluster_ip is the lab address; the provisioning address 10.10.4.10 is in config/iro0.yaml.
+  - name: iro0
+    host: iro0.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.80"
+
   # FreeIPA on Rocky 9 (manifests/ipa_server.scala, ipa_replica.scala, ipa_client.scala): ipa0 is the server, ipa1 a
   # replica; the clients are listed in config/ipa-site.env.
   - name: ipa0
@@ -558,6 +565,8 @@ groups:
     members: [pg0, pg1, pg2]
   - name: openbao
     members: [bao0, bao1, bao2]
+  - name: ironic
+    members: [iro0]
   - name: ipa
     members: [ipa0, ipa1]
   - name: prod
@@ -577,4 +586,4 @@ groups:
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
       tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5,
-      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3, bao0, bao1, bao2]
+      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3, bao0, bao1, bao2, iro0]

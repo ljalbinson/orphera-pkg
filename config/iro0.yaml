@@ -1,0 +1,47 @@
+# iro0: the standalone Ironic host (docs/IRONIC-DESIGN.md, section 1; manifests/ironic_host.scala). Ubuntu 24.04 on
+# gs9, built the present way (no `provisioned:`). nic0 is on the lab network (br-net101, default route); the second
+# NIC is on the provisioning network, VLAN 104 (br-net104, 10.10.4.0/24), with its own routing table, so replies
+# to the provisioning network leave by it. dnsmasq, TFTP, the HTTP server and the API for the deploy ramdisk listen
+# there.
+params:
+  pre_basic_packages:
+  - qemu-guest-agent
+  basic_packages:
+  - htop
+  - tree
+  - etckeeper
+  - molly-guard
+  - iperf3
+  - fping
+  nic0:
+    nic: enp1s0
+    ipaddress: '10.10.1.80'
+    gateway: '10.10.1.1'
+    bridge: br-net101
+    netmask: '255.255.255.0'
+    table: 1
+    priority: 101
+    cidr: '10.10.1.0/24'
+    mtu: 1500
+  hypervisor: gs9
+  hostname: iro0
+  disk: '120'
+  dns1: '192.168.1.70'
+  memory: '8192'
+  os: noble-server-cloudimg-amd64.img
+  nics:
+  - nic: enp2s0
+    ipaddress: '10.10.4.10'
+    gateway: '10.10.4.1'
+    bridge: br-net104
+    netmask: '255.255.255.0'
+    table: 2
+    priority: 100
+    cidr: '10.10.4.0/24'
+    mtu: 1500
+  domainname: ljalbinson.com
+  host_type: host-passthrough
+  dns2: '192.168.1.71'
+  disks: []
+  cpu: '4'
+  pdisks: []
