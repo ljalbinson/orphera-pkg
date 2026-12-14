@@ -1,7 +1,8 @@
 # Orphera: standalone Ironic for VMs, then physical machines (design)
 
 Status: design. All decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; see "Decisions taken" at the
-end). D6 (the DL380p disk layout) is deferred to before phase 5. Nothing here is built.
+end). D6 (the DL380p disk layout) is deferred to before phase 5. Phase 0 (the port tables, section 5a) is written on the
+branch `bmc-ports`, not yet compiled or run on the lab; nothing else is built.
 
 ## Summary
 
@@ -177,13 +178,17 @@ Two VirtualBMC limits to deal with:
 ### 5a. VirtualBMC port tables (decision D5)
 
 Each hypervisor has a table of the VirtualBMC ports in use on it. **The table is a file in git**, as every other
-piece of Orphera data is, and `orphera db load` copies it into Galera like the inventory and configs. Nothing writes
-to the database directly.
+piece of Orphera data is, and `orphera db load` copies it into the Orphera database (docs/MARIADB.md) like the
+inventory and configs. Nothing writes to the database directly. (That database is the one the inventory copy is in: by
+docs/MARIADB.md, a separate server, not the Galera cluster, so that the inventory does not depend on the cluster it
+describes. Ironic's own database, D3, is on Galera.)
 
 **File:** `config/bmc-ports/<hypervisor>.yaml`, one per hypervisor in the `hypervisors` group:
 
 ```yaml
-# VirtualBMC ports on gs9. Maintained by `orphera bmc-port`; edit by hand only with care.
+# VirtualBMC (IPMI) ports on gs9: one endpoint per VM (utils/vbmc-vm.sh), and the
+# ipmi_port Ironic uses for that VM. Kept by `orphera bmc-port`; docs/IRONIC-DESIGN.md, section 5a.
+# yaml-language-server: $schema=../../schemas/bmc-ports.schema.json
 hypervisor: gs9
 range: [6230, 6999]
 ports:
@@ -193,25 +198,19 @@ ports:
     node: ironic-vm-a
 ```
 
-Rules, checked on every load and by `check`: a port is inside the range and used once per hypervisor; a node appears
-once across all the tables; the node has a `config/<node>.yaml` whose `hypervisor:` is this hypervisor (a VM moved by
-`move-vm.sh` must have its entry moved too, see below).
+Rules (`schemas/bmc-ports.schema.json`, then `BmcPorts.problems`), checked by `orphera validate-schemas` and
+`orphera db load` when they read every config, by `check`, and before any action writes a file: the range is ports from
+1024 up; a port is inside the range and used once per hypervisor; a node appears once across all the tables; the node
+has a VM config whose `hypervisor:` is this hypervisor; the hypervisor is in the inventory; the file is named after its
+hypervisor. (A VM moved by `move-vm.sh` must have its entry moved too, see below.)
 
-**Galera table** (`schemas/mariadb/`, beside the inventory and config tables), loaded by `orphera db load` and written
-back by `orphera db export`, and compared by `orphera db export --compare`:
-
-```sql
-CREATE TABLE bmc_port (
-  hypervisor VARCHAR(64) NOT NULL,
-  port       SMALLINT UNSIGNED NOT NULL,
-  node       VARCHAR(64) NOT NULL,
-  PRIMARY KEY (hypervisor, port),
-  UNIQUE KEY (node)
-);
-```
-
-The keys repeat the file rules, so a bad file cannot be loaded. The range is kept in a small `bmc_port_range` table
-(hypervisor, first, last).
+**Database tables** (`schemas/mariadb/003-bmc-ports.sql`, beside the inventory and config tables; schema version 2),
+loaded by `orphera db load` (after the configs, and only when every config is loaded), deleted first by `--replace`,
+written back by `orphera db export --out` and compared by `orphera db export --compare`:
+`bmc_port_range (hypervisor, first_port, last_port)` and `bmc_port (hypervisor, port, node)`. The keys repeat the file
+rules, so a bad file cannot be loaded: primary key (hypervisor, port), unique node, the hypervisor a node of the
+inventory, and (node, hypervisor) a VM config (a unique key on `vm_config (hostname, hypervisor)` is added for it).
+That a port is inside its range is checked by the loader, since a CHECK cannot look at another table.
 
 **Actions** (`orphera bmc-port ...`, run on the control host in orphera-pkg; they change the files, and you commit):
 
@@ -220,18 +219,21 @@ The keys repeat the file rules, so a bad file cannot be loaded. The range is kep
 | `allocate <vm>` | the lowest free port in the range of the VM's hypervisor; writes the entry. If the VM already has one, prints it and changes nothing |
 | `release <vm>` | removes the VM's entry |
 | `move <vm> <hypervisor>` | releases on the old hypervisor and allocates on the new one (for `move-vm.sh`) |
-| `list [hypervisor...]` | the tables, one line per port |
-| `check [hypervisor...]` | compares each table with what VirtualBMC actually runs on that hypervisor (`vbmc list`) and with the configs: entries with no endpoint, endpoints with no entry, a different port, a VM no longer on that hypervisor. Read-only; exit 1 on any difference |
-| `import <hypervisor>` | writes a table from the endpoints VirtualBMC runs there now: used once to bring in the existing `tstN` endpoints with their current ports, so none of them changes |
+| `list [hypervisor...]` | the tables, one line per port (tab-separated: hypervisor, port, VM) |
+| `port <vm>` | the VM's port alone on a line, for scripts; fails if it has none or its table is not its config's hypervisor |
+| `check [hypervisor...]` | compares each table with what VirtualBMC actually runs on that hypervisor (`vbmc list`, through `orphera run`) and with the configs: entries with no endpoint, endpoints with no entry, a different port, an endpoint that is not running, a VM no longer on that hypervisor. Read-only; exit 1 on any difference |
+| `import <hypervisor>` | writes a table from the endpoints VirtualBMC runs there now: used once to bring in the existing `tstN` endpoints with their current ports, so none of them changes. An endpoint whose VM config names another hypervisor, or that has no config, is left out and named. Refuses if the table exists |
 
-`allocate`, `release` and `move` refuse to run when the file has uncommitted changes, so that each change is one
-commit and two edits cannot be mixed. After the commit, `orphera db load` brings Galera up to date, as for any config
-change.
+`allocate`, `release`, `move` and `import` refuse to run when the file has uncommitted changes, so that each change is
+one commit and two edits cannot be mixed, and refuse a result that breaks the rules for that hypervisor. A hypervisor
+with no table gets one on its first `allocate`, with the range 6230-6999 or `--range FIRST-LAST`. After the commit,
+`orphera db load` brings the database up to date, as for any config change.
 
 **Who reads the table:**
 
-- `utils/vbmc-vm.sh` (`add`, `power`, `bootdev`) takes the port from the table instead of computing 6230 plus N, and
-  refuses a VM with no entry.
+- `utils/vbmc-vm.sh` (`add`, `power`, `bootdev`) takes the port from the table (`orphera bmc-port port`) instead of
+  computing 6230 plus N, and refuses a VM with no entry; `add --all` adds the VMs in the tables. `remove`, `start` and
+  `stop` need no port.
 - `kvm_ironic_vm_define.scala` refuses a VM with no entry, and creates the endpoint on that port.
 - The `ironic_node` apply kind takes `driver_info.ipmi_port` from the table. So `bmc.port` is **not** written in the
   node's config for a VM; the table is the one place it lives. (A physical server keeps `bmc.port`, normally 623,
@@ -240,7 +242,8 @@ change.
 
 A VM moved with `move-vm.sh` keeps working only if its endpoint moves too: `move-vm.sh` will call
 `orphera bmc-port move` and `vbmc-vm.sh add` on the new hypervisor when the VM has an entry, and print the files to
-commit.
+commit. Not in phase 0: until then, after a move run `orphera bmc-port move <vm> <hypervisor>`, commit, and
+`utils/vbmc-vm.sh add <vm>` by hand (and `remove` the old endpoint before the move).
 
 ### 6. Typed apply kinds
 
@@ -328,7 +331,7 @@ The same flow, with these differences:
 
 Each phase is a branch, tested on the lab and merged before the next one starts.
 
-0. **Port tables.** `config/bmc-ports/`, the Galera tables, `orphera bmc-port` with `import` of the existing
+0. **Port tables.** `config/bmc-ports/`, the database tables (003-bmc-ports.sql), `orphera bmc-port` with `import` of the existing
    endpoints, `vbmc-vm.sh` reading the table. Test: `import` then `check` reports no difference on every hypervisor;
    `allocate` and `release` round trip; a clash (a duplicate port, a node on two hypervisors) is refused on load,
    captured and asserted in the test.
@@ -357,7 +360,7 @@ as it is, beside this one).
 ## Decisions taken
 
 - **D3.** Ironic's database is the database `ironic` on the lab Galera cluster.
-- **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to Galera by
+- **D5.** VirtualBMC ports are kept in a table per hypervisor, in git (`config/bmc-ports/`), copied to the database by
   `orphera db load`, and maintained with `orphera bmc-port` (section 5a). Any VM name is allowed.
 - **D4.** A node is built through Ironic when its config has `provisioned: ironic`; with `provisioned: native` or
   the field absent, it is built as now. The other new fields are named `pxe`, `bmc` and `boot_mode`, as in section 3.

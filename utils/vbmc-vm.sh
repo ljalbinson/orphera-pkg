@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # IPMI control of VMs through VirtualBMC (installed on the hypervisors by manifests/virtualbmc.scala). Each VM gets
-# its own IPMI endpoint on its hypervisor: the hypervisor's address, UDP port 6230 plus the VM's number (tst17 is
-# 6247), user admin, the password in the secret `vbmc/password`. The hypervisor and the libvirt domain name come
-# from the VM's config/<vm>.yaml, as for start-vm.sh and stop-vm.sh.
+# its own IPMI endpoint on its hypervisor: the hypervisor's address, the UDP port of the VM in the port table of that
+# hypervisor (config/bmc-ports/<hypervisor>.yaml, kept by `orphera bmc-port`), user admin, the password in the secret
+# `vbmc/password`. The hypervisor and the libvirt domain name come from the VM's config/<vm>.yaml, as for start-vm.sh
+# and stop-vm.sh. A VM with no entry in the table is refused by add, power and bootdev: give it a port with
+# `orphera bmc-port allocate <vm>` and commit the file first.
 #
 #   utils/vbmc-vm.sh add tst17 tst18          # make the endpoint and start it (repeatable)
-#   utils/vbmc-vm.sh add --all                # every VM that has a config file with hypervisor: and hostname:
+#   utils/vbmc-vm.sh add --all                # every VM in the port tables
 #   utils/vbmc-vm.sh remove tst17
 #   utils/vbmc-vm.sh start tst17              # start / stop the endpoint (not the VM)
 #   utils/vbmc-vm.sh stop tst17
@@ -25,18 +27,18 @@
 set -uo pipefail
 . "$(dirname "$0")/vm-common.sh"
 
-BASE=6230
 USER_NAME=admin
 VBMC=/opt/virtualbmc/bin/vbmc
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-# port_of <vm name>  (tstN -> 6230+N)
+# port_of <vm name>  prints the VM's port from the port tables (`orphera bmc-port port`, which also checks that the
+# table is the one of the VM's hypervisor); returns 1, after saying why on stderr, if it has none.
 port_of() {
-  case "$1" in
-    tst[0-9]*) n=${1#tst}; case "$n" in *[!0-9]*) return 1 ;; esac; echo $((BASE + n)) ;;
-    *) return 1 ;;
-  esac
+  local p
+  p=$(orphera bmc-port port "$1") || return 1
+  case "$p" in ''|*[!0-9]*) echo "$1: unexpected port '$p' from orphera bmc-port" >&2; return 1 ;; esac
+  echo "$p"
 }
 
 # the host name of an inventory node
@@ -89,7 +91,7 @@ ipmi() {
   shift
   vm_lookup "$name" || return 1
   command -v ipmitool >/dev/null 2>&1 || { echo "ipmitool is not installed here (apt install ipmitool)" >&2; return 1; }
-  port=$(port_of "$vm") || { echo "$vm: no port rule for this name" >&2; return 1; }
+  port=$(port_of "$vm") || return 1
   host=$(node_host "$hv"); host=${host:-$hv}
   pw=$(orphera secrets get vbmc/password 2>/dev/null) || { echo "cannot read the secret vbmc/password (apply manifests/virtualbmc.scala)" >&2; return 1; }
   pw=${pw:0:16}   # IPMI 2.0 allows 20 bytes at most; the playbook uses the first 16 characters of the secret
@@ -107,17 +109,19 @@ case "$action" in
   add|remove|start|stop)
     names=("$@")
     if [ "${1:-}" = "--all" ]; then
-      names=()
-      dir=$(config_dir) || exit 1
-      for c in "$dir"/*.yaml; do
-        [ -f "$c" ] || continue
-        [ -n "$(config_value "$c" hypervisor)" ] && [ -n "$(config_value "$c" hostname)" ] && names+=("$c")
-      done
+      # every VM in the port tables: `orphera bmc-port list` prints <hypervisor> <port> <vm>, or - for no ports
+      listing=$(orphera bmc-port list) || exit 1
+      mapfile -t names < <(printf '%s\n' "$listing" | awk -F'\t' '$2 ~ /^[0-9]+$/ { print $3 }')
+      [ ${#names[@]} -gt 0 ] || { echo "the port tables have no VMs in them" >&2; exit 1; }
     fi
     [ ${#names[@]} -gt 0 ] || { usage; exit 2; }
     for arg in "${names[@]}"; do
       vm_lookup "$arg" || { failed="$failed $arg"; continue; }
-      port=$(port_of "$vm") || { echo "$vm: no port rule for this name (tstN only)" >&2; failed="$failed $vm"; continue; }
+      # Only add needs the port; remove, start and stop act on an endpoint that is already there.
+      port=0
+      if [ "$action" = add ]; then
+        port=$(port_of "$vm") || { failed="$failed $vm"; continue; }
+      fi
       vm_run "$hv" "$(remote_script "$action" "$vm" "$port")" 90
       vm_report "$vm" "$hv" || failed="$failed $vm"
     done ;;

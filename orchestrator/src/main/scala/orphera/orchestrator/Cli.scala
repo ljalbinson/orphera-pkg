@@ -1695,6 +1695,11 @@ object Cli:
       |                      writes the files as SQL on standard output, `export` reads
       |                      the database (SELECT only) and writes or compares it;
       |                      nothing is sent to a node (docs/MARIADB.md)
+      |  bmc-port          list | port <vm> | allocate <vm> | release <vm> | move <vm> <hv>
+      |                    | check | import <hv> — the VirtualBMC port table of each
+      |                      hypervisor (<config-dir>/bmc-ports/); changes the files for
+      |                      you to commit; check and import ask VirtualBMC through
+      |                      orphera run (docs/IRONIC-DESIGN.md, section 5a)
       |  zfs-backup-sets   [--pool P] [--keep N] [-v] [--delete [--yes]] [--input FILE]
       |                    — lists the KVM backup sets <pool>/kvm/<date>/<host> on this
       |                      machine's ZFS pools and marks all but the newest N as OLDER;

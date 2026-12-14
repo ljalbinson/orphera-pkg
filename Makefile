@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-manifests check-manifests-test check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-lab-power check-scan-vm-sizes gh-check
+.PHONY: all release rpm-if-available go-agent-if-available bump-patch _build_all clean test assembly pkg-stage deb rpm verify certs certs-clean fmt fmt-check fmt-manifests scripting lint fix cli-stage cli-deb cli-rpm cli-tar cli-package check-package install uninstall check-manifests check-manifests-test check-ilo check-os10 native-utils vmctl move-vm start-vm stop-vm reboot-vm list-vms galera-cold-start scan-vm-sizes check-native-utils check-vmctl check-move-vm check-vm-scripts check-galera-cold-start check-lab-power check-scan-vm-sizes check-vbmc-vm check-bmc-port gh-check
 
 VERSION_FILE := VERSION
 VERSION      := $(shell cat $(VERSION_FILE))
@@ -186,6 +186,14 @@ check-native-utils: check-vmctl check-move-vm check-vm-scripts check-galera-cold
 check-vmctl:
 	utils/test-vmctl.sh
 
+# utils/vbmc-vm.sh takes each VM's port from the port tables (orphera bmc-port), against a stand-in orphera.
+check-vbmc-vm:
+	utils/test-vbmc-vm.sh
+
+# orphera bmc-port end to end (the installed orphera, or ORPHERA=...) in a temporary git repository.
+check-bmc-port:
+	utils/test-bmc-port.sh
+
 # Runs utils/move-vm (make move-vm) and utils/move-vm.sh with the same arguments against a stand-in orphera and
 # checks they print the same, exit the same, send the same scripts to the hypervisors and leave the same config
 # file (no lab needed; about a minute, for the waits it includes).
@@ -342,7 +350,7 @@ clean:
 	rm -f orphera-agent_*_amd64.deb orphera-agent-*.rpm
 
 test:
-	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.SlimCatalogueCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck" "orchestrator/Test/runMain orphera.orchestrator.DbRoundTripCheck" "orchestrator/Test/runMain orphera.orchestrator.ZfsBackupSetsCheck" "orchestrator/Test/runMain orphera.orchestrator.TlsGroupsCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
+	sbt test "orchestrator/Test/runMain orphera.orchestrator.kolla.ContainerCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.ConfCheck" "orchestrator/Test/runMain orphera.orchestrator.conf.SlimCatalogueCheck" "orchestrator/Test/runMain orphera.orchestrator.SecretsCheck" "orchestrator/Test/runMain orphera.orchestrator.ThreadInfoCheck" "orchestrator/Test/runMain orphera.orchestrator.RunLocalCheck" "orchestrator/Test/runMain orphera.orchestrator.SiteFileCheck" "orchestrator/Test/runMain orphera.orchestrator.SchemaCheck" "orchestrator/Test/runMain orphera.orchestrator.DbRoundTripCheck" "orchestrator/Test/runMain orphera.orchestrator.ZfsBackupSetsCheck" "orchestrator/Test/runMain orphera.orchestrator.TlsGroupsCheck" "orchestrator/Test/runMain orphera.orchestrator.AuditLogCheck" "orchestrator/Test/runMain orphera.orchestrator.InventoryCheck" "orchestrator/Test/runMain orphera.orchestrator.TaskExecutorCheck" "orchestrator/Test/runMain orphera.orchestrator.RegistryCheck" "orchestrator/Test/runMain orphera.orchestrator.ScriptCheck" "orchestrator/Test/runMain orphera.orchestrator.ApplyCheck" "orchestrator/Test/runMain orphera.orchestrator.LocationsCheck" "orchestrator/Test/runMain orphera.orchestrator.InstallationCheck" "orchestrator/Test/runMain orphera.orchestrator.CaInitCheck" "orchestrator/Test/runMain orphera.orchestrator.OperatorCheck" "orchestrator/Test/runMain orphera.orchestrator.AccessPolicyCheck" "orchestrator/Test/runMain orphera.orchestrator.DbDocumentsCheck" "orchestrator/Test/runMain orphera.orchestrator.Os10Check" "orchestrator/Test/runMain orphera.orchestrator.IloCheck" "orchestrator/Test/runMain orphera.orchestrator.BmcPortsCheck" "agent/Test/runMain orphera.agent.AgentGuardCheck" "agent/Test/runMain orphera.agent.AgentTypedCheck"
 
 assembly:
 	sbt agent/assembly

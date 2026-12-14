@@ -55,6 +55,18 @@ eq "slim-catalogue is offered"        "$(o 'orphera sl')"                       
 eq "zfs-backup-sets is offered"       "$(o 'orphera zf')"                          "zfs-backup-sets"
 eq "db is offered"                    "$(o 'orphera d' | tr ' ' '\n' | grep -x db)" "db"
 
+# --- bmc-port: its actions, then VMs (the config files) or hypervisors (the port tables)
+mkdir -p "$tmp/cfg/bmc-ports"
+printf 'params:\n  hypervisor: gs9\n  hostname: tst30\n' > "$tmp/cfg/tst30.yaml"
+printf "params:\n  hypervisor: 'gs2'\n  hostname: tst17\n" > "$tmp/cfg/tst17.yaml"
+: > "$tmp/cfg/bmc-ports/gs9.yaml"
+has "bmc-port: its actions"           "$(o 'orphera bmc-port ')" list port allocate release move check import
+eq "bmc-port allocate: the VMs"       "$(ORPHERA_CONFIG_DIR=$tmp/cfg o 'orphera bmc-port allocate tst')" "tst17 tst30"
+eq "bmc-port allocate: --range"       "$(o 'orphera bmc-port allocate --r')"     "--range"
+eq "bmc-port check: the tables"       "$(ORPHERA_CONFIG_DIR=$tmp/cfg o 'orphera bmc-port check ')" "gs9"
+eq "bmc-port move: then a hypervisor" "$(ORPHERA_CONFIG_DIR=$tmp/cfg o 'orphera bmc-port move tst30 ')" "gs9"
+eq "bmc-port import: the hypervisors of the configs" "$(ORPHERA_CONFIG_DIR=$tmp/cfg o 'orphera bmc-port import ')" "gs2 gs9"
+
 eq "validate-schemas: --schemas"      "$(o 'orphera validate-schemas --sc')"       "--schemas"
 eq "validate-schemas: a directory"    "$(o 'orphera validate-schemas --schemas ')" "FILEDIR -d"
 eq "validate-schemas: config files"   "$(o 'orphera validate-schemas ')"           "FILEDIR @(yaml|yml)"

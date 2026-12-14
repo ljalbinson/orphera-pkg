@@ -127,6 +127,7 @@ object ValidateSchemas:
       vmSchema <- loadSchema(schemasDir, "vm-config.schema.json")
       dnsSchema <- loadSchema(schemasDir, "dns-config.schema.json")
       hvSchema <- loadSchema(schemasDir, "hypervisor-config.schema.json")
+      bmcSchema <- loadSchema(schemasDir, "bmc-ports.schema.json")
     yield
       val report = new Report
       val inventoryNames =
@@ -139,9 +140,11 @@ object ValidateSchemas:
         if files.nonEmpty then files
         else listConfigs(report, cfgDir)
       val seen = new Seen
+      val vmHypervisors = mutable.Map.empty[String, String]
       var checked = 0
       paths.foreach { path =>
         loadYaml(report, path).foreach { doc =>
+          BmcPorts.vmOf(doc).foreach((host, hv) => vmHypervisors(host) = hv)
           doc.asObject.flatMap(_("params")).flatMap(_.asObject) match
             case None =>
               report.error(path, "no top-level params: map")
@@ -173,7 +176,58 @@ object ValidateSchemas:
                 )
         }
       }
+      // The port tables refer to every VM config, so they are checked only
+      // when every config was read.
+      if files.isEmpty then
+        checked += checkBmcPorts(
+          report,
+          cfgDir,
+          bmcSchema,
+          vmHypervisors.toMap,
+          inventoryNames
+        )
       Outcome(report.lines.toList, report.errors, report.warnings, checked)
+
+  /** The VirtualBMC port tables in `<config-dir>/bmc-ports/`, if there are any:
+    * each against its schema, then the rules across the tables, the configs and
+    * the inventory (BmcPorts.problems). The number of files checked.
+    */
+  private def checkBmcPorts(
+      report: Report,
+      cfgDir: String,
+      schema: JsonSchema,
+      vmHypervisors: Map[String, String],
+      inventoryNames: Option[Set[String]]
+  ): Int =
+    val dir = Paths.get(cfgDir, BmcPorts.DirName)
+    if !Files.isDirectory(dir) then 0
+    else
+      val paths = listConfigs(report, dir.toString)
+      val tables = paths.flatMap { path =>
+        loadYaml(report, path).toList.flatMap { doc =>
+          if !checkSchema(report, path, doc, schema) then Nil
+          else
+            BmcPorts.fromJson(path, doc) match
+              case Left(why) =>
+                report.error(path, why)
+                Nil
+              case Right(t) => List((path, t))
+        }
+      }
+      val byHypervisor = tables.map((path, t) => t.hypervisor -> path).toMap
+      BmcPorts
+        .problems(
+          tables.map((path, t) => (stem(path), t)),
+          vmHypervisors,
+          inventoryNames
+        )
+        .foreach(p =>
+          report.error(
+            byHypervisor.getOrElse(p.hypervisor, dir.toString),
+            p.message
+          )
+        )
+      paths.size
 
   // ---- reading ----
 
