@@ -192,7 +192,7 @@ object IronicConfigDrive:
       |Exit code: 0 printed, 1 an error, 2 wrong usage.""".stripMargin
 
   def run(args: List[String]): Int =
-    val parsed = args match
+    val parsed: Either[Unit, (String, Option[String])] = args match
       case List(vm)                    => Right((vm, None))
       case List(vm, "--ssh-key", path) => Right((vm, Some(path)))
       case List("--ssh-key", path, vm) => Right((vm, Some(path)))
