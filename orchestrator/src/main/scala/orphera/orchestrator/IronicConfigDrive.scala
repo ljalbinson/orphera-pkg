@@ -20,7 +20,8 @@ import scala.util.Try
   *
   * The network is nic0 with its static address, default route and DNS servers,
   * and any `nics` with an address (no route); each matched by its MAC. The
-  * provisioning NIC is left out, so it is not configured.
+  * provisioning NIC is left out of it, and user_data removes the DHCP
+  * connection NetworkManager gives it on its own, so it has no address.
   *
   * `orphera ironic-configdrive <vm>` prints it.
   */
@@ -38,7 +39,12 @@ object IronicConfigDrive:
       if prefix <= 0 then 0L else (0xffffffffL << (32 - prefix)) & 0xffffffffL
     List(24, 16, 8, 0).map(s => ((bits >> s) & 0xff).toString).mkString(".")
 
-  def userData(vm: VmParams, user: String, sshKey: String): String =
+  def userData(
+      vm: VmParams,
+      user: String,
+      sshKey: String,
+      pxeMac: String
+  ): String =
     val fqdn = s"${vm.hostname}.${vm.domainname}"
     s"""#cloud-config
        |# Managed by Orphera: the configdrive of a VM built through Ironic (docs/IRONIC-DESIGN.md, section 7).
@@ -70,8 +76,22 @@ object IronicConfigDrive:
        |      // upgrades (they hold the dpkg lock and restart orphera-agent).
        |      APT::Periodic::Update-Package-Lists "0";
        |      APT::Periodic::Unattended-Upgrade "0";
+       |  # NetworkManager (Rocky) makes a DHCP connection for every NIC nobody configured, the provisioning NIC
+       |  # included, and dnsmasq on the Ironic host answers it. No such default connections from now on.
+       |  - path: /etc/NetworkManager/conf.d/90-orphera-no-auto-default.conf
+       |    content: |
+       |      [main]
+       |      no-auto-default=*
        |runcmd:
        |  - [ sh, -c, "command -v apt-get >/dev/null 2>&1 && systemctl mask --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service || true" ]
+       |  # The provisioning NIC ($pxeMac) stays without an address: remove the default connection NetworkManager
+       |  # gave it at first boot, before the file above was there (netplan, on Ubuntu, leaves it alone anyway).
+       |  - |
+       |    command -v nmcli >/dev/null 2>&1 || exit 0
+       |    dev=$$(ip -o link | grep -i "link/ether $pxeMac " | cut -d: -f2 | tr -d ' ')
+       |    [ -n "$$dev" ] || exit 0
+       |    conn=$$(nmcli -g GENERAL.CONNECTION device show "$$dev")
+       |    [ -z "$$conn" ] || nmcli connection delete "$$conn"
        |""".stripMargin
 
   def networkData(
@@ -144,6 +164,8 @@ object IronicConfigDrive:
         if vm.provisioned == "ironic" then Right(())
         else Left(s"${vm.hostname} does not have provisioned: ironic")
       nic0Mac <- vm.nic0.mac.toRight(s"${vm.hostname} has no nic0 mac:")
+      pxeMac <- vm.pxe.map(_.mac).toRight(s"${vm.hostname} has no pxe:")
+      _ <- plain("pxe mac", pxeMac)
       extraNics <- Try(vm.extraNics).toEither.left.map(ValidateSchemas.message)
       _ <- plain("hostname", vm.hostname)
       _ <- plain("domainname", vm.domainname)
@@ -161,7 +183,7 @@ object IronicConfigDrive:
         "hostname" -> Json.fromString(s"${vm.hostname}.${vm.domainname}"),
         "public_keys" -> Json.obj("orphera" -> Json.fromString(key))
       ),
-      "user_data" -> Json.fromString(userData(vm, user, key)),
+      "user_data" -> Json.fromString(userData(vm, user, key, pxeMac)),
       "network_data" -> networkData(vm, nic0Mac, extraNics)
     )
 

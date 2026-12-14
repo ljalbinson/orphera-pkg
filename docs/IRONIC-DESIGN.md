@@ -386,8 +386,10 @@ Each phase is a branch, tested on the lab and merged before the next one starts.
      builds the ISO. `meta_data`: name, FQDN, the public key. `user_data`: cloud-config with `localadmin` (sudo,
      the key, password locked, no `chpasswd`, no SSH password login), `/etc/hosts`, the apt timers off as in the
      provision playbooks. `network_data`: nic0 by MAC with its address, netmask, default route and the two DNS
-     servers; `nics:` with an address get it, without a route. The provisioning NIC is not listed, so the
-     installed OS leaves it unconfigured. The key is the one the provision playbooks use (`--ssh-key`, else
+     servers; `nics:` with an address get it, without a route. The provisioning NIC is not listed. Netplan
+     (Ubuntu) then leaves it alone, but NetworkManager (Rocky) gives it a DHCP connection of its own, which
+     dnsmasq answers (seen on irt0: 10.10.4.161). So `user_data` also writes `no-auto-default=*` for
+     NetworkManager and deletes the connection on the NIC with the pxe MAC at first boot. The key is the one the provision playbooks use (`--ssh-key`, else
      `ORPHERA_SSH_PUBKEY_PATH`, else `~/.ssh/id_ed25519.pub`, else `id_rsa.pub`).
    - The image is given to Ironic as `instance_info.image_source` on iro0's HTTP server, with
      `image_os_hash_algo: sha256` and the catalogue's checksum, which Ironic's agent checks after download.
