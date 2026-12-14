@@ -1,0 +1,6 @@
+# VirtualBMC (IPMI) ports on gs3: one endpoint per VM (utils/vbmc-vm.sh), and the
+# ipmi_port Ironic uses for that VM. Kept by `orphera bmc-port`; docs/IRONIC-DESIGN.md, section 5a.
+# yaml-language-server: $schema=../../schemas/bmc-ports.schema.json
+hypervisor: gs3
+range: [6230, 6999]
+ports: []
