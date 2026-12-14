@@ -358,6 +358,10 @@ nodes:
     never-reboot: true
     vars:
       cluster_ip: "192.168.1.76"
+      # gs9's address on iro0's network (br-net101): Ironic reaches the VirtualBMC endpoints of gs9's VMs here.
+      # Through gs9.ljalbinson.com (192.168.1.76) the IPMI replies leave by br-net101 from 10.10.1.11, and
+      # ipmitool drops replies from an address it did not send to.
+      bmc_address: "10.10.1.11"
 
   # tst42: throwaway VM for testing the Go agent's bootstrap.
   - name: tst42
@@ -492,6 +496,17 @@ nodes:
     vars:
       cluster_ip: "10.10.1.80"
 
+  # irt0 (UEFI, Rocky 9) and irt1 (BIOS, Ubuntu 24.04): test VMs built through Ironic (provisioned: ironic in their
+  # configs; docs/IRONIC-DESIGN.md, phases 2 and 3). Defined blank by manifests/kvm_ironic_vm_define.scala.
+  - name: irt0
+    host: irt0.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.81"
+  - name: irt1
+    host: irt1.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.1.82"
+
   # FreeIPA on Rocky 9 (manifests/ipa_server.scala, ipa_replica.scala, ipa_client.scala): ipa0 is the server, ipa1 a
   # replica; the clients are listed in config/ipa-site.env.
   - name: ipa0
@@ -567,6 +582,8 @@ groups:
     members: [bao0, bao1, bao2]
   - name: ironic
     members: [iro0]
+  - name: ironic-vms
+    members: [irt0, irt1]
   - name: ipa
     members: [ipa0, ipa1]
   - name: prod
@@ -586,4 +603,4 @@ groups:
       tst30, tst31, tst32, tst33, tst34, tst35, tst36, tst37, tst38, tst39,
       tst40, tst41, tst42, tst43, tst44, tst45, tst46, tst47, tst48, tst49,
       tst50, fs0, runner0, runner1, prod0, prod1, prod2, prod3, prod4, prod5,
-      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3, bao0, bao1, bao2, iro0]
+      lu0, lu1, lu2, lu3, kf0, kf1, kf2, pg0, pg1, pg2, ipa0, ipa1, ipa2, ipa3, bao0, bao1, bao2, iro0, irt0, irt1]

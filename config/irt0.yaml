@@ -1,0 +1,34 @@
+# irt0: a test VM built through Ironic (docs/IRONIC-DESIGN.md, phases 2 and 3), uefi firmware, rocky9 from
+# catalogues/os-images.yaml. Defined blank on gs9 by manifests/kvm_ironic_vm_define.scala; never provisioned from an
+# image. MACs by the rule of the design: 52:54:00 then the last three octets of the NIC's address in hex
+# (nic0 10.10.1.81, and 10.10.4.81 for the provisioning NIC, which gets its address from dnsmasq while deploying).
+params:
+  provisioned: ironic
+  boot_mode: uefi
+  pxe:
+    mac: '52:54:00:0a:04:51'
+    bridge: br-net104
+  nic0:
+    nic: enp2s0
+    mac: '52:54:00:0a:01:51'
+    ipaddress: '10.10.1.81'
+    gateway: '10.10.1.1'
+    bridge: br-net101
+    netmask: '255.255.255.0'
+    table: 1
+    priority: 101
+    cidr: '10.10.1.0/24'
+    mtu: 1500
+  hypervisor: gs9
+  hostname: irt0
+  disk: '32'
+  dns1: '192.168.1.70'
+  memory: '4096'
+  os: rocky9
+  nics: []
+  domainname: ljalbinson.com
+  host_type: host-passthrough
+  dns2: '192.168.1.71'
+  disks: []
+  cpu: '2'
+  pdisks: []

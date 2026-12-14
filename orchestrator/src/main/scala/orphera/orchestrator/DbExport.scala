@@ -37,7 +37,7 @@ object DbExport:
     "disks",
     "pre_basic_packages",
     "basic_packages"
-  )
+  ) ++ DbLoad.ProvisioningKeys
 
   /** The configs the rows hold, by file name without extension. */
   def configs(rows: DbDocuments.Rows): Either[String, List[(String, Json)]] =
@@ -145,7 +145,8 @@ object DbExport:
       "gateway" -> orNull(n, "gateway"),
       "mtu" -> whole(get(n, "mtu"), 1500),
       "table" -> whole(get(n, "table"), 0),
-      "priority" -> whole(get(n, "priority"), 0)
+      "priority" -> whole(get(n, "priority"), 0),
+      "mac" -> orNull(n, "mac")
     )
 
   private def canonVm(params: Json): Json =
@@ -174,6 +175,13 @@ object DbExport:
       "pre_basic_packages" -> Json.arr(listOf(params, "pre_basic_packages")*),
       "basic_packages" -> Json.arr(listOf(params, "basic_packages")*),
       "extensions" -> Json.obj(fields.filter(_._1.startsWith("x-"))*),
+      "provisioned" -> get(params, "provisioned")
+        .getOrElse(Json.fromString("native")),
+      "provisioning" -> Json.obj(
+        fields.filter((k, _) =>
+          DbLoad.ProvisioningKeys.contains(k) && k != "provisioned"
+        )*
+      ),
       "unstored" -> Json.obj(
         fields.filter((k, v) =>
           !VmKeys.contains(k) && !k.startsWith("x-") && !empty(v)

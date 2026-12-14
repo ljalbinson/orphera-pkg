@@ -24,6 +24,11 @@
       "type": "string",
       "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$"
     },
+    "mac": {
+      "description": "A unicast MAC address, lower case, colon-separated.",
+      "type": "string",
+      "pattern": "^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$"
+    },
     "positiveIntegerString": {
       "description": "A whole number, as a string.",
       "type": "string",
@@ -90,7 +95,11 @@
         },
         "mtu": { "type": "integer", "minimum": 576, "maximum": 9216, "default": 1500 },
         "table": { "$ref": "#/$defs/routing/properties/table" },
-        "priority": { "$ref": "#/$defs/routing/properties/priority" }
+        "priority": { "$ref": "#/$defs/routing/properties/priority" },
+        "mac": {
+          "description": "A fixed MAC address for this NIC (needed with provisioned: ironic, so that cloud-init matches the interface). Without it, libvirt chooses one.",
+          "$ref": "#/$defs/mac"
+        }
       }
     },
     "extraNic": {
@@ -192,8 +201,53 @@
           "description": "Installed by gen_packages after the dist-upgrade.",
           "$ref": "#/$defs/packages",
           "default": []
+        },
+        "provisioned": {
+          "description": "How the VM is built. Absent or native: from the image file named by os (kvm_*_vm_provision.scala). ironic: a blank VM (kvm_ironic_vm_define.scala) that Ironic deploys, and os is a key of catalogues/os-images.yaml (docs/IRONIC-DESIGN.md).",
+          "enum": ["native", "ironic"]
+        },
+        "boot_mode": {
+          "description": "With provisioned: ironic, the firmware: uefi (OVMF) or bios.",
+          "enum": ["uefi", "bios"]
+        },
+        "pxe": {
+          "description": "With provisioned: ironic, the provisioning NIC: the first NIC of the VM, on the provisioning network, which Ironic boots over the network.",
+          "type": "object",
+          "required": ["mac", "bridge"],
+          "additionalProperties": false,
+          "properties": {
+            "mac": { "$ref": "#/$defs/mac" },
+            "bridge": {
+              "description": "The Open vSwitch bridge of the provisioning network on the hypervisor (br-net104).",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "bmc": {
+          "description": "How Ironic controls the machine's power. A VM may leave it out: its hypervisor's VirtualBMC, the port from config/bmc-ports/, user admin, the secret vbmc/password.",
+          "type": "object",
+          "required": ["driver", "address"],
+          "additionalProperties": false,
+          "properties": {
+            "driver": { "enum": ["ipmi"] },
+            "address": { "type": "string", "minLength": 1 },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "username": { "type": "string", "minLength": 1 },
+            "password_secret": { "type": "string", "minLength": 1 }
+          }
+        },
+        "root_device": {
+          "description": "Ironic's root device hint: the disk the OS is written to.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": { "description": "Size in GiB.", "type": "integer", "minimum": 1 }
+          }
         }
-      }
+      },
+      "if": { "required": ["provisioned"], "properties": { "provisioned": { "const": "ironic" } } },
+      "then": { "required": ["boot_mode", "pxe"], "properties": { "nic0": { "required": ["mac"] } } }
     }
   }
 }

@@ -48,6 +48,11 @@
           "type": "string",
           "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
         },
+        "bmc_address": {
+          "description": "On a hypervisor: the address Ironic reaches its VirtualBMC endpoints on, the hypervisor's own address on the Ironic host's network, so that IPMI replies come back from the address they were sent to (docs/IRONIC-DESIGN.md, section 5a).",
+          "type": "string",
+          "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }]
+        },
         "ceph_role": {
           "description": "The node's role in the Ceph cluster.",
           "type": "string",

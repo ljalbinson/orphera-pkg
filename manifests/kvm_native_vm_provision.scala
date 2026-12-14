@@ -124,6 +124,16 @@ object kvm_native_vm_provision extends OrpheraClusterPlaybook:
         )
       case None => None
 
+  // A VM built through Ironic (`provisioned: ironic`) is defined blank by kvm_ironic_vm_define.scala and deployed
+  // by Ironic; making it from an image here would put a second OS on it behind Ironic's back.
+  config
+    .filter(_.provisioned == "ironic")
+    .foreach(p =>
+      throw new RuntimeException(
+        s"${p.hostname} has provisioned: ironic; it is defined by kvm_ironic_vm_define.scala and deployed by Ironic, not provisioned here"
+      )
+    )
+
   // NEW node, not yet in inventory.yaml — add it for real (host,
   // cluster_ip, and confirm the Orphera agent is actually reachable
   // there) before this playbook can run at all. Standing in for

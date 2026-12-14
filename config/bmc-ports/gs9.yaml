@@ -3,4 +3,8 @@
 # yaml-language-server: $schema=../../schemas/bmc-ports.schema.json
 hypervisor: gs9
 range: [6230, 6999]
-ports: []
+ports:
+  - port: 6230
+    node: irt0
+  - port: 6231
+    node: irt1
