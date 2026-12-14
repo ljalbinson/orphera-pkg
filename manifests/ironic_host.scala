@@ -424,7 +424,9 @@ object ironic_host extends OrpheraApply:
     val logDirectory = directory(logDir)
     val stateDirectory = directory(stateDir)
     val var0 = directory(varDir, mode = "0755")
-    val tmpDirectory = directory(s"$varDir/tmp", mode = "0755").after(var0)
+    // Kolla's start script for Ironic stops the container when its temporary directory is not mode 0700: it tries
+    // `sudo chmod 700`, which the image's sudo rules refuse.
+    val tmpDirectory = directory(s"$varDir/tmp", mode = "0700").after(var0)
     val http0 = directory(httpRoot, mode = "0755").after(var0)
     val tftp0 = directory(tftpRoot, mode = "0755").after(var0)
     val ipa0 = directory(ipaDir, mode = "0755").after(http0)
@@ -557,15 +559,21 @@ object ironic_host extends OrpheraApply:
       timeout = 180,
       hint = "see 'journalctl -xeu orphera-ironic-api' and " + logDir
     ).after(apiRunning)
-    // The conductor writes boot.ipxe when it starts; nginx serves it and the ramdisk.
+    // The conductor writes boot.ipxe when it starts, so this wait fails while the conductor does not run.
+    // (Two waits: alsoUrls would accept either URL.)
     val serving = waitForHttp(
-      "nginx serves boot.ipxe and the deploy ramdisk on the provisioning address",
+      "nginx serves boot.ipxe, which the conductor writes when it starts",
       s"$httpUrl/boot.ipxe",
+      contains = "#!ipxe",
       timeout = 180,
       hint =
-        "boot.ipxe is written by ironic-conductor; see 'journalctl -xeu orphera-ironic-conductor'",
-      alsoUrls = List(s"$httpUrl/ipa/ipa.kernel.sha256")
-    ).after(nginxRunning, conductorRunning, ipa)
+        "boot.ipxe is written by ironic-conductor; see 'journalctl -xeu orphera-ironic-conductor' and " + logDir
+    ).after(nginxRunning, conductorRunning)
+    val servingRamdisk = waitForHttp(
+      "nginx serves the deploy ramdisk",
+      s"$httpUrl/ipa/ipa.kernel.sha256",
+      timeout = 60
+    ).after(nginxRunning, ipa)
 
     tools ++ List(
       mirrorDir,
@@ -598,5 +606,6 @@ object ironic_host extends OrpheraApply:
       conductorRunning,
       apiRunning,
       answering,
-      serving
+      serving,
+      servingRamdisk
     )
