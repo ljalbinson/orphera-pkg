@@ -72,10 +72,19 @@ wait_field() {  # wait_field <node> <field> <value> <seconds>
   done
   echo "$v"; return 1
 }
+node_code() { printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -o /dev/null -w '%{http_code}' -H 'X-OpenStack-Ironic-API-Version: latest' "$API/v1/nodes/$1"; }
+# delete_node <node>: maintenance on, then DELETE until it is gone (a node is locked while the conductor works on it,
+# for example retrying IPMI, and DELETE is refused meanwhile). No power call: a node with a broken BMC would lock
+# itself again retrying it. Returns 1 if the node is still there after 3 minutes.
 delete_node() {
-  api PUT "/v1/nodes/$1/states/power" '{"target": "power off"}' >/dev/null
+  [ "$(node_code "$1")" = 404 ] && return 0
   api PATCH "/v1/nodes/$1" '[{"op": "replace", "path": "/maintenance", "value": true}]' >/dev/null
-  api DELETE "/v1/nodes/$1" >/dev/null
+  for _ in $(seq 1 36); do
+    api DELETE "/v1/nodes/$1" >/dev/null
+    [ "$(node_code "$1")" = 404 ] && return 0
+    sleep 5
+  done
+  return 1
 }
 # config_value under a block: cfg_sub <file> <block> <key>
 cfg_sub() { awk -v b="$2" -v k="$3" '$0 ~ "^  " b ":" { inb = 1; next } inb && /^  [^ ]/ { inb = 0 } inb && $1 == k ":" { gsub(/["\x27]/, "", $2); print $2; exit }' "$1"; }
@@ -107,7 +116,7 @@ for vm in $VMS; do
   assert_contains "$vm's VirtualBMC endpoint runs on port $port" "$vm running $port" "$OUT"
 
   # --- enroll, manage, provide
-  delete_node "$vm" 2>/dev/null
+  delete_node "$vm" || { fail "a leftover node $vm can be removed" "$(api GET "/v1/nodes/$vm")"; continue; }
   OUT=$(api POST /v1/nodes "{\"name\": \"$vm\", \"driver\": \"ipmi\", \"boot_interface\": \"ipxe\", \"deploy_interface\": \"direct\", \"driver_info\": {\"ipmi_address\": \"$bmc_host\", \"ipmi_port\": $port, \"ipmi_username\": \"admin\", \"ipmi_password\": \"$VBMC_PW\"}, \"properties\": {\"capabilities\": \"boot_mode:$mode\"}}")
   uuid=$(printf '%s' "$OUT" | json_field uuid)
   [ -n "$uuid" ] && pass "$vm is enrolled ($uuid)" || { fail "$vm is enrolled" "$OUT"; continue; }
@@ -134,7 +143,7 @@ for vm in $VMS; do
   done
   if [ "$state" = enroll ] && [ -n "$err" ]; then pass "a node with a wrong IPMI password is not managed (stays in enroll, with an error)"
   else fail "a node with a wrong IPMI password is not managed" "state $state, $err"; fi
-  delete_node "$vm-badpw"
+  delete_node "$vm-badpw" || fail "the node $vm-badpw is removed" "$(api GET "/v1/nodes/$vm-badpw")"
 
   # --- power, compared with libvirt
   api PUT "/v1/nodes/$vm/states/power" '{"target": "power on"}' >/dev/null
@@ -154,8 +163,7 @@ for vm in $VMS; do
   done
 
   if [ -z "${KEEP_NODES:-}" ]; then
-    delete_node "$vm"
-    assert_contains "$vm is removed from Ironic" "code=404" "$(printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -o /dev/null -w 'code=%{http_code}' "$API/v1/nodes/$vm")"
+    if delete_node "$vm"; then pass "$vm is removed from Ironic"; else fail "$vm is removed from Ironic" "$(api GET "/v1/nodes/$vm")"; fi
   fi
   assert_contains "$vm is left shut off" "shut off" "$(on_hv "$hv" "virsh --connect qemu:///system domstate $vm")"
 done
