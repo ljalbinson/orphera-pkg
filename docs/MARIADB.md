@@ -127,7 +127,13 @@ inventory does not depend on the cluster it describes.
 mariadb < schemas/mariadb/001-tables.sql      # the orphera database and its tables
 mariadb < schemas/mariadb/002-roles.sql       # roles orphera_reader and orphera_admin, no accounts
 mariadb < schemas/mariadb/003-bmc-ports.sql   # the VirtualBMC port tables (schema version 2)
+mariadb < schemas/mariadb/004-provisioning.sql # vm_config.provisioning (schema version 3)
 ```
+
+`004-provisioning.sql` adds `vm_config.provisioning`, a JSON column with the keys of a VM built through Ironic
+(`provisioned`, `boot_mode`, `pxe`, `bmc`, `root_device`, and nic0's `mac` as `nic0_mac`; docs/IRONIC-DESIGN.md).
+A new database gets it from `001-tables.sql`. It can be run again safely; run it on an existing database before the
+next `orphera db load --replace`.
 
 `003-bmc-ports.sql` adds `bmc_port_range` and `bmc_port`, the copy of `config/bmc-ports/<hypervisor>.yaml`
 (docs/IRONIC-DESIGN.md, section 5a), and a unique key on `vm_config (hostname, hypervisor)` for their foreign key. It can be

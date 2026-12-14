@@ -81,6 +81,8 @@ keycloak_tls.scala	1	typed kind designed but not built (x509 cert/CA); check or 
 keystone_single_node.scala	3	typed kind designed but not built (x509 cert/CA); check or wait against an API or an image; migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build.scala	2	typed kind designed but not built (apt repository / download); migration, image-derived config, join or bootstrap, test, report or demo
 kolla_build_teardown.scala	1	typed kind designed but not built (container+unit (absent)); migration, image-derived config, join or bootstrap, test, report or demo
+kvm_ironic_vm_define.scala	2	no typed kind yet: a libvirt domain defined blank (virt-install --print-xml, virsh define) and its VirtualBMC endpoint (each guarded by unless)
+kvm_ironic_vm_teardown.scala	1	no typed kind yet: a VirtualBMC endpoint, a libvirt domain and its disk removed (guarded by onlyIf)
 kvm_native_vm_provision.scala	4	guarded product helper, action or large script
 kvm_shutdown_all.scala	1	guarded product helper, action or large script
 kvm_start_all.scala	1	guarded product helper, action or large script

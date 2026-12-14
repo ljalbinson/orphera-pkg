@@ -205,6 +205,12 @@ object DbLoad:
 
   // ---- a config ----------------------------------------------------------------
 
+  /** The keys of a VM config kept in `vm_config.provisioning` (with nic0's
+    * `mac` as `nic0_mac`).
+    */
+  val ProvisioningKeys: List[String] =
+    List("provisioned", "boot_mode", "pxe", "bmc", "root_device")
+
   private def diskSize(entry: Json): Json =
     get(entry, "disk").getOrElse(entry)
 
@@ -242,6 +248,14 @@ object DbLoad:
         params.asObject.toList
           .flatMap(_.toList)
           .filter(_._1.startsWith("x-"))
+      // How the VM is built (docs/IRONIC-DESIGN.md): the keys of
+      // `ProvisioningKeys` and nic0's `mac`, as one JSON object; NULL for a VM
+      // that has none of them.
+      val provisioning =
+        params.asObject.toList
+          .flatMap(_.toList)
+          .filter((k, v) => ProvisioningKeys.contains(k) && !v.isNull) ++
+          get(nic0, "mac").map(m => "nic0_mac" -> m).toList
       for
         hypervisor <- required(params, "hypervisor", host)
         domain <- required(params, "domainname", host)
@@ -300,7 +314,9 @@ object DbLoad:
             "nic0_route_table" -> integer(nic0, "table", 0),
             "nic0_priority" -> integer(nic0, "priority", 0),
             "extensions" -> (if extensions.isEmpty then SqlNull
-                             else Text(stored(Json.obj(extensions*))))
+                             else Text(stored(Json.obj(extensions*)))),
+            "provisioning" -> (if provisioning.isEmpty then SqlNull
+                               else Text(stored(Json.obj(provisioning*))))
           )
         )
         val packages =

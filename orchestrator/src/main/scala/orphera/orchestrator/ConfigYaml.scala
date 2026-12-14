@@ -30,7 +30,26 @@ final case class Nic0(
     cidr: String = "",
     table: Int = 0,
     priority: Int = 0,
-    mtu: Int = 1500
+    mtu: Int = 1500,
+    // A fixed MAC (`mac:`), needed for a VM built through Ironic; None lets
+    // libvirt choose.
+    mac: Option[String] = None
+)
+
+/** The provisioning NIC of a VM built through Ironic (`pxe:`): its MAC and the
+  * bridge of the provisioning network on the hypervisor.
+  */
+final case class PxeNic(mac: String, bridge: String)
+
+/** How Ironic controls a machine's power (`bmc:`). A VM leaves it out and gets
+  * its hypervisor's VirtualBMC (docs/IRONIC-DESIGN.md, section 5a).
+  */
+final case class BmcParams(
+    driver: String,
+    address: String,
+    port: Option[Int],
+    username: Option[String],
+    passwordSecret: Option[String]
 )
 
 /** One additional NIC from the `nics:` list, in the same shape as nic0:
@@ -77,7 +96,14 @@ final case class VmParams(
     // as this project's other genuinely-unconfirmed pieces.
     nics: List[Json] = Nil,
     preBasicPackages: List[String] = Nil,
-    basicPackages: List[String] = Nil
+    basicPackages: List[String] = Nil,
+    // docs/IRONIC-DESIGN.md: "native" (absent) or "ironic"; with "ironic", `os`
+    // is a key of catalogues/os-images.yaml and the VM is defined blank.
+    provisioned: String = "native",
+    bootMode: Option[String] = None,
+    pxe: Option[PxeNic] = None,
+    bmc: Option[BmcParams] = None,
+    rootDeviceGb: Option[Int] = None
 ):
   /** The `nics:` entries as layer-2-only NICs, in order (index 0 is the second
     * NIC of the VM; nic0 is the first). An entry without `bridge` is an error,
@@ -136,6 +162,7 @@ object ConfigYaml:
       table <- c.getOrElse[Int]("table")(0)
       priority <- c.getOrElse[Int]("priority")(0)
       mtu <- c.getOrElse[Int]("mtu")(1500)
+      mac <- c.get[Option[String]]("mac")
     yield Nic0(
       nic,
       ipaddress,
@@ -145,8 +172,24 @@ object ConfigYaml:
       cidr,
       table,
       priority,
-      mtu
+      mtu,
+      mac.map(_.trim.toLowerCase).filter(_.nonEmpty)
     )
+
+  private def decodePxe(c: HCursor): Either[DecodingFailure, PxeNic] =
+    for
+      mac <- c.get[String]("mac")
+      bridge <- c.get[String]("bridge")
+    yield PxeNic(mac.trim.toLowerCase, bridge)
+
+  private def decodeBmc(c: HCursor): Either[DecodingFailure, BmcParams] =
+    for
+      driver <- c.get[String]("driver")
+      address <- c.get[String]("address")
+      port <- c.get[Option[Int]]("port")
+      username <- c.get[Option[String]]("username")
+      secret <- c.get[Option[String]]("password_secret")
+    yield BmcParams(driver, address, port, username, secret)
 
   /** `disks:`/`pdisks:` entries come in several shapes in real
     * kttb-virt-ansible files: a bare string or number (`- '64'`, `- 64`), or a
@@ -185,6 +228,28 @@ object ConfigYaml:
       nics <- c.getOrElse[List[Json]]("nics")(Nil)
       preBasicPackages <- c.getOrElse[List[String]]("pre_basic_packages")(Nil)
       basicPackages <- c.getOrElse[List[String]]("basic_packages")(Nil)
+      provisioned <- c.getOrElse[String]("provisioned")("native")
+      _ <-
+        if provisioned == "native" || provisioned == "ironic" then Right(())
+        else
+          Left(
+            DecodingFailure(
+              s"provisioned: must be native or ironic, not '$provisioned'",
+              c.downField("provisioned").history
+            )
+          )
+      bootMode <- c.get[Option[String]]("boot_mode")
+      pxe <- c.get[Option[Json]]("pxe").flatMap {
+        case Some(j) => decodePxe(j.hcursor).map(Some(_))
+        case None    => Right(None)
+      }
+      bmc <- c.get[Option[Json]]("bmc").flatMap {
+        case Some(j) => decodeBmc(j.hcursor).map(Some(_))
+        case None    => Right(None)
+      }
+      rootDeviceGb <- c.downField("root_device").get[Option[Int]]("size") match
+        case Left(_) if c.downField("root_device").focus.isEmpty => Right(None)
+        case other                                               => other
     yield VmParams(
       hypervisor,
       hostname,
@@ -201,7 +266,12 @@ object ConfigYaml:
       pdisks,
       nics,
       preBasicPackages,
-      basicPackages
+      basicPackages,
+      provisioned,
+      bootMode,
+      pxe,
+      bmc,
+      rootDeviceGb
     )
 
   def load(path: String): Either[String, VmParams] =

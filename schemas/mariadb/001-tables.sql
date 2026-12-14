@@ -104,6 +104,10 @@ CREATE TABLE vm_config (
   nic0_priority   INT UNSIGNED NOT NULL DEFAULT 0,
   -- Keys beginning "x-" in params, as a JSON object; NULL if there are none.
   extensions      LONGTEXT NULL,
+  -- How the VM is built (provisioned, boot_mode, pxe, bmc, root_device, and
+  -- nic0's mac as nic0_mac), as a JSON object; NULL if it has none of them.
+  -- docs/IRONIC-DESIGN.md. Added to an existing database by 004-provisioning.sql.
+  provisioning    LONGTEXT NULL,
   updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (hostname),
   UNIQUE KEY vm_config_nic0_ipaddress (nic0_ipaddress),
@@ -117,7 +121,8 @@ CREATE TABLE vm_config (
   CONSTRAINT vm_config_sizes_ok CHECK (disk_gb >= 1 AND memory_mib >= 1 AND cpu >= 1),
   CONSTRAINT vm_config_mtu_ok CHECK (nic0_mtu BETWEEN 576 AND 9216),
   CONSTRAINT vm_config_priority_ok CHECK (nic0_priority <= 32767),
-  CONSTRAINT vm_config_extensions_ok CHECK (extensions IS NULL OR JSON_VALID(extensions))
+  CONSTRAINT vm_config_extensions_ok CHECK (extensions IS NULL OR JSON_VALID(extensions)),
+  CONSTRAINT vm_config_provisioning_ok CHECK (provisioning IS NULL OR JSON_VALID(provisioning))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 -- Extra data disks, in the order they are attached (`disks:` in the YAML).

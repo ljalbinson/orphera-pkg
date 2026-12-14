@@ -4,7 +4,9 @@ Status: all decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; se
 D6 (the DL380p disk layout) is deferred to before phase 5. Phase 0 (the port tables, section 5a) is built, tested and
 merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4: `manifests/ironic_database.scala`,
 `ironic_host.scala`, `ironic_teardown.scala`, `test_ironic_host.sh`) is built and tested on the lab (2026-12-14,
-`test_ironic_host.sh` 26/26, a second apply changes nothing).
+`test_ironic_host.sh` 26/26, a second apply changes nothing). Phase 2 (blank VMs and enrolment) is written on the
+branch `ironic-enroll` (`kvm_ironic_vm_define.scala`, `kvm_ironic_vm_teardown.scala`, `test_ironic_enroll.sh`, the
+test VMs irt0 and irt1), not yet compiled or run on the lab.
 
 ## Summary
 
@@ -141,6 +143,15 @@ params:
 For a VM, MACs are chosen by Orphera (a fixed prefix plus the address) and written into the config once, so the
 domain, dnsmasq and cloud-init all agree. For a physical server they are read from the machine (inspection, or
 by hand) and written into the config.
+
+As built (phase 2): the fields are read by `ConfigYaml` (`VmParams.provisioned`, `bootMode`, `pxe`, `bmc`,
+`rootDeviceGb`, `Nic0.mac`) and checked by `schemas/vm-config.schema.json` (with `provisioned: ironic`, `boot_mode`,
+`pxe` and nic0's `mac` are required) and by `orphera validate-schemas` (the `os` is a key of the catalogue; every MAC
+is used once across the configs; a VM without `bmc:` and without a port in `config/bmc-ports/` is a warning). A VM
+leaves `bmc:` out: its hypervisor's VirtualBMC (the inventory host of the hypervisor, the port of the table, user
+`admin`, the first 16 characters of the secret `vbmc/password`). The MACs follow the rule above: 52:54:00, then the
+last three octets of the NIC's address in hex (for the pxe NIC, the same host number on 10.10.4.0/24). In the
+database the fields are one JSON column, `vm_config.provisioning` (`schemas/mariadb/004-provisioning.sql` adds it).
 
 `provisioned:` has two values. `ironic` selects this design. `native` means today's way, the same as leaving the
 field out, so a config can say so explicitly. Any other value is refused when the config is read, so a typo cannot

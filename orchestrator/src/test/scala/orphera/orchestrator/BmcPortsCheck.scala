@@ -478,6 +478,166 @@ object BmcPortsCheck:
         .exists(o => o.errors == 0 && o.checked == 1)
     )
 
+  /** A VM built through Ironic: its config is read, its rules are checked by
+    * validate-schemas, and it survives the database round trip.
+    */
+  private def ironicConfigs(): Unit =
+    val root = Files.createTempDirectory("ironic-config-check")
+    val config = root.resolve("config")
+    write(
+      root,
+      "inventory.yaml",
+      "nodes:\n  - name: gs9\n    host: gs9.example.com\n"
+    )
+    def vm(name: String, ip: Int, os: String, pxeMac: String): String =
+      s"""params:
+         |  provisioned: ironic
+         |  boot_mode: uefi
+         |  pxe:
+         |    mac: '$pxeMac'
+         |    bridge: br-net104
+         |  root_device:
+         |    size: 32
+         |  hypervisor: gs9
+         |  hostname: $name
+         |  domainname: example.com
+         |  os: $os
+         |  disk: '32'
+         |  memory: '4096'
+         |  cpu: '2'
+         |  dns1: '192.168.1.70'
+         |  dns2: '192.168.1.71'
+         |  host_type: host-passthrough
+         |  nic0:
+         |    nic: enp2s0
+         |    mac: '52:54:00:0a:01:${f"$ip%02x"}'
+         |    ipaddress: '10.10.1.$ip'
+         |    gateway: '10.10.1.1'
+         |    bridge: br-net101
+         |    netmask: '255.255.255.0'
+         |    cidr: '10.10.1.0/24'
+         |  nics: []
+         |  disks: []
+         |  pdisks: []
+         |""".stripMargin
+    write(config, "va.yaml", vm("va", 81, "rocky9", "52:54:00:0a:04:51"))
+    val parsed = ConfigYaml.load(config.resolve("va.yaml").toString)
+    check(
+      "an Ironic VM's config is read",
+      parsed.exists(p =>
+        p.provisioned == "ironic" && p.bootMode.contains("uefi") &&
+          p.pxe.contains(PxeNic("52:54:00:0a:04:51", "br-net104")) &&
+          p.nic0.mac.contains("52:54:00:0a:01:51") && p.rootDeviceGb.contains(
+            32
+          )
+      ),
+      parsed.toString
+    )
+    check(
+      "a config without provisioned: is native",
+      ConfigYaml.load("config/iro0.yaml").exists(_.provisioned == "native")
+    )
+    def run() =
+      ValidateSchemas.check(
+        "schemas",
+        root.resolve("inventory.yaml").toString,
+        config.toString,
+        Nil
+      )
+    val alone = run()
+    check(
+      "an Ironic VM with no VirtualBMC port is a warning, not an error",
+      alone.exists(o =>
+        o.errors == 0 && o.lines.exists(l =>
+          l.contains("warning") && l.contains("orphera bmc-port allocate va")
+        )
+      ),
+      alone.map(_.lines.mkString("; ")).toString
+    )
+    write(config, "vb.yaml", vm("vb", 82, "nosuch", "52:54:00:0a:04:51"))
+    val bad = run()
+    check(
+      "an os that is not in the catalogue is refused",
+      bad.exists(
+        _.lines.exists(l =>
+          l.contains("vb.yaml") && l.contains("os 'nosuch' is not a key")
+        )
+      ),
+      bad.map(_.lines.mkString("; ")).toString
+    )
+    check(
+      "a MAC used by two configs is refused",
+      bad.exists(
+        _.lines.exists(l =>
+          l.contains("pxe mac 52:54:00:0a:04:51 is also used by")
+        )
+      ),
+      bad.map(_.lines.mkString("; ")).toString
+    )
+    write(
+      config,
+      "vb.yaml",
+      vm("vb", 82, "noble", "52:54:00:0a:04:52")
+        .replace("  provisioned: ironic\n", "  provisioned: magic\n")
+    )
+    check(
+      "provisioned: other than native or ironic is refused",
+      run().exists(
+        _.lines.exists(l => l.contains("vb.yaml") && l.contains("error"))
+      )
+    )
+    // The database keeps the new keys.
+    val doc = parser
+      .parse(vm("va", 81, "rocky9", "52:54:00:0a:04:51"))
+      .fold(e => sys.error(e.getMessage), identity)
+    val params = doc.hcursor.downField("params").focus.getOrElse(Json.Null)
+    val inserts = DbLoad
+      .inventory(
+        parser
+          .parse("nodes:\n  - name: gs9\n    host: gs9\n")
+          .fold(e => sys.error(e.getMessage), identity)
+      ) ++
+      DbLoad.config("va", params).fold(e => sys.error(e), identity)
+    val back = DbDocuments.config(DbLoad.rows(inserts), "va")
+    check(
+      "the database keeps provisioned, boot_mode, pxe, root_device and nic0's mac",
+      back.exists(d =>
+        DbExport.compare(
+          DbLoad.rows(inserts),
+          parser
+            .parse("nodes:\n  - name: gs9\n    host: gs9\n")
+            .fold(e => sys.error(e.getMessage), identity),
+          List("va" -> doc)
+        ) == Right(Nil) &&
+          d.hcursor
+            .downField("params")
+            .downField("nic0")
+            .downField("mac")
+            .as[String] == Right("52:54:00:0a:01:51") &&
+          d.hcursor
+            .downField("params")
+            .downField("pxe")
+            .downField("mac")
+            .as[String] == Right("52:54:00:0a:04:51")
+      ),
+      back.toString
+    )
+    val changed = parser
+      .parse(vm("va", 81, "noble", "52:54:00:0a:04:59"))
+      .fold(e => sys.error(e.getMessage), identity)
+    check(
+      "a changed pxe MAC is a difference between the files and the database",
+      DbExport
+        .compare(
+          DbLoad.rows(inserts),
+          parser
+            .parse("nodes:\n  - name: gs9\n    host: gs9\n")
+            .fold(e => sys.error(e.getMessage), identity),
+          List("va" -> changed)
+        )
+        .exists(_.exists(_.contains("pxe")))
+    )
+
   def main(args: Array[String]): Unit =
     files()
     rules()
@@ -485,6 +645,7 @@ object BmcPortsCheck:
     endpoints()
     database()
     validation()
+    ironicConfigs()
     if failures > 0 then
       println(s"$failures check(s) failed, $passes passed")
       sys.exit(1)

@@ -49,7 +49,8 @@ object DbDocuments:
       "nic0_mtu",
       "nic0_route_table",
       "nic0_priority",
-      "extensions"
+      "extensions",
+      "provisioning"
     ),
     "vm_disk" -> List("hostname", "ordinal", "size_gb"),
     "vm_nic" -> List(
@@ -296,12 +297,25 @@ object DbDocuments:
         "basic_packages" -> inPhase("basic")
       )
     )
-    embedded(r, "extensions").map { ext =>
-      val withExtensions = ext.asObject.fold(base) { o =>
-        o.toList.sortBy(_._1).foldLeft(base)((acc, kv) => acc.add(kv._1, kv._2))
+    for
+      ext <- embedded(r, "extensions")
+      prov <- embedded(r, "provisioning")
+    yield
+      val provFields = prov.asObject.toList.flatMap(_.toList)
+      val nic0Mac = provFields.collectFirst { case ("nic0_mac", m) => m }
+      val withNic0Mac = nic0Mac.fold(base)(m =>
+        base.add("nic0", nic0.mapObject(_.add("mac", m)))
+      )
+      val withProvisioning = provFields
+        .filter(_._1 != "nic0_mac")
+        .sortBy(_._1)
+        .foldLeft(withNic0Mac)((acc, kv) => acc.add(kv._1, kv._2))
+      val withExtensions = ext.asObject.fold(withProvisioning) { o =>
+        o.toList
+          .sortBy(_._1)
+          .foldLeft(withProvisioning)((acc, kv) => acc.add(kv._1, kv._2))
       }
       Json.obj("params" -> Json.fromJsonObject(withExtensions))
-    }
 
   /** The names of the configs the database holds. */
   def configNames(rows: Rows): List[String] =

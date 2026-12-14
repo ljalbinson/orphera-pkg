@@ -62,6 +62,9 @@ object ValidateSchemas:
   private final class Seen:
     val hostnames = mutable.Map.empty[String, String]
     val ips = mutable.Map.empty[String, String]
+    val macs = mutable.Map.empty[String, String]
+    // VMs built through Ironic that use their hypervisor's VirtualBMC (no bmc:)
+    val ironicVms = mutable.Set.empty[String]
 
   def run(args: List[String]): Int =
     parseArgs(args) match
@@ -184,7 +187,8 @@ object ValidateSchemas:
           cfgDir,
           bmcSchema,
           vmHypervisors.toMap,
-          inventoryNames
+          inventoryNames,
+          seen.ironicVms.toSet
         )
       Outcome(report.lines.toList, report.errors, report.warnings, checked)
 
@@ -197,10 +201,18 @@ object ValidateSchemas:
       cfgDir: String,
       schema: JsonSchema,
       vmHypervisors: Map[String, String],
-      inventoryNames: Option[Set[String]]
+      inventoryNames: Option[Set[String]],
+      ironicVms: Set[String]
   ): Int =
     val dir = Paths.get(cfgDir, BmcPorts.DirName)
-    if !Files.isDirectory(dir) then 0
+    if !Files.isDirectory(dir) then
+      ironicVms.toList.sorted.foreach(vm =>
+        report.warning(
+          dir.toString,
+          s"$vm is built through Ironic and has no VirtualBMC port yet: orphera bmc-port allocate $vm"
+        )
+      )
+      0
     else
       val paths = listConfigs(report, dir.toString)
       val tables = paths.flatMap { path =>
@@ -225,6 +237,17 @@ object ValidateSchemas:
           report.error(
             byHypervisor.getOrElse(p.hypervisor, dir.toString),
             p.message
+          )
+        )
+      val withPorts = tables.flatMap(_._2.entries.map(_.node)).toSet
+      ironicVms
+        .diff(withPorts)
+        .toList
+        .sorted
+        .foreach(vm =>
+          report.warning(
+            dir.toString,
+            s"$vm is built through Ironic and has no VirtualBMC port yet: orphera bmc-port allocate $vm"
           )
         )
       paths.size
@@ -548,6 +571,73 @@ object ValidateSchemas:
     items(params, "nics").zipWithIndex.foreach((nic, i) =>
       checkNic(report, path, nic, s"nics[$i]")
     )
+    checkProvisioning(report, path, params, host, seen)
+
+  /** A VM built through Ironic (`provisioned: ironic`): its `os` is a key of
+    * catalogues/os-images.yaml, and its MACs are used once across all the
+    * configs. (The schema already requires boot_mode, pxe and nic0's mac.)
+    */
+  private def checkProvisioning(
+      report: Report,
+      path: String,
+      params: Json,
+      host: String,
+      seen: Seen
+  ): Unit =
+    val macs =
+      field(params, "nic0")
+        .flatMap(string(_, "mac"))
+        .map("nic0 mac" -> _)
+        .toList ++
+        field(params, "pxe")
+          .flatMap(string(_, "mac"))
+          .map("pxe mac" -> _)
+          .toList
+    macs.foreach { (what, mac) =>
+      val m = mac.toLowerCase
+      seen.macs
+        .get(m)
+        .foreach(other =>
+          report.error(path, s"$what $mac is also used by $other")
+        )
+      seen.macs(m) = s"$path ($what)"
+    }
+    if string(params, "provisioned").contains("ironic") then
+      if field(params, "bmc").isEmpty then seen.ironicVms += host
+      val os = string(params, "os").getOrElse("")
+      osCatalogue match
+        case Left(why) =>
+          report.error(path, s"cannot check os '$os': $why")
+        case Right(keys) if !keys.contains(os) =>
+          report.error(
+            path,
+            s"os '$os' is not a key of $osCatalogueFile (provisioned: ironic): ${keys.toList.sorted.mkString(", ")}"
+          )
+        case Right(_) => ()
+
+  private def osCatalogueFile: String =
+    Paths
+      .get(
+        sys.env
+          .get("ORPHERA_CATALOGUES")
+          .map(_.trim)
+          .filter(_.nonEmpty)
+          .getOrElse("catalogues"),
+        "os-images.yaml"
+      )
+      .toString
+
+  /** The keys of catalogues/os-images.yaml. */
+  private lazy val osCatalogue: Either[String, Set[String]] =
+    Try(Files.readString(Paths.get(osCatalogueFile), UTF_8)).toEither.left
+      .map(e => s"cannot read $osCatalogueFile: ${message(e)}")
+      .flatMap(text =>
+        yamlParser
+          .parse(text)
+          .left
+          .map(e => s"$osCatalogueFile: ${e.getMessage}")
+      )
+      .map(_.asObject.toList.flatMap(_.keys).toSet)
 
   private def checkHypervisorConfig(
       report: Report,
