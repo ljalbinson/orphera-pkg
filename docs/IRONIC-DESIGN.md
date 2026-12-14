@@ -1,9 +1,7 @@
 # Orphera: standalone Ironic for VMs, then physical machines (design)
 
-Status: design, for reading. Agreed on 2026-12-13: the outline (standalone Ironic, VMs first, physical machines
-later, a node config that names the OS but not an image file), Ironic's database on the lab Galera cluster (D3), and
-VirtualBMC ports kept per hypervisor in git and copied to Galera (D5, section 5a). Nothing here is built. The
-remaining open decisions are listed at the end.
+Status: design. All decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; see "Decisions taken" at the
+end). D6 (the DL380p disk layout) is deferred to before phase 5. Nothing here is built.
 
 ## Summary
 
@@ -46,8 +44,16 @@ machine is, from the first power-on, and a physical server is described and buil
 
 ### 1. The Ironic host
 
-One new VM (name and addresses supplied by the user), Rocky 9 or Ubuntu Noble, on a hypervisor that carries both the
-lab network and the provisioning network. It runs:
+One new VM, **iro0** (decision D1): Ubuntu Noble, as the other hosts that run Kolla images, built the present way
+(`provisioned` absent), on gs9, which carries the lab network 10.10.1.0/24 (br-net101) and will carry the
+provisioning network (br-net104). Two NICs:
+
+| NIC | Address | Bridge | Notes |
+|---|---|---|---|
+| `nic0` | 10.10.1.80 (`iro0.ljalbinson.com`, in DNS) | br-net101 | default route via 10.10.1.1; Orphera and the API for operators |
+| second NIC (`nics:`) | 10.10.4.10 | br-net104 | provisioning: DHCP, TFTP, HTTP, the API for IPA; its own routing table with gateway 10.10.4.1, as for the second NICs of other lab VMs |
+
+It runs:
 
 | Service | Purpose |
 |---|---|
@@ -68,10 +74,20 @@ VLAN 104 is not picked up and wiped. This is the main guard against the wrong ma
 
 ### 2. The provisioning network
 
-10.10.4.0/24 on VLAN 104, as planned in October. It carries only DHCP, TFTP/HTTP for the ramdisk and image, and IPA's
-calls back to the Ironic API. No gateway is needed on it.
+10.10.4.0/24 on VLAN 104, as planned in October. It carries DHCP, TFTP/HTTP for the ramdisk and image, and IPA's
+calls back to the Ironic API.
 
-- The Ironic host has a NIC on it (for example 10.10.4.10) and a NIC on the lab network.
+| Address | Use |
+|---|---|
+| 10.10.4.1 | the existing gateway (not touched by this design) |
+| 10.10.4.10 | iro0 |
+| 10.10.4.100-10.10.4.199 | handed out by dnsmasq to the known MACs while they run the IPA ramdisk |
+
+dnsmasq hands out no default route (`dhcp-option=3` empty): a node in the ramdisk talks only to iro0 on this network,
+so nothing it does there leaves VLAN 104 through the gateway. After deploy, a node's own addresses come from its
+config through the configdrive, as before; the provisioning NIC is left unconfigured.
+
+- iro0 has a NIC on it (10.10.4.10) and a NIC on the lab network (10.10.1.80).
 - Each hypervisor that will hold Ironic-built VMs needs a bridge on VLAN 104 (`br-net104`, like the other
   `br-netNNN` bridges).
 - A physical node needs a switch port (or a VLAN on one of its 10G ports) on VLAN 104.
@@ -124,12 +140,12 @@ fall back silently to today's way. A provision playbook (`kvm_*_vm_provision`) r
 
 ```yaml
 rocky9:
-  url: http://<ironic-host>:8080/images/Rocky-9-GenericCloud-Base-9.6-20250531.0.x86_64.qcow2
+  url: http://10.10.4.10:8080/images/Rocky-9-GenericCloud-Base-9.6-20250531.0.x86_64.qcow2
   checksum: sha256:...
   boot_modes: [uefi, bios]
   ssh_user: rocky
 noble:
-  url: http://<ironic-host>:8080/images/noble-server-cloudimg-amd64-20251201.img
+  url: http://10.10.4.10:8080/images/noble-server-cloudimg-amd64-20251201.img
   checksum: sha256:...
   boot_modes: [uefi, bios]
   ssh_user: ubuntu
@@ -349,6 +365,8 @@ as it is, beside this one).
   a key that is not in the catalogue is refused when the config is read. Without it, `os:` keeps its present meaning
   (a file in `/var/lib/libvirt/boot/` on the hypervisor). `ConfigYaml` (`VmParams`), the MariaDB config tables and
   `orphera db load`/`export` gain the new fields.
+- **D1.** The Ironic host is **iro0**, on gs9: 10.10.1.80 on the lab network (br-net101), 10.10.4.10 on the
+  provisioning network (br-net104, VLAN 104, gateway 10.10.4.1), Ubuntu Noble, built the present way (section 1).
 - **D2.** Ironic runs from Kolla 2025.1 images, from the tst21 registry, as the rest of the lab's OpenStack does.
 - **D7.** The agent is installed by `orphera bootstrap` over SSH after the deploy, run by the apply kind (section 7).
   Later, as separate framework work with its own design: a one-time enrolment token in the configdrive, with which
@@ -358,4 +376,4 @@ as it is, beside this one).
 
 ## Open decisions
 
-- **D1.** The Ironic host: its name, hypervisor and addresses (lab network and 10.10.4.0/24). To be supplied.
+None for phases 0 to 4. D6 is to be decided before phase 5.
