@@ -5,7 +5,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 
 // DRAFT. Undoes virtualbmc.scala: deletes every VirtualBMC endpoint, stops and removes orphera-vbmcd.service,
 // /opt/virtualbmc, /etc/orphera-vbmc.conf and the records in /root/.vbmc on the hypervisors (default gs1, gs2,
-// gs3, st0; VBMC_HOSTS chooses others). The VMs are not touched. The packages and the secret vbmc/password stay.
+// gs3, gs9, st0; VBMC_HOSTS chooses others). The VMs are not touched. The packages and the secret vbmc/password stay.
 object virtualbmc_teardown extends OrpheraClusterPlaybook:
 
   private val hosts: List[String] =
@@ -13,7 +13,7 @@ object virtualbmc_teardown extends OrpheraClusterPlaybook:
       .get("VBMC_HOSTS")
       .map(_.trim)
       .filter(_.nonEmpty)
-      .getOrElse("gs1,gs2,gs3,st0")
+      .getOrElse("gs1,gs2,gs3,gs9,st0")
       .split(",")
       .map(_.trim)
       .filter(_.nonEmpty)

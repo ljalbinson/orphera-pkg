@@ -48,6 +48,7 @@ ipa_orphera_roles.scala	2	no typed kind yet: IPA groups and their members, made 
 ipa_replica.scala	5	no typed kind yet: ipa-client-install and ipa-replica-install, a host name, a DNS check and a firewalld service (each guarded by unless)
 ipa_server.scala	4	no typed kind yet: ipa-server-install, a host name, a DNS check and a firewalld service (each guarded by unless)
 iperf3_test.scala	3	migration, image-derived config, join or bootstrap, test, report or demo
+ironic_host.scala	3	no typed kind yet: the deploy ramdisk checked against a published checksum file, a bcrypt htpasswd file (rewritten only when the password no longer verifies); migration, image-derived config, join or bootstrap, test, report or demo (ironic-dbsync)
 k8s_alertmanager.scala	4	migration, image-derived config, join or bootstrap, test, report or demo
 k8s_api_vip.scala	3	typed kind designed but not built (wait for port/HTTP); migration, image-derived config, join or bootstrap, test, report or demo
 k8s_argocd.scala	1	migration, image-derived config, join or bootstrap, test, report or demo

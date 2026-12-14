@@ -1,8 +1,10 @@
 # Orphera: standalone Ironic for VMs, then physical machines (design)
 
-Status: design. All decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; see "Decisions taken" at the
-end). D6 (the DL380p disk layout) is deferred to before phase 5. Phase 0 (the port tables, section 5a) is written on the
-branch `bmc-ports`, not yet compiled or run on the lab; nothing else is built.
+Status: all decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; see "Decisions taken" at the end).
+D6 (the DL380p disk layout) is deferred to before phase 5. Phase 0 (the port tables, section 5a) is built, tested and
+merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4: `manifests/ironic_database.scala`,
+`ironic_host.scala`, `ironic_teardown.scala`, `test_ironic_host.sh`) is built and tested on the lab (2026-12-14,
+`test_ironic_host.sh` 26/26, a second apply changes nothing).
 
 ## Summary
 
@@ -60,14 +62,24 @@ It runs:
 |---|---|
 | `ironic-api` | REST API, HTTP basic auth (no Keystone) |
 | `ironic-conductor` | power, boot device, deploy, clean; JSON-RPC to the API (no RabbitMQ) |
-| `dnsmasq` | DHCP and TFTP on the provisioning network only, for known MACs only |
-| HTTP server (nginx) | iPXE scripts, the IPA kernel and ramdisk, the OS images |
+| `dnsmasq` (package) | DHCP and TFTP on the provisioning network only, for known MACs only; no DNS (`port=0`) |
+| nginx (package) | on 10.10.4.10:8080 only: iPXE scripts, the IPA kernel and ramdisk, the OS images |
 | database | the database `ironic` on the lab Galera cluster (tst3-tst5), decision D3 |
 
 Configured with `auth_strategy = http_basic`, `rpc_transport = json-rpc`, `enabled_hardware_types = ipmi`,
 `enabled_deploy_interfaces = direct`, `enabled_boot_interfaces = ipxe`, `enabled_inspect_interfaces = agent,no-inspect`
 (Ironic's built-in inspection, which replaces the separate ironic-inspector service), `dhcp_provider = none` (dnsmasq
 is managed by Orphera, not by Ironic).
+
+As built (phase 1, `manifests/ironic_host.scala`): ironic-api and ironic-conductor are Kolla 2025.1 containers (D2);
+dnsmasq and nginx are Ubuntu packages on iro0, since they need no OpenStack code and their configuration is two
+plain files. The API listens on every address, port 6385 (the operators on the lab network, the ramdisk on the
+provisioning network); its user is `ironic`, password the secret `ironic/api`, in a bcrypt htpasswd file. JSON-RPC
+between the API and the conductor is on 127.0.0.1:8089 only, with the same basic auth, so the conductor's `host` is
+127.0.0.1. Automated cleaning is off. A BIOS machine is given `undionly.kpxe` and a UEFI one `snponly.efi` by TFTP
+(both from Ubuntu's `ipxe` package); iPXE then fetches `boot.ipxe` from nginx, which the conductor writes. The
+deploy ramdisk is Ironic Python Agent, CentOS Stream 9, stable/2025.1, from tarballs.opendev.org, checked against
+the `.sha256` files published beside it (they are rebuilt from time to time, so that checksum is not pinned).
 
 **dnsmasq answers only the MACs Orphera lists.** Its `dhcp-host` entries are written from the node configs that ask for
 Ironic, and `dhcp-ignore=tag:!known` makes it ignore any other machine. So a machine that happens to PXE-boot on
@@ -137,20 +149,25 @@ fall back silently to today's way. A provision playbook (`kvm_*_vm_provision`) r
 
 ### 4. OS catalogue
 
-`catalogues/os-images.yaml` maps an OS name to an image:
+`catalogues/os-images.yaml` maps an OS name to an image (as built, phase 1):
 
 ```yaml
 rocky9:
-  url: http://10.10.4.10:8080/images/Rocky-9-GenericCloud-Base-9.6-20250531.0.x86_64.qcow2
-  checksum: sha256:...
+  source: https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2
+  file: Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2
+  sha256: 4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e
+  format: qcow2
   boot_modes: [uefi, bios]
   ssh_user: rocky
 noble:
-  url: http://10.10.4.10:8080/images/noble-server-cloudimg-amd64-20251201.img
-  checksum: sha256:...
-  boot_modes: [uefi, bios]
-  ssh_user: ubuntu
+  source: https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img
+  file: ubuntu-24.04-server-cloudimg-amd64-20261017.img
+  sha256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
+  ...
 ```
+
+`source` is where iro0 fetches the file once; Ironic is given `http://10.10.4.10:8080/images/<file>` and the
+`sha256`.
 
 - Images are pinned by file name and checksum: `latest` is not allowed, so a redeploy gives the same OS.
 - Upstream cloud images are whole-disk images with cloud-init, which is what Ironic's `direct` deploy writes.
@@ -335,7 +352,8 @@ Each phase is a branch, tested on the lab and merged before the next one starts.
    endpoints, `vbmc-vm.sh` reading the table. Test: `import` then `check` reports no difference on every hypervisor;
    `allocate` and `release` round trip; a clash (a duplicate port, a node on two hypervisors) is refused on load,
    captured and asserted in the test.
-1. **Ironic host.** The VM, `br-net104` on its hypervisor, the `ironic` database and user on Galera, the services
+1. **Ironic host.** The VM, `br-net104` on its hypervisor (it was already there, and the switch carries VLAN 104),
+   VirtualBMC on gs9 (`virtualbmc.scala` now includes gs9), the `ironic` database and user on Galera, the services
    (Kolla 2025.1 images), dnsmasq for known MACs, the HTTP server, the IPA kernel and ramdisk, the OS catalogue with
    `rocky9` and `noble`. Test: the API answers with auth and refuses without it; the images are served with the right
    checksums.

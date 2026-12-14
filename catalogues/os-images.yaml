@@ -1,0 +1,25 @@
+# The OS images a node built through Ironic can have (`provisioned: ironic` and `os: <key>` in its config;
+# docs/IRONIC-DESIGN.md, section 4). manifests/ironic_host.scala downloads each one to iro0 once, checks it against
+# its sha256, and serves it at http://10.10.4.10:8080/images/<file>, the URL Ironic is given.
+#
+# Pinned: a file name and its checksum, never `latest`, so a redeploy gives the same OS. To move to a newer build,
+# add a new key or change `source`, `file` and `sha256` together (the old file stays on iro0 until removed).
+# `source` is only where the file is fetched from the first time: an old Rocky build moves to vault.rockylinux.org
+# when a newer one is released, which matters only for a fresh iro0.
+#
+# Checksums from the publishers' own checksum files, 2026-12-14:
+#   Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2.CHECKSUM, release-20261017/SHA256SUMS
+rocky9:
+  source: https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2
+  file: Rocky-9-GenericCloud-Base-9.9-20261112.0.x86_64.qcow2
+  sha256: 4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e
+  format: qcow2
+  boot_modes: [uefi, bios]
+  ssh_user: rocky
+noble:
+  source: https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img
+  file: ubuntu-24.04-server-cloudimg-amd64-20261017.img
+  sha256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
+  format: qcow2
+  boot_modes: [uefi, bios]
+  ssh_user: ubuntu
