@@ -33,7 +33,7 @@ import orphera.orchestrator.kolla.*
 //                       scripts, the deploy ramdisk (ipa/) and the OS images (images/)
 //   - dnsmasq (package) DHCP and TFTP on enp2s0 only, no DNS (port=0). It answers only MACs listed in
 //                       /etc/ironic-dnsmasq/hosts.d (dhcp-ignore=tag:!known), none yet: phase 2 writes them from
-//                       the node configs. A BIOS machine gets undionly.kpxe, a UEFI one ipxe.efi (from the
+//                       the node configs. A BIOS machine gets undionly.kpxe, a UEFI one snponly.efi (from the
 //                       `ipxe` package, by TFTP), and iPXE then fetches boot.ipxe over HTTP. No router or DNS
 //                       server is handed out, so a node in the ramdisk talks only to iro0
 //   - the deploy ramdisk: Ironic Python Agent, CentOS Stream 9, stable/2025.1, from tarballs.opendev.org, checked
@@ -50,7 +50,9 @@ import orphera.orchestrator.kolla.*
 // call the conductor at http://<conductor host>:<[json_rpc]port>, so the conductor's `host` is 127.0.0.1 here;
 // `[service_catalog]endpoint_override` is the API URL the ramdisk is given; `[dhcp]dhcp_provider = none` leaves
 // DHCP to us; the conductor writes boot.ipxe into `[deploy]http_root` when it starts with iPXE enabled; Ubuntu's
-// `ipxe` package has /usr/lib/ipxe/undionly.kpxe and /usr/lib/ipxe/ipxe.efi. Not compiled or run where this was
+// `ipxe` package has /usr/lib/ipxe/undionly.kpxe and /usr/lib/ipxe/snponly.efi as regular files (its ipxe.efi is a
+// symlink to /boot/ipxe.efi, which a typed copy refuses; snponly.efi, which drives the NIC through the firmware's own
+// network driver, is also the UEFI binary Ironic recommends). Not compiled or run where this was
 // written.
 object ironic_host extends OrpheraApply:
   import Resources.*
@@ -321,7 +323,7 @@ object ironic_host extends OrpheraApply:
        |dhcp-match=set:efi64,option:client-arch,7
        |dhcp-match=set:efi64,option:client-arch,9
        |dhcp-boot=tag:ipxe,$httpUrl/boot.ipxe
-       |dhcp-boot=tag:!ipxe,tag:efi64,ipxe.efi,,$provIp
+       |dhcp-boot=tag:!ipxe,tag:efi64,snponly.efi,,$provIp
        |dhcp-boot=tag:!ipxe,tag:!efi64,undionly.kpxe,,$provIp
        |log-dhcp
        |""".stripMargin
@@ -429,7 +431,7 @@ object ironic_host extends OrpheraApply:
     val images0 = directory(imagesDir, mode = "0755").after(http0)
 
     // TFTP: the two iPXE binaries.
-    val ipxeFiles = List("undionly.kpxe", "ipxe.efi").map(f =>
+    val ipxeFiles = List("undionly.kpxe", "snponly.efi").map(f =>
       fileCopy(s"$tftpRoot/$f", s"/usr/lib/ipxe/$f", mode = "0644")
         .after(ipxeTool, tftp0)
     )

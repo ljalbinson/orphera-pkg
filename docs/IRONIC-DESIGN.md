@@ -76,7 +76,7 @@ dnsmasq and nginx are Ubuntu packages on iro0, since they need no OpenStack code
 plain files. The API listens on every address, port 6385 (the operators on the lab network, the ramdisk on the
 provisioning network); its user is `ironic`, password the secret `ironic/api`, in a bcrypt htpasswd file. JSON-RPC
 between the API and the conductor is on 127.0.0.1:8089 only, with the same basic auth, so the conductor's `host` is
-127.0.0.1. Automated cleaning is off. A BIOS machine is given `undionly.kpxe` and a UEFI one `ipxe.efi` by TFTP
+127.0.0.1. Automated cleaning is off. A BIOS machine is given `undionly.kpxe` and a UEFI one `snponly.efi` by TFTP
 (both from Ubuntu's `ipxe` package); iPXE then fetches `boot.ipxe` from nginx, which the conductor writes. The
 deploy ramdisk is Ironic Python Agent, CentOS Stream 9, stable/2025.1, from tarballs.opendev.org, checked against
 the `.sha256` files published beside it (they are rebuilt from time to time, so that checksum is not pinned).

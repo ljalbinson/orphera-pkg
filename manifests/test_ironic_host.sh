@@ -109,7 +109,7 @@ rm -f /tmp/ironic-catalogue.$$
 
 OUT=$(run_on "ls /var/lib/ironic/tftpboot")
 assert_contains "undionly.kpxe is in the TFTP root" "undionly.kpxe" "$OUT"
-assert_contains "ipxe.efi is in the TFTP root" "ipxe.efi" "$OUT"
+assert_contains "snponly.efi is in the TFTP root" "snponly.efi" "$OUT"
 
 # --- dnsmasq
 OUT=$(run_on "ss -Hltunp | grep dnsmasq; echo known=\$(grep -c 'dhcp-ignore=tag:!known' /etc/dnsmasq.d/ironic.conf)")
