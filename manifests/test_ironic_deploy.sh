@@ -74,13 +74,24 @@ last_error() { api GET "/v1/nodes/$1" | grep -o '"last_error": *"[^"]*"' | head 
 node_code() { printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -o /dev/null -w '%{http_code}' -H 'X-OpenStack-Ironic-API-Version: latest' "$API/v1/nodes/$1"; }
 # wait_state <node> <state> <seconds> [fail-state]: provision_state reaches <state>; stops early on [fail-state].
 # Each new state on the way is logged (to standard error), so a long wait shows where it is.
+# When the API gives no state (it, the conductor or the database is down), that is logged with the HTTP code and the
+# start of the answer, and after 2 minutes of it the wait ends with that answer.
 wait_state() {
-  local v="" seen="" end=$(( $(date +%s) + $3 ))
+  local v="" seen="" body="" end=$(( $(date +%s) + $3 )) silent_since=""
   while [ "$(date +%s)" -lt "$end" ]; do
-    v=$(node_field "$1" provision_state)
+    body=$(printf 'user = "ironic:%s"\n' "$PW" | curl -s -m 20 -K - -w '\nHTTP %{http_code}' -H 'X-OpenStack-Ironic-API-Version: latest' "$API/v1/nodes/$1")
+    v=$(printf '%s' "$body" | json_field provision_state)
     [ "$v" = "$2" ] && return 0
     [ -n "${4:-}" ] && [ "$v" = "$4" ] && break
-    if [ "$v" != "$seen" ]; then log "  $1: $v (waiting for $2)" >&2; seen=$v; fi
+    if [ -z "$v" ]; then
+      [ -n "$silent_since" ] || { silent_since=$(date +%s); log "  $1: no state from the API: $(printf '%s' "$body" | tr '\n' ' ' | tail -c 300)" >&2; }
+      if [ $(( $(date +%s) - silent_since )) -ge 120 ]; then
+        echo "no state from the API for 2 minutes: $(printf '%s' "$body" | tr '\n' ' ' | tail -c 300)"; return 1
+      fi
+    else
+      silent_since=""
+      if [ "$v" != "$seen" ]; then log "  $1: $v (waiting for $2)" >&2; seen=$v; fi
+    fi
     sleep 5
   done
   echo "$v"; return 1
