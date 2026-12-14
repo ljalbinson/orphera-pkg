@@ -2,9 +2,9 @@
 
 Status: all decisions for phases 0 to 4 are taken (2026-12-13 and 2026-12-14; see "Decisions taken" at the end).
 D6 (the DL380p disk layout) is deferred to before phase 5. Phase 0 (the port tables, section 5a) is built, tested and
-merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4) is written on the branch `ironic-host`
-(`manifests/ironic_database.scala`, `ironic_host.scala`, `ironic_teardown.scala`, `test_ironic_host.sh`), not yet
-compiled or run on the lab.
+merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4: `manifests/ironic_database.scala`,
+`ironic_host.scala`, `ironic_teardown.scala`, `test_ironic_host.sh`) is built and tested on the lab (2026-12-14,
+`test_ironic_host.sh` 26/26, a second apply changes nothing).
 
 ## Summary
 
