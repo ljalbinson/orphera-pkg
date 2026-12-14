@@ -148,8 +148,11 @@ As built (phase 2): the fields are read by `ConfigYaml` (`VmParams.provisioned`,
 `rootDeviceGb`, `Nic0.mac`) and checked by `schemas/vm-config.schema.json` (with `provisioned: ironic`, `boot_mode`,
 `pxe` and nic0's `mac` are required) and by `orphera validate-schemas` (the `os` is a key of the catalogue; every MAC
 is used once across the configs; a VM without `bmc:` and without a port in `config/bmc-ports/` is a warning). A VM
-leaves `bmc:` out: its hypervisor's VirtualBMC (the inventory host of the hypervisor, the port of the table, user
-`admin`, the first 16 characters of the secret `vbmc/password`). The MACs follow the rule above: 52:54:00, then the
+leaves `bmc:` out: its hypervisor's VirtualBMC (the hypervisor's inventory var `bmc_address`, else its inventory
+host; the port of the table; user `admin`; the first 16 characters of the secret `vbmc/password`). `bmc_address` is
+the hypervisor's own address on iro0's network (gs9: 10.10.1.11 on br-net101): through any other address, the IPMI
+replies leave by the interface on iro0's network with that interface's address, and ipmitool drops replies from an
+address it did not send to (found in the first run of phase 2). The MACs follow the rule above: 52:54:00, then the
 last three octets of the NIC's address in hex (for the pxe NIC, the same host number on 10.10.4.0/24). In the
 database the fields are one JSON column, `vm_config.provisioning` (`schemas/mariadb/004-provisioning.sql` adds it).
 

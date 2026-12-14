@@ -358,6 +358,10 @@ nodes:
     never-reboot: true
     vars:
       cluster_ip: "192.168.1.76"
+      # gs9's address on iro0's network (br-net101): Ironic reaches the VirtualBMC endpoints of gs9's VMs here.
+      # Through gs9.ljalbinson.com (192.168.1.76) the IPMI replies leave by br-net101 from 10.10.1.11, and
+      # ipmitool drops replies from an address it did not send to.
+      bmc_address: "10.10.1.11"
 
   # tst42: throwaway VM for testing the Go agent's bootstrap.
   - name: tst42

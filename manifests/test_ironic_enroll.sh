@@ -8,9 +8,10 @@
 # Applies kvm_ironic_vm_define.scala (IRONIC_VMS, default irt0,irt1), then for each VM:
 #  - the domain is defined, not running, with the provisioning NIC first and the MACs of its config, and the
 #    firmware of its boot_mode; its VirtualBMC endpoint runs on the port of config/bmc-ports/;
-#  - a node with a wrong IPMI password cannot be managed (Ironic's refusal is asserted), and is deleted;
-#  - the node is created (ipmi, its hypervisor's VirtualBMC) with a port for its pxe MAC, `manage` reaches
-#    manageable (the IPMI credentials work), `provide` reaches available;
+#  - the node is created (ipmi, its hypervisor's VirtualBMC at the hypervisor's inventory var bmc_address) with a
+#    port for its pxe MAC, `manage` reaches manageable (the IPMI credentials work), `provide` reaches available;
+#  - a second node, the same but for a wrong IPMI password, cannot be managed (Ironic's refusal is asserted), and is
+#    deleted;
 #  - power on through Ironic: libvirt says running; power off: libvirt says shut off; Ironic agrees each time;
 #  - boot device pxe through Ironic: the domain boots from the network; disk: from the disk;
 #  - the node is deleted at the end (KEEP_NODES=1 keeps it) and the VM is left defined and off.
@@ -79,6 +80,8 @@ delete_node() {
 # config_value under a block: cfg_sub <file> <block> <key>
 cfg_sub() { awk -v b="$2" -v k="$3" '$0 ~ "^  " b ":" { inb = 1; next } inb && /^  [^ ]/ { inb = 0 } inb && $1 == k ":" { gsub(/["\x27]/, "", $2); print $2; exit }' "$1"; }
 node_host() { awk -v n="$1" '$1 == "-" && $2 == "name:" { hit = ($3 == n) } hit && $1 == "host:" { gsub(/"/, "", $2); print $2; exit }' "$INV"; }
+# node_var <node> <var>: a var of an inventory node
+node_var() { awk -v n="$1" -v v="$2" '$1 == "-" && $2 == "name:" { hit = ($3 == n) } hit && $1 == v ":" { gsub(/"/, "", $2); print $2; exit }' "$INV"; }
 
 for vm in $VMS; do
   f="$CFG/$vm.yaml"
@@ -86,7 +89,8 @@ for vm in $VMS; do
   hv=$(config_value "$f" hypervisor); mode=$(config_value "$f" boot_mode)
   pxe_mac=$(cfg_sub "$f" pxe mac); nic0_mac=$(cfg_sub "$f" nic0 mac)
   port=$(orphera bmc-port port "$vm" 2>&1) || { fail "$vm has a VirtualBMC port" "$port"; continue; }
-  bmc_host=$(node_host "$hv"); bmc_host=${bmc_host:-$hv}
+  # the hypervisor's address on iro0's network (inventory var bmc_address), else its inventory host
+  bmc_host=$(node_var "$hv" bmc_address); bmc_host=${bmc_host:-$(node_host "$hv")}; bmc_host=${bmc_host:-$hv}
   log "== $vm ($mode) on $hv, VirtualBMC $bmc_host:$port"
 
   # --- the domain and its endpoint
@@ -102,21 +106,6 @@ for vm in $VMS; do
   else fail "$vm has the firmware of boot_mode $mode" "$OUT"; fi
   assert_contains "$vm's VirtualBMC endpoint runs on port $port" "$vm running $port" "$OUT"
 
-  # --- a wrong IPMI password is refused (expected), then that node is removed
-  delete_node "$vm-badpw" 2>/dev/null
-  api POST /v1/nodes "{\"name\": \"$vm-badpw\", \"driver\": \"ipmi\", \"driver_info\": {\"ipmi_address\": \"$bmc_host\", \"ipmi_port\": $port, \"ipmi_username\": \"admin\", \"ipmi_password\": \"not-the-password\"}}" >/dev/null
-  api PUT "/v1/nodes/$vm-badpw/states/provision" '{"target": "manage"}' >/dev/null
-  state="" err=""
-  for _ in $(seq 1 120); do  # Ironic retries IPMI for a while before it gives up
-    state=$(node_field "$vm-badpw" provision_state)
-    err=$(api GET "/v1/nodes/$vm-badpw" | grep -o '"last_error": *"[^"]*"' | head -1)
-    [ "$state" = verifying ] || [ -z "$err" ] || break
-    sleep 1
-  done
-  if [ "$state" = enroll ] && [ -n "$err" ]; then pass "a node with a wrong IPMI password is not managed (stays in enroll, with an error)"
-  else fail "a node with a wrong IPMI password is not managed" "state $state, $err"; fi
-  delete_node "$vm-badpw"
-
   # --- enroll, manage, provide
   delete_node "$vm" 2>/dev/null
   OUT=$(api POST /v1/nodes "{\"name\": \"$vm\", \"driver\": \"ipmi\", \"boot_interface\": \"ipxe\", \"deploy_interface\": \"direct\", \"driver_info\": {\"ipmi_address\": \"$bmc_host\", \"ipmi_port\": $port, \"ipmi_username\": \"admin\", \"ipmi_password\": \"$VBMC_PW\"}, \"properties\": {\"capabilities\": \"boot_mode:$mode\"}}")
@@ -130,6 +119,22 @@ for vm in $VMS; do
   api PUT "/v1/nodes/$vm/states/provision" '{"target": "provide"}' >/dev/null
   if v=$(wait_field "$vm" provision_state available 120); then pass "$vm reaches available"
   else fail "$vm reaches available" "state $v"; fi
+
+  # --- a wrong IPMI password is refused (expected), then that node is removed. After the node above was managed
+  # through the same address and port, the password is the only difference.
+  delete_node "$vm-badpw" 2>/dev/null
+  api POST /v1/nodes "{\"name\": \"$vm-badpw\", \"driver\": \"ipmi\", \"driver_info\": {\"ipmi_address\": \"$bmc_host\", \"ipmi_port\": $port, \"ipmi_username\": \"admin\", \"ipmi_password\": \"not-the-password\"}}" >/dev/null
+  api PUT "/v1/nodes/$vm-badpw/states/provision" '{"target": "manage"}' >/dev/null
+  state="" err=""
+  for _ in $(seq 1 120); do  # Ironic retries IPMI for a while before it gives up
+    state=$(node_field "$vm-badpw" provision_state)
+    err=$(api GET "/v1/nodes/$vm-badpw" | grep -o '"last_error": *"[^"]*"' | head -1)
+    [ "$state" = verifying ] || [ -z "$err" ] || break
+    sleep 1
+  done
+  if [ "$state" = enroll ] && [ -n "$err" ]; then pass "a node with a wrong IPMI password is not managed (stays in enroll, with an error)"
+  else fail "a node with a wrong IPMI password is not managed" "state $state, $err"; fi
+  delete_node "$vm-badpw"
 
   # --- power, compared with libvirt
   api PUT "/v1/nodes/$vm/states/power" '{"target": "power on"}' >/dev/null
