@@ -72,14 +72,16 @@ json_field() { grep -o "\"$1\": *\"[^\"]*\"" | head -1 | sed 's/.*: *"\(.*\)"/\1
 node_field() { api GET "/v1/nodes/$1" | json_field "$2"; }
 last_error() { api GET "/v1/nodes/$1" | grep -o '"last_error": *"[^"]*"' | head -1; }
 node_code() { printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -o /dev/null -w '%{http_code}' -H 'X-OpenStack-Ironic-API-Version: latest' "$API/v1/nodes/$1"; }
-# wait_state <node> <state> <seconds> [fail-state]: provision_state reaches <state>; stops early on [fail-state]
+# wait_state <node> <state> <seconds> [fail-state]: provision_state reaches <state>; stops early on [fail-state].
+# Each new state on the way is logged (to standard error), so a long wait shows where it is.
 wait_state() {
-  local v=""
-  for _ in $(seq 1 "$3"); do
+  local v="" seen="" end=$(( $(date +%s) + $3 ))
+  while [ "$(date +%s)" -lt "$end" ]; do
     v=$(node_field "$1" provision_state)
     [ "$v" = "$2" ] && return 0
     [ -n "${4:-}" ] && [ "$v" = "$4" ] && break
-    sleep 1
+    if [ "$v" != "$seen" ]; then log "  $1: $v (waiting for $2)" >&2; seen=$v; fi
+    sleep 5
   done
   echo "$v"; return 1
 }
@@ -135,11 +137,18 @@ for vm in $VMS; do
     wait_state "$vm" manageable 120 >/dev/null
     api PUT "/v1/nodes/$vm/states/provision" '{"target": "provide"}' >/dev/null
   fi
+  # A node left by an earlier run is brought back to available, whatever state it was left in.
   state=$(node_field "$vm" provision_state)
-  if [ "$state" = active ] || [ "$state" = "deploy failed" ]; then
-    log "$vm is $state from an earlier run: undeploy it first"
-    undeploy "$vm"
-  fi
+  case "$state" in
+    available) ;;
+    active | "deploy failed" | "wait call-back" | deploying)
+      log "$vm is $state from an earlier run: undeploy it first"
+      undeploy "$vm" ;;
+    manageable | "clean failed")
+      log "$vm is $state from an earlier run: provide it"
+      api PUT "/v1/nodes/$vm/states/provision" '{"target": "provide"}' >/dev/null ;;
+    *) log "$vm is $state from an earlier run: waiting for it to settle" ;;
+  esac
   if v=$(wait_state "$vm" available 600); then pass "$vm is enrolled and available"
   else fail "$vm is enrolled and available" "state $v; $(last_error "$vm")"; continue; fi
 
