@@ -141,7 +141,7 @@ for vm in $VMS; do
   state=$(node_field "$vm" provision_state)
   case "$state" in
     available) ;;
-    active | "deploy failed" | "wait call-back" | deploying)
+    active | "deploy failed" | "wait call-back" | deploying | error)
       log "$vm is $state from an earlier run: undeploy it first"
       undeploy "$vm" ;;
     manageable | "clean failed")
