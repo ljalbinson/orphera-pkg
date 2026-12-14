@@ -60,9 +60,9 @@ object Main extends IOApp:
       case "db" :: rest =>
         IO.blocking(DbTool.run(rest))
           .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)
+      // Its exit code as it is: 2 for a usage error, as its help says.
       case "bmc-port" :: rest =>
-        IO.blocking(BmcPortTool.run(rest))
-          .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)
+        IO.blocking(BmcPortTool.run(rest)).map(ExitCode(_))
       case "zfs-backup-sets" :: rest =>
         IO.blocking(ZfsBackupSets.run(rest))
           .map(code => if code == 0 then ExitCode.Success else ExitCode.Error)

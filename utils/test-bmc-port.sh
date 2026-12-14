@@ -118,7 +118,7 @@ expect "validate-schemas passes the tables"             0 "0 error(s)"          
 printf '  - port: 6230\n    node: tst18\n' >> config/bmc-ports/gs9.yaml && commit "clash"
 expect "validate-schemas refuses a clash"               1 "port 6230 is used 2 times" validate-schemas
 expect "db load writes no SQL with a clash"             1 "fix the errors above"     db load
-git revert -q --no-edit HEAD
+git revert --no-edit HEAD >/dev/null
 
 expect "release takes the VM out"                       0 "tst30: port 6230 on gs9 released" bmc-port release tst30
 commit "release tst30"
