@@ -105,9 +105,20 @@ node_var() { awk -v n="$1" -v v="$2" '$1 == "-" && $2 == "name:" { hit = ($3 == 
 set_image() {
   api PATCH "/v1/nodes/$1" "[{\"op\": \"add\", \"path\": \"/instance_info\", \"value\": {\"image_source\": \"$HTTP/images/$2\", \"image_os_hash_algo\": \"sha256\", \"image_os_hash_value\": \"$3\"}}]" >/dev/null
 }
+# provision <node> <json body>: a provision-state change; Ironic answers 202 when it accepts it. Anything else (a node
+# in maintenance, locked, or in a state that does not allow it) is printed and fails, rather than being waited on.
+provision() {
+  local out code
+  out=$(printf 'user = "ironic:%s"\n' "$PW" | curl -s -K - -X PUT -w '\nHTTP %{http_code}' -H 'X-OpenStack-Ironic-API-Version: latest' \
+    -H 'Content-Type: application/json' --data-binary "$2" "$API/v1/nodes/$1/states/provision")
+  code=${out##*HTTP }
+  [ "$code" = 202 ] && return 0
+  log "  Ironic refused the provision request for $1 (HTTP $code): $(printf '%s' "${out%HTTP *}" | tr '\n' ' ' | tail -c 300)" >&2
+  return 1
+}
 # deploy <node> <configdrive json>
-deploy() { api PUT "/v1/nodes/$1/states/provision" "{\"target\": \"active\", \"configdrive\": $2}" >/dev/null; }
-undeploy() { api PUT "/v1/nodes/$1/states/provision" '{"target": "deleted"}' >/dev/null; }
+deploy() { provision "$1" "{\"target\": \"active\", \"configdrive\": $2}"; }
+undeploy() { provision "$1" '{"target": "deleted"}'; }
 ssh_wait() {  # ssh_wait <host> <seconds>
   for _ in $(seq 1 $(($2 / 5))); do
     ssh "${SSH_OPTS[@]}" "localadmin@$1" true 2>/dev/null && return 0
@@ -148,7 +159,14 @@ for vm in $VMS; do
     wait_state "$vm" manageable 120 >/dev/null
     api PUT "/v1/nodes/$vm/states/provision" '{"target": "provide"}' >/dev/null
   fi
-  # A node left by an earlier run is brought back to available, whatever state it was left in.
+  # A node left by an earlier run is brought back to available, whatever state it was left in. Ironic puts a node in
+  # maintenance (fault "power failure") when it cannot reach its BMC for a while, as after a hypervisor crash; it then
+  # refuses to deploy it, so that maintenance is lifted here, once the BMC answers again.
+  if [ "$(api GET "/v1/nodes/$vm" | json_field fault)" = "power failure" ]; then
+    log "$vm is in maintenance after power failures (its BMC did not answer): taking it out of maintenance"
+    api DELETE "/v1/nodes/$vm/maintenance" >/dev/null
+    sleep 5
+  fi
   state=$(node_field "$vm" provision_state)
   case "$state" in
     available) ;;
@@ -169,20 +187,20 @@ for vm in $VMS; do
   # --- a wrong checksum is refused (expected)
   if [ -z "${SKIP_BAD_CHECKSUM:-}" ]; then
     set_image "$vm" "$file" "0000000000000000000000000000000000000000000000000000000000000000"
-    deploy "$vm" "$CD"
-    if v=$(wait_state "$vm" "deploy failed" 1500 active); then
+    if ! deploy "$vm" "$CD"; then fail "Ironic accepts the deploy with a wrong checksum (to fail it later)"; continue
+    elif v=$(wait_state "$vm" "deploy failed" 1500 active); then
       err=$(last_error "$vm")
       if printf '%s' "$err" | grep -qi checksum; then pass "a deploy with a wrong image checksum fails, and says so"
       else fail "a deploy with a wrong image checksum fails, and says so" "$err"; fi
     else fail "a deploy with a wrong image checksum fails" "state $v"; fi
-    undeploy "$vm"
+    undeploy "$vm" || true
     v=$(wait_state "$vm" available 600) || { fail "$vm is available again after the failed deploy" "state $v; $(last_error "$vm")"; continue; }
   fi
 
   # --- deploy
   t0=$(date +%s)
   set_image "$vm" "$file" "$sum"
-  deploy "$vm" "$CD"
+  deploy "$vm" "$CD" || { fail "Ironic accepts the deploy of $vm"; continue; }
   if v=$(wait_state "$vm" active 1800 "deploy failed"); then pass "$vm is deployed (active, $(( $(date +%s) - t0 ))s)"
   else fail "$vm is deployed" "state $v; $(last_error "$vm")"; continue; fi
 
@@ -206,11 +224,11 @@ for vm in $VMS; do
   else fail "an ordinary playbook (gen_set_dns.scala) runs on $vm" "$(printf '%s\n' "$OUT" | tail -20)"; fi
 
   # --- undeploy and deploy again: a fresh disk
-  undeploy "$vm"
+  undeploy "$vm" || { fail "Ironic accepts the undeploy of $vm"; continue; }
   if v=$(wait_state "$vm" available 900); then pass "$vm is undeployed (available)"; else fail "$vm is undeployed" "state $v; $(last_error "$vm")"; continue; fi
   assert_contains "libvirt says $vm is shut off after the undeploy" "shut off" "$(on_node "$hv" "virsh --connect qemu:///system domstate $vm")"
   set_image "$vm" "$file" "$sum"
-  deploy "$vm" "$CD"
+  deploy "$vm" "$CD" || { fail "Ironic accepts the second deploy of $vm"; continue; }
   if v=$(wait_state "$vm" active 1800 "deploy failed"); then pass "$vm is deployed again"; else fail "$vm is deployed again" "state $v; $(last_error "$vm")"; continue; fi
   ssh-keygen -R "$vm" >/dev/null 2>&1; ssh-keygen -R "$vm.$domain" >/dev/null 2>&1; ssh-keygen -R "$ip" >/dev/null 2>&1
   if ssh_wait "$vm" 600; then pass "$vm answers SSH after the second deploy"; else fail "$vm answers SSH after the second deploy"; continue; fi
