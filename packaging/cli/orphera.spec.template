@@ -37,6 +37,7 @@ rm -rf %{buildroot}/DEBIAN
 /usr/bin/galera-cold-start
 /usr/bin/scan-vm-sizes
 /usr/bin/vbmc-vm
+/usr/bin/hv-memory
 /usr/lib/orphera
 /usr/share/orphera
 /usr/share/doc/orphera
