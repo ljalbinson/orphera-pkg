@@ -3,6 +3,8 @@
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
+import scala.jdk.CollectionConverters.*
+
 import io.circe.yaml.parser
 import orphera.orchestrator.*
 import orphera.orchestrator.kolla.*
@@ -32,8 +34,8 @@ import orphera.orchestrator.kolla.*
 //   - nginx (package)   http://10.10.4.10:8080/ serving /var/lib/ironic/httpboot: Ironic's boot.ipxe and per-node
 //                       scripts, the deploy ramdisk (ipa/) and the OS images (images/)
 //   - dnsmasq (package) DHCP and TFTP on enp2s0 only, no DNS (port=0). It answers only MACs listed in
-//                       /etc/ironic-dnsmasq/hosts.d (dhcp-ignore=tag:!known), none yet: phase 2 writes them from
-//                       the node configs. A BIOS machine gets undionly.kpxe, a UEFI one snponly.efi (from the
+//                       /etc/ironic-dnsmasq/hosts.d/orphera (dhcp-ignore=tag:!known): the pxe MAC of every
+//                       VM config with provisioned: ironic, rewritten from the configs on each run. A BIOS machine gets undionly.kpxe, a UEFI one snponly.efi (from the
 //                       `ipxe` package, by TFTP), and iPXE then fetches boot.ipxe over HTTP. No router or DNS
 //                       server is handed out, so a node in the ramdisk talks only to iro0
 //   - the deploy ramdisk: Ironic Python Agent, CentOS Stream 9, stable/2025.1, from tarballs.opendev.org, checked
@@ -155,6 +157,37 @@ object ironic_host extends OrpheraApply:
       image
     }
 
+  // ---- the nodes dnsmasq answers -----------------------------------------
+
+  private val configDir: String =
+    sys.env
+      .get("ORPHERA_CONFIG_DIR")
+      .map(_.trim.stripPrefix("file://"))
+      .filter(_.nonEmpty)
+      .getOrElse("config")
+
+  /** One dhcp-host line (`<pxe mac>,<name>`) for every VM config with
+    * provisioned: ironic: the only machines dnsmasq answers.
+    */
+  private val dnsmasqHostLines: List[String] =
+    val paths = scala.util.Using
+      .resource(Files.list(Paths.get(configDir)))(
+        _.iterator().asScala.toList
+      )
+      .filter(p => Files.isRegularFile(p) && p.toString.endsWith(".yaml"))
+      .map(_.toString)
+      .sorted
+    paths
+      .flatMap(p => ConfigYaml.load(p).toOption)
+      .filter(_.provisioned == "ironic")
+      .flatMap(vm => vm.pxe.map(x => s"${x.mac},${vm.hostname}"))
+
+  private val dnsmasqHostsFile =
+    s"""# Managed by Orphera (ironic_host.scala): the provisioning NIC of every VM config with provisioned: ironic.
+       |# dnsmasq answers only these MACs (dhcp-ignore=tag:!known) and rereads this file when it changes.
+       |${dnsmasqHostLines.mkString("\n")}
+       |""".stripMargin
+
   // ---- the containers ---------------------------------------------------
 
   private def kolla(service: String): Image =
@@ -262,6 +295,8 @@ object ironic_host extends OrpheraApply:
        |
        |[pxe]
        |tftp_root = $tftpRoot
+       |# The default, /tftpboot/master_images, is outside the conductor's mounts, and its user cannot create it.
+       |tftp_master_path = $tftpRoot/master_images
        |tftp_server = $provIp
        |
        |[service_catalog]
@@ -483,6 +518,11 @@ object ironic_host extends OrpheraApply:
       dnsmasqConf,
       mode = "0644"
     ).after(dnsmasqDir).notifies(dnsmasqService)
+    val knownHosts = file(
+      s"$dnsmasqHosts/orphera",
+      dnsmasqHostsFile,
+      mode = "0644"
+    ).after(hostsDir)
     val dnsmasqPkg = pkg("dnsmasq", updateCache = true)
       .after(dnsmasqConfFile, hostsDir)
     val dnsmasqRunning =
@@ -594,6 +634,7 @@ object ironic_host extends OrpheraApply:
       nginxRunning,
       dnsmasqDir,
       hostsDir,
+      knownHosts,
       dnsmasqConfFile,
       dnsmasqPkg,
       dnsmasqRunning,
