@@ -16,7 +16,9 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 //     `vbmc/password` (IPMI 2.0 passwords are at most 20 bytes, and the generated secret is longer).
 //     utils/vbmc-vm.sh reads it on the hypervisor, so the password never travels in a command
 //   - the unit orphera-vbmcd.service running `vbmcd --foreground` as root with HOME=/root (VirtualBMC keeps its
-//     records in ~/.vbmc and starts again, on restart, the endpoints that were running)
+//     records in ~/.vbmc and starts again, on restart, the endpoints that were running). It removes a stale
+//     ~/.vbmc/master.pid before each start: after a crash of the host, vbmcd otherwise refuses to start if
+//     another process has the old number
 //
 // Limits of VirtualBMC to know about: IPMI 2.0 over UDP only, one UDP port per VM (utils/vbmc-vm.sh uses 6230 plus
 // the VM's number); power, reset and boot device only, no serial-over-LAN, no sensors; a boot device change
@@ -59,6 +61,10 @@ object virtualbmc extends OrpheraClusterPlaybook:
       |
       |[Service]
       |Environment=HOME=/root
+      |# vbmcd refuses to start while ~/.vbmc/master.pid names a live process. After a crash of the host the
+      |# file is left behind, and another process may have that number after the reboot ("server PID #N still
+      |# running"; gs9, 2026-12-15). systemd runs one vbmcd at most, so the file is removed before each start.
+      |ExecStartPre=/bin/rm -f /root/.vbmc/master.pid
       |ExecStart=/opt/virtualbmc/bin/vbmcd --foreground
       |Restart=on-failure
       |RestartSec=5
