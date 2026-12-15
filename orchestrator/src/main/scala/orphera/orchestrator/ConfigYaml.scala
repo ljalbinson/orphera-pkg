@@ -31,8 +31,8 @@ final case class Nic0(
     table: Int = 0,
     priority: Int = 0,
     mtu: Int = 1500,
-    // A fixed MAC (`mac:`), needed for a VM built through Ironic; None lets
-    // libvirt choose.
+    // A fixed MAC (`mac:`). None lets libvirt choose, except for a VM built
+    // through Ironic, which gets the MAC of the rule in VmMacs.
     mac: Option[String] = None
 )
 
@@ -149,6 +149,41 @@ final case class VmParams(
       )
     }
 
+/** The MACs of a VM built through Ironic, worked out from its address when its
+  * config leaves `mac:` out or empty (docs/IRONIC-DESIGN.md): `52:54:00`, then
+  * the last three octets of the address in hex. nic0's comes from nic0's
+  * address; the provisioning NIC's from the address with the same last octet on
+  * the provisioning network, 10.10.4.0/24 (10.10.1.81 gives 52:54:00:0a:01:51
+  * and 52:54:00:0a:04:51). A `mac:` in the config wins. The same rule is in
+  * utils/orphera-sources.sh (`mac_of_ipv4`) for the shell tests.
+  */
+object VmMacs:
+
+  val Prefix = "52:54:00"
+
+  /** The first three octets of the provisioning network. */
+  val ProvisioningNet = "10.10.4"
+
+  private def octets(ip: String): Option[List[Int]] =
+    val parts = ip.trim.split('.').toList
+    val nums = parts.flatMap(_.toIntOption).filter(n => n >= 0 && n <= 255)
+    Option.when(
+      parts.size == 4 && nums.size == 4 && parts.forall(_.forall(_.isDigit))
+    )(nums)
+
+  /** `52:54:00:` and the last three octets of an IPv4 address, in hex. */
+  def ofAddress(ip: String): Option[String] =
+    octets(ip).map(o => (Prefix :: o.drop(1).map(n => f"$n%02x")).mkString(":"))
+
+  /** The provisioning NIC's MAC, from nic0's address: the same last octet, on
+    * the provisioning network.
+    */
+  def pxeOf(nic0Address: String): Option[String] =
+    octets(nic0Address).flatMap {
+      case List(_, _, _, host) => ofAddress(s"$ProvisioningNet.$host")
+      case _                   => None
+    }
+
 object ConfigYaml:
 
   private def decodeNic0(c: HCursor): Either[DecodingFailure, Nic0] =
@@ -176,11 +211,14 @@ object ConfigYaml:
       mac.map(_.trim.toLowerCase).filter(_.nonEmpty)
     )
 
-  private def decodePxe(c: HCursor): Either[DecodingFailure, PxeNic] =
+  /** `pxe:`: its MAC if given (not empty), and its bridge. */
+  private def decodePxe(
+      c: HCursor
+  ): Either[DecodingFailure, (Option[String], String)] =
     for
-      mac <- c.get[String]("mac")
+      mac <- c.get[Option[String]]("mac")
       bridge <- c.get[String]("bridge")
-    yield PxeNic(mac.trim.toLowerCase, bridge)
+    yield (mac.map(_.trim.toLowerCase).filter(_.nonEmpty), bridge)
 
   private def decodeBmc(c: HCursor): Either[DecodingFailure, BmcParams] =
     for
@@ -239,10 +277,39 @@ object ConfigYaml:
             )
           )
       bootMode <- c.get[Option[String]]("boot_mode")
-      pxe <- c.get[Option[Json]]("pxe").flatMap {
+      pxeGiven <- c.get[Option[Json]]("pxe").flatMap {
         case Some(j) => decodePxe(j.hcursor).map(Some(_))
         case None    => Right(None)
       }
+      // A VM built through Ironic gets the MACs of the rule (VmMacs) where its
+      // config has none.
+      ironic = provisioned == "ironic"
+      nic0Mac <- nic0.mac match
+        case Some(m)         => Right(Some(m))
+        case None if !ironic => Right(None)
+        case None            =>
+          VmMacs
+            .ofAddress(nic0.ipaddress)
+            .map(Some(_))
+            .toRight(
+              DecodingFailure(
+                s"nic0 has no mac: and its ipaddress '${nic0.ipaddress}' is not an IPv4 address to work one out from",
+                c.downField("nic0").history
+              )
+            )
+      pxe <- pxeGiven match
+        case None                => Right(None)
+        case Some((Some(m), br)) => Right(Some(PxeNic(m, br)))
+        case Some((None, br))    =>
+          VmMacs
+            .pxeOf(nic0.ipaddress)
+            .map(m => Some(PxeNic(m, br)))
+            .toRight(
+              DecodingFailure(
+                s"pxe has no mac: and nic0's ipaddress '${nic0.ipaddress}' is not an IPv4 address to work one out from",
+                c.downField("pxe").history
+              )
+            )
       bmc <- c.get[Option[Json]]("bmc").flatMap {
         case Some(j) => decodeBmc(j.hcursor).map(Some(_))
         case None    => Right(None)
@@ -261,7 +328,7 @@ object ConfigYaml:
       dns1,
       dns2,
       hostType,
-      nic0,
+      nic0.copy(mac = nic0Mac),
       disks,
       pdisks,
       nics,

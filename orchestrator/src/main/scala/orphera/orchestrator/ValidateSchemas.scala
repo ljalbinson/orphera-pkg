@@ -575,7 +575,9 @@ object ValidateSchemas:
 
   /** A VM built through Ironic (`provisioned: ironic`): its `os` is a key of
     * catalogues/os-images.yaml, and its MACs are used once across all the
-    * configs. (The schema already requires boot_mode, pxe and nic0's mac.)
+    * configs: the ones in the config, or for a VM built through Ironic, the
+    * ones worked out from nic0's address where the config has none (VmMacs).
+    * (The schema already requires boot_mode and pxe.)
     */
   private def checkProvisioning(
       report: Report,
@@ -584,13 +586,33 @@ object ValidateSchemas:
       host: String,
       seen: Seen
   ): Unit =
+    val ironic = string(params, "provisioned").contains("ironic")
+    val nic0Ip = field(params, "nic0").flatMap(string(_, "ipaddress"))
+    def macIn(j: Option[Json]): Option[String] =
+      j.flatMap(string(_, "mac")).map(_.trim).filter(_.nonEmpty)
+    def orRule(
+        what: String,
+        mac: Option[String],
+        rule: String => Option[String]
+    ): Option[String] =
+      mac.orElse(
+        if !ironic then None
+        else
+          val worked = nic0Ip.flatMap(rule)
+          if worked.isEmpty then
+            report.error(
+              path,
+              s"$what: none given, and nic0's ipaddress (${nic0Ip.getOrElse("none")}) is not an IPv4 address to work one out from"
+            )
+          worked
+      )
+    val pxe = field(params, "pxe")
     val macs =
-      field(params, "nic0")
-        .flatMap(string(_, "mac"))
+      orRule("nic0 mac", macIn(field(params, "nic0")), VmMacs.ofAddress)
         .map("nic0 mac" -> _)
         .toList ++
-        field(params, "pxe")
-          .flatMap(string(_, "mac"))
+        (if pxe.isEmpty then None
+         else orRule("pxe mac", macIn(pxe), VmMacs.pxeOf))
           .map("pxe mac" -> _)
           .toList
     macs.foreach { (what, mac) =>
@@ -602,7 +624,7 @@ object ValidateSchemas:
         )
       seen.macs(m) = s"$path ($what)"
     }
-    if string(params, "provisioned").contains("ironic") then
+    if ironic then
       if field(params, "bmc").isEmpty then seen.ironicVms += host
       val os = string(params, "os").getOrElse("")
       osCatalogue match

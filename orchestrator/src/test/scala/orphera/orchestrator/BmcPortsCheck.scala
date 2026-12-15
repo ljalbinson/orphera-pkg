@@ -637,6 +637,99 @@ object BmcPortsCheck:
         )
         .exists(_.exists(_.contains("pxe")))
     )
+    macRule(config, vm, () => run())
+
+  /** The MACs of an Ironic VM worked out from nic0's address when its config
+    * has none (VmMacs), and checked for clashes like written ones.
+    */
+  private def macRule(
+      config: Path,
+      vm: (String, Int, String, String) => String,
+      run: () => Either[String, ValidateSchemas.Outcome]
+  ): Unit =
+    check(
+      "the rule: 52:54:00 and the last three octets of the address in hex",
+      VmMacs.ofAddress("10.10.1.81").contains("52:54:00:0a:01:51") &&
+        VmMacs.ofAddress("192.168.1.255").contains("52:54:00:a8:01:ff") &&
+        VmMacs.pxeOf("10.10.1.81").contains("52:54:00:0a:04:51")
+    )
+    check(
+      "no MAC from an address that is not IPv4",
+      List("10.10.1.256", "10.10.1", "fe80::1", "10.10.1.x", "").forall(a =>
+        VmMacs.ofAddress(a).isEmpty && VmMacs.pxeOf(a).isEmpty
+      )
+    )
+    def noMacs(name: String, ip: Int): String =
+      vm(name, ip, "rocky9", "unused")
+        .replace("    mac: 'unused'\n", "")
+        .replace(f"    mac: '52:54:00:0a:01:$ip%02x'\n", "")
+    write(config, "vc.yaml", noMacs("vc", 83))
+    val derived = ConfigYaml.load(config.resolve("vc.yaml").toString)
+    check(
+      "an Ironic VM with no mac: gets both MACs from nic0's address",
+      derived.exists(p =>
+        p.nic0.mac.contains("52:54:00:0a:01:53") &&
+          p.pxe.contains(PxeNic("52:54:00:0a:04:53", "br-net104"))
+      ),
+      derived.toString
+    )
+    write(
+      config,
+      "vc.yaml",
+      vm("vc", 83, "rocky9", "")
+        .replace("    mac: '52:54:00:0a:01:53'\n", "    mac:\n")
+    )
+    val empty = ConfigYaml.load(config.resolve("vc.yaml").toString)
+    check(
+      "an empty mac: ('' or nothing) is worked out the same way",
+      empty.exists(p =>
+        p.nic0.mac.contains("52:54:00:0a:01:53") &&
+          p.pxe.exists(_.mac == "52:54:00:0a:04:53")
+      ),
+      empty.toString
+    )
+    write(
+      config,
+      "vd.yaml",
+      noMacs("vd", 84).replace("  provisioned: ironic\n", "")
+    )
+    val native = ConfigYaml.load(config.resolve("vd.yaml").toString)
+    check(
+      "a VM that is not built through Ironic gets no MAC: libvirt chooses",
+      native.exists(_.nic0.mac.isEmpty),
+      native.toString
+    )
+    write(
+      config,
+      "vd.yaml",
+      noMacs("vd", 84).replace("'10.10.1.84'", "'fd00::84'")
+    )
+    check(
+      "an Ironic VM with no mac: and an address that is not IPv4 is refused",
+      ConfigYaml
+        .load(config.resolve("vd.yaml").toString)
+        .left
+        .exists(_.contains("not an IPv4 address"))
+    )
+    Files.delete(config.resolve("vd.yaml"))
+    // va (written MACs, pxe 52:54:00:0a:04:51) and ve (none, nic0 10.10.2.81):
+    // ve's worked-out pxe MAC is va's.
+    write(
+      config,
+      "ve.yaml",
+      noMacs("ve", 85).replace("'10.10.1.85'", "'10.10.2.81'")
+    )
+    val clash = run()
+    check(
+      "a worked-out MAC that another config uses is refused",
+      clash.exists(
+        _.lines.exists(l =>
+          l.contains("ve.yaml") &&
+            l.contains("pxe mac 52:54:00:0a:04:51 is also used by")
+        )
+      ),
+      clash.map(_.lines.mkString("; ")).toString
+    )
 
   def main(args: Array[String]): Unit =
     files()

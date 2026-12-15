@@ -100,3 +100,25 @@ unexpected_arg() {
   echo "unexpected argument '$1': names are given after --nodes (for example --nodes tst7,tst8)" >&2
   exit 2
 }
+
+# The MAC of an IPv4 address by the rule for VMs built through Ironic (VmMacs in ConfigYaml.scala; keep the two the
+# same): 52:54:00 and the last three octets in hex. 10.10.1.81 gives 52:54:00:0a:01:51. The provisioning NIC's MAC
+# is that of the same last octet on 10.10.4.0/24: ironic_mac <config> nic0|pxe gives either, from the config's mac:
+# if it has one, else by the rule.
+mac_of_ipv4() {
+  local b c d
+  IFS=. read -r _ b c d <<<"$1"
+  printf '52:54:00:%02x:%02x:%02x\n' "$b" "$c" "$d"
+}
+ironic_mac() {  # ironic_mac <config file> nic0|pxe
+  local f=$1 which=$2 mac ip
+  mac=$(awk -v b="$which" '$0 ~ "^  " b ":" { inb = 1; next } inb && /^  [^ ]/ { inb = 0 } inb && $1 == "mac:" { gsub(/["\x27]/, "", $2); print $2; exit }' "$f")
+  if [ -n "$mac" ]; then printf '%s\n' "$mac" | tr 'A-F' 'a-f'; return; fi
+  ip=$(awk '/^  nic0:/ { inb = 1; next } inb && /^  [^ ]/ { inb = 0 } inb && $1 == "ipaddress:" { gsub(/["\x27]/, "", $2); print $2; exit }' "$f")
+  [ -n "$ip" ] || return 1
+  case "$which" in
+    nic0) mac_of_ipv4 "$ip" ;;
+    pxe) mac_of_ipv4 "10.10.4.${ip##*.}" ;;
+    *) return 1 ;;
+  esac
+}

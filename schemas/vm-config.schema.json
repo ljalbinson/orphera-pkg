@@ -29,6 +29,10 @@
       "type": "string",
       "pattern": "^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$"
     },
+    "macOrEmpty": {
+      "description": "A MAC address, or empty (mac: or mac: '') to leave it to the default: libvirt's choice, or for a VM with provisioned: ironic the MAC worked out from nic0's address (docs/IRONIC-DESIGN.md).",
+      "anyOf": [{ "$ref": "#/$defs/mac" }, { "const": "" }, { "type": "null" }]
+    },
     "positiveIntegerString": {
       "description": "A whole number, as a string.",
       "type": "string",
@@ -97,8 +101,8 @@
         "table": { "$ref": "#/$defs/routing/properties/table" },
         "priority": { "$ref": "#/$defs/routing/properties/priority" },
         "mac": {
-          "description": "A fixed MAC address for this NIC (needed with provisioned: ironic, so that cloud-init matches the interface). Without it, libvirt chooses one.",
-          "$ref": "#/$defs/mac"
+          "description": "A fixed MAC address for this NIC. Left out or empty, libvirt chooses one; with provisioned: ironic, it is worked out from ipaddress instead: 52:54:00 and the last three octets in hex (10.10.1.81 gives 52:54:00:0a:01:51).",
+          "$ref": "#/$defs/macOrEmpty"
         }
       }
     },
@@ -213,10 +217,13 @@
         "pxe": {
           "description": "With provisioned: ironic, the provisioning NIC: the first NIC of the VM, on the provisioning network, which Ironic boots over the network.",
           "type": "object",
-          "required": ["mac", "bridge"],
+          "required": ["bridge"],
           "additionalProperties": false,
           "properties": {
-            "mac": { "$ref": "#/$defs/mac" },
+            "mac": {
+              "description": "Left out or empty, worked out from nic0's ipaddress: the same last octet on the provisioning network 10.10.4.0/24 (nic0 10.10.1.81 gives 52:54:00:0a:04:51).",
+              "$ref": "#/$defs/macOrEmpty"
+            },
             "bridge": {
               "description": "The Open vSwitch bridge of the provisioning network on the hypervisor (br-net104).",
               "type": "string",
@@ -247,7 +254,7 @@
         }
       },
       "if": { "required": ["provisioned"], "properties": { "provisioned": { "const": "ironic" } } },
-      "then": { "required": ["boot_mode", "pxe"], "properties": { "nic0": { "required": ["mac"] } } }
+      "then": { "required": ["boot_mode", "pxe"] }
     }
   }
 }

@@ -96,7 +96,7 @@ for vm in $VMS; do
   f="$CFG/$vm.yaml"
   [ -f "$f" ] || { fail "$vm has a config" "$f"; continue; }
   hv=$(config_value "$f" hypervisor); mode=$(config_value "$f" boot_mode)
-  pxe_mac=$(cfg_sub "$f" pxe mac); nic0_mac=$(cfg_sub "$f" nic0 mac)
+  pxe_mac=$(ironic_mac "$f" pxe); nic0_mac=$(ironic_mac "$f" nic0)
   port=$(orphera bmc-port port "$vm" 2>&1) || { fail "$vm has a VirtualBMC port" "$port"; continue; }
   # the hypervisor's address on iro0's network (inventory var bmc_address), else its inventory host
   bmc_host=$(node_var "$hv" bmc_address); bmc_host=${bmc_host:-$(node_host "$hv")}; bmc_host=${bmc_host:-$hv}

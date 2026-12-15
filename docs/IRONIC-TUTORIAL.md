@@ -207,12 +207,10 @@ params:
   provisioned: ironic
   boot_mode: uefi                   # or bios
   os: rocky9                        # a key of catalogues/os-images.yaml, not a file name
-  pxe:
-    mac: '52:54:00:0a:04:53'        # the provisioning NIC
+  pxe:                              # the provisioning NIC
     bridge: br-net104
   nic0:
     nic: enp2s0
-    mac: '52:54:00:0a:01:53'
     ipaddress: '10.10.1.83'
     gateway: '10.10.1.1'
     netmask: '255.255.255.0'
@@ -235,20 +233,20 @@ params:
   pdisks: []
 ```
 
-**The MACs.** For now you write both of them yourself, by a fixed rule: `52:54:00` followed by the last three octets
-of an address, in hex.
-- nic0's MAC is built from nic0's address.
-- The provisioning MAC is built from the address the VM would have on 10.10.4.0/24, using the same last octet.
+**The MACs.** The config needs none: with `provisioned: ironic`, Orphera works both out from nic0's address, by a
+fixed rule: `52:54:00` followed by the last three octets of an address, in hex.
+- nic0's MAC is built from nic0's address: 10.10.1.83 gives `52:54:00:0a:01:53`.
+- The provisioning MAC is built from the address the VM would have on 10.10.4.0/24, using the same last octet:
+  10.10.4.83 gives `52:54:00:0a:04:53`.
 
   That address is only used to build the MAC: dnsmasq hands out an address of its own during a deploy.
 
-To work out a MAC:
+A `mac:` written in the config (quoted) wins over the rule; an empty one (`mac:` or `mac: ''`) is the same as none. So
+if you change nic0's address, the MACs follow it, unless they are written out. To see the MAC of an address:
 
 ```
-ip=10.10.1.83; printf '52:54:00:%02x:%02x:%02x\n' $(echo $ip | cut -d. -f2-4 | tr . ' ')
+. utils/orphera-sources.sh; mac_of_ipv4 10.10.1.83
 ```
-
-Quote MACs in YAML. A planned change will let Orphera work both MACs out from nic0's address when `mac:` is empty.
 
 ## Step 2. Inventory, DNS and the IPMI port
 
@@ -282,9 +280,9 @@ orphera validate-schemas
 ```
 
 `validate-schemas` checks:
-- `boot_mode`, `pxe` and nic0's `mac` are there;
+- `boot_mode` and `pxe` are there;
 - `os` is a key of the catalogue;
-- no MAC is used by two configs.
+- no MAC, written or worked out, is used by two configs.
 
 It warns if an Ironic VM has no VirtualBMC port. If you keep the configs in the Orphera database, run
 `orphera db load --replace` afterwards.
