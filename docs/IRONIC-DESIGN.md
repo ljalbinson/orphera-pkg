@@ -404,7 +404,28 @@ Each phase is a branch, tested on the lab and merged before the next one starts.
      `orphera run`, `gen_set_dns.scala`, undeploy (libvirt shows the domain shut off), a second deploy giving a
      fresh disk, and bootstrap again. It leaves the VMs deployed unless `CLEANUP=1`.
 4. **Apply kinds.** `ironic_node` and `ironic_image` (Go agent first), replacing the CLI of phase 2; check mode;
-   drift report on a changed `os:`; the redeploy and delete flags.
+   drift report on a changed `os:`; the redeploy and delete flags. As built (agent 0.1.241):
+   - `ironic_image` needed nothing new: `ironic_host.scala` already serves each catalogue image with the typed
+     `download` (sha256 checked, a mismatch refused).
+   - `IronicPlan` (orchestrator): the table of section 6 as pure rules, from what Ironic says of a node and what its
+     config wants to a list of steps or a reason to do nothing. Rows as designed, plus: a port or IPMI setting that
+     differs is put right in any settled state, without a redeploy; maintenance set by Ironic after power failures
+     (`fault: power failure`) is lifted, maintenance a person set is reported; `deploy failed` and `error` are
+     reported, and redeployed with `IRONIC_REDEPLOY=yes`; `clean failed` and unknown states are left to a person.
+     `IronicPlanCheck` covers every row.
+   - The Go agent on iro0: the read kinds `ironic_node` (a node's states, image, ports, IPMI settings) and
+     `ironic_others` (the nodes not named), and the call `ApplyIronic` (policy operation `apply-ironic`): create,
+     add port, set the IPMI settings, lift maintenance, manage, provide, deploy (instance_info, then active with the
+     configdrive), undeploy, remove (maintenance on, DELETE retried while the conductor holds the node). Each state
+     change is waited for; a failure says Ironic's last_error; passwords are hidden in what comes back. Ironic not
+     answering is the value `error` of a read, so that the reason reaches the operator. The Scala agent answers
+     UNIMPLEMENTED, and there is no script: the apply fails saying so.
+   - The resource `ironic_node` (Apply): one per machine, and one more, `ironic_node[others]`, for the nodes no
+     config names. `manifests/ironic_nodes.scala`, a cluster playbook, applies them on iro0 one after the other, then
+     installs the agent on each machine Ironic has deployed whose agent does not answer (SSH waited for, as
+     `orphera bootstrap --forget-host-key`). Flags: `IRONIC_VMS`, `IRONIC_REDEPLOY=yes`, `IRONIC_DELETE=yes`,
+     `IRONIC_ENROLL_ONLY=yes`; check with `ORPHERA_CHECK=true`.
+   - Test: `manifests/test_ironic_nodes.sh`.
 5. **The DL380p.** iLO IPMI, VLAN 104 on the switch port, the boot-mode and disk decisions, inspection, deploy.
 
 Tests follow the lab rule: a deliberately provoked failure (a wrong IPMI password, an unknown MAC asking for DHCP, a

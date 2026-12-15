@@ -495,6 +495,32 @@ object ApplyResource:
     protected def relinked(n: List[String], t: List[String]): ApplyResource =
       copy(needs = n, triggers = t)
 
+  /** A node of a standalone Ironic (docs/IRONIC-DESIGN.md), as its config wants
+    * it (`wanted`), or, with `wanted` None, the nodes that no config names
+    * (`keep` are the ones that are named). The Go agent on the Ironic host
+    * reads it (`ironic_node`, `ironic_others`) and takes the steps IronicPlan
+    * decides (ApplyIronic, `apply-ironic`); there is no script for an agent
+    * without them. A deployed node is written again only with `redeploy`, a
+    * node no config names removed only with `delete`; `timeout` is for each
+    * wait.
+    */
+  final case class IronicNode(
+      label: String,
+      url: String,
+      user: String,
+      password: Secret,
+      wanted: Option[IronicPlan.Wanted],
+      keep: List[String],
+      redeploy: Boolean,
+      delete: Boolean,
+      timeout: Int,
+      needs: List[String] = Nil,
+      triggers: List[String] = Nil
+  ) extends ApplyResource:
+    def id: String = s"ironic_node[$label]"
+    protected def relinked(n: List[String], t: List[String]): ApplyResource =
+      copy(needs = n, triggers = t)
+
   /** A wait for an HTTP(S) endpoint or a TCP port. The agent answers one try
     * (`http_answer` or `tcp_port`, an ObserveNode read, so a role that may only
     * look can wait) and the orchestrator repeats it every `interval` seconds
@@ -3870,6 +3896,97 @@ if __name__ == '__main__':
     openstackImageScript(image)
     image
 
+  private val IronicName = "[A-Za-z0-9][A-Za-z0-9._-]{0,62}".r
+  private val IronicMac = "[0-9a-f]{2}(:[0-9a-f]{2}){5}".r
+  private val IronicSha = "[0-9a-f]{64}".r
+
+  private def ironicAccessOk(url: String, user: String): Unit =
+    require(
+      url.matches("https?://[A-Za-z0-9.:\\[\\]-]+(/[A-Za-z0-9._/-]*)?"),
+      s"Ironic's URL must be a plain http(s) URL: '$url'"
+    )
+    require(
+      user.nonEmpty && user.forall(c => c > ' ' && c <= '~' && c != ':'),
+      s"Ironic's user must be printable ASCII without ':': '$user'"
+    )
+
+  /** A node of a standalone Ironic as its config wants it: enrolled with its
+    * BMC and provisioning port and, unless `wanted.deploy` is false, deployed
+    * with the image and the configdrive (docs/IRONIC-DESIGN.md, section 6).
+    * `url`, `user` and `password` reach Ironic's API from the node the
+    * description is applied to (the Ironic host). A node deployed with another
+    * image, or whose deploy failed, is reported and left alone unless
+    * `redeploy`; a busy node, or one a person put in maintenance, is reported.
+    */
+  def ironicNode(
+      wanted: IronicPlan.Wanted,
+      url: String,
+      user: String,
+      password: Secret,
+      redeploy: Boolean = false,
+      timeout: Int = 3600
+  ): ApplyResource =
+    ironicAccessOk(url, user)
+    require(
+      IronicName.matches(wanted.name),
+      s"not a plain node name: '${wanted.name}'"
+    )
+    require(
+      IronicMac.matches(wanted.pxeMac.toLowerCase),
+      s"${wanted.name}: not a MAC address: '${wanted.pxeMac}'"
+    )
+    require(
+      wanted.bootMode == "uefi" || wanted.bootMode == "bios",
+      s"${wanted.name}: the boot mode must be uefi or bios: '${wanted.bootMode}'"
+    )
+    require(
+      wanted.bmc.port >= 1 && wanted.bmc.port <= 65535,
+      s"${wanted.name}: the IPMI port must be 1-65535: ${wanted.bmc.port}"
+    )
+    require(
+      wanted.image.url.matches("https?://\\S+") &&
+        IronicSha.matches(wanted.image.sha256.toLowerCase),
+      s"${wanted.name}: the image needs an http(s) URL and a sha256"
+    )
+    ApplyResource.IronicNode(
+      wanted.name,
+      url,
+      user,
+      password,
+      Some(wanted),
+      Nil,
+      redeploy,
+      delete = false,
+      timeout
+    )
+
+  /** The nodes in Ironic that none of `keep` names (the nodes of the configs):
+    * reported, and undeployed and removed only with `delete`.
+    */
+  def ironicOthers(
+      keep: List[String],
+      url: String,
+      user: String,
+      password: Secret,
+      delete: Boolean = false,
+      timeout: Int = 1800
+  ): ApplyResource =
+    ironicAccessOk(url, user)
+    keep.foreach(k =>
+      require(IronicName.matches(k), s"not a plain node name: '$k'")
+    )
+    ApplyResource.IronicNode(
+      "others",
+      url,
+      user,
+      password,
+      None,
+      keep,
+      redeploy = false,
+      delete,
+      timeout
+    )
+
   /** What `openstackImage` made, removed again: the images of that name that
     * carry the `tags`. It does nothing while no such image is there, or while
     * the cloud cannot be reached.
@@ -6444,6 +6561,8 @@ object ApplyPlan:
         if i.label.trim.isEmpty then problems += "an image has no label"
       case w: ApplyResource.WaitFor =>
         if w.label.trim.isEmpty then problems += "a wait has no label"
+      case n: ApplyResource.IronicNode =>
+        if n.label.trim.isEmpty then problems += "an Ironic node has no label"
       case n: ApplyResource.OpenstackNetwork =>
         if n.label.trim.isEmpty then problems += "a network has no label"
       case g: ApplyResource.OpenstackSecurityGroup =>
@@ -7031,6 +7150,21 @@ trait ApplyTarget:
       timeout: Int
   ): IO[Unit] = shell(label, fallback, timeout)
 
+  /** Steps on a standalone Ironic's nodes (`ApplyIronic`). Only the Go agent
+    * takes them: there is no script, so a target without the call fails.
+    */
+  def ironic(
+      label: String,
+      @scala.annotation.unused node: ApplyResource.IronicNode,
+      @scala.annotation.unused steps: List[IronicPlan.Step],
+      @scala.annotation.unused timeout: Int
+  ): IO[Unit] =
+    IO.raiseError(
+      new RuntimeException(
+        s"$label: Ironic's nodes are changed by the Go agent only (0.1.241 or later)"
+      )
+    )
+
   /** The same for RabbitMQ vhosts and users (`ApplyRabbit`). */
   def rabbit(
       label: String,
@@ -7172,6 +7306,11 @@ object Apply:
 
     /** The same through `ApplyOpenstack`. */
     case Openstack(changes: List[OpenstackChange], fallback: String)
+
+    /** Steps on a standalone Ironic's nodes through `ApplyIronic` (Go agent
+      * only: there is no script).
+      */
+    case Ironic(node: ApplyResource.IronicNode, steps: List[IronicPlan.Step])
 
     /** A wait: the agent is asked until it answers (`ObserveNode`), or the
       * shell loop of the resource runs on an agent without it.
@@ -7550,6 +7689,7 @@ object Apply:
           case f: OpenstackFlavor  => IO.pure(compareFlavor(f, seen))
           case k: OpenstackKeypair => IO.pure(compareKeypair(k, seen))
           case i: OpenstackImage   => IO.pure(compareImage(i, seen))
+          case n: IronicNode       => IO.pure(compareIronic(n, seen))
           case w: WaitFor          => IO.pure(compareWait(w, seen))
           case n: OpenstackNetwork => IO.pure(compareNetwork(n, seen))
           case g: OpenstackSecurityGroup =>
@@ -8088,6 +8228,75 @@ object Apply:
         why.toList.map(w => s"not in place: $w")
       )
     )
+
+  /** What Ironic said of a node (`ironic_node`), as IronicPlan reads it. */
+  private[orchestrator] def ironicSeen(
+      kv: Map[String, String]
+  ): Either[String, Option[IronicPlan.Seen]] =
+    kv.get("exists") match
+      case Some("no")  => Right(None)
+      case Some("yes") =>
+        Right(
+          Some(
+            IronicPlan.Seen(
+              provisionState = kv.getOrElse("provision_state", ""),
+              targetState = kv.getOrElse("target_provision_state", ""),
+              maintenance = kv.get("maintenance").contains("true"),
+              fault = kv.getOrElse("fault", ""),
+              lastError = kv.getOrElse("last_error", ""),
+              imageSource = kv.getOrElse("image_source", ""),
+              imageSha256 = kv.getOrElse("image_sha256", ""),
+              macs = kv
+                .getOrElse("macs", "")
+                .split(",")
+                .map(_.trim.toLowerCase)
+                .filter(_.nonEmpty)
+                .toSet,
+              bmcAddress = kv.getOrElse("ipmi_address", ""),
+              bmcPort = kv.get("ipmi_port").flatMap(_.toIntOption).getOrElse(0),
+              bmcUsername = kv.getOrElse("ipmi_username", ""),
+              bootMode = kv.getOrElse("boot_mode", "")
+            )
+          )
+        )
+      case _ => Left("Ironic's answer says neither yes nor no")
+
+  /** The other nodes of an `ironic_others` read (`name:state,...`). */
+  private[orchestrator] def ironicOthersSeen(
+      text: String
+  ): List[(String, String)] =
+    text
+      .split(",")
+      .toList
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .map(e =>
+        e.split(":", 2) match
+          case Array(n, st) => (n, st)
+          case _            => (e, "")
+      )
+
+  private def compareIronic(
+      n: ApplyResource.IronicNode,
+      seen: Observed
+  ): Either[String, Difference] =
+    seen match
+      case Observed.Facts(kv) if kv.contains("error") =>
+        Left(s"Ironic: ${kv.getOrElse("error", "")}")
+      case Observed.Facts(kv) =>
+        val steps = n.wanted match
+          case Some(w) =>
+            ironicSeen(kv).flatMap(IronicPlan.steps(w, _, n.redeploy))
+          case None =>
+            IronicPlan.others(
+              ironicOthersSeen(kv.getOrElse("others", "")),
+              n.delete
+            )
+        steps.map(st =>
+          if st.isEmpty then NoDifference
+          else Difference(st.map(_.summary), List(Action.Ironic(n, st)), Nil)
+        )
+      case other => Left(s"unexpected state: $other")
 
   private def compareImage(
       i: ApplyResource.OpenstackImage,
@@ -9464,6 +9673,8 @@ object Apply:
                                     k.timeout
                                   case i: ApplyResource.OpenstackImage =>
                                     i.timeout
+                                  case n: ApplyResource.IronicNode =>
+                                    n.timeout
                                   case w: ApplyResource.WaitFor =>
                                     w.fallback.timeout
                                   case n: ApplyResource.OpenstackNetwork =>
@@ -9528,6 +9739,8 @@ object Apply:
                                       fallback,
                                       timeout
                                     )
+                                  case Action.Ironic(node, steps) =>
+                                    target.ironic(r.id, node, steps, timeout)
                                   case Action.Wait(w) =>
                                     target.waitFor(r.id, w)
                                   case Action.Certs(specs, fallback, t) =>
@@ -9852,6 +10065,10 @@ object Apply:
       s"""echo '$Marker$i'
          |if ${Resources.openstackCommandLine(script, verb, " >/dev/null 2>&1")}
          |then echo exists=yes; else echo exists=no; fi""".stripMargin
+    // Only the Go agent reads Ironic: an agent without the kind says so.
+    def ironicObs(i: Int): String =
+      s"""echo '$Marker$i'
+         |echo 'error=reading Ironic needs the Go agent, 0.1.241 or later'""".stripMargin
     def imageObs(i: Int, img: ApplyResource.OpenstackImage): String =
       val script = Resources.openstackImageScript(img)
       // As for a flavor: an agent without the typed read cannot tell an image
@@ -9913,6 +10130,7 @@ object Apply:
       case (i, f: ApplyResource.OpenstackFlavor)        => flavorObs(i, f)
       case (i, k: ApplyResource.OpenstackKeypair)       => keypairObs(i, k)
       case (i, img: ApplyResource.OpenstackImage)       => imageObs(i, img)
+      case (i, _: ApplyResource.IronicNode)             => ironicObs(i)
       case (i, w: ApplyResource.WaitFor)                => waitObs(i, w)
       case (i, n: ApplyResource.OpenstackNetwork)       => networkObs(i, n)
       case (i, g: ApplyResource.OpenstackSecurityGroup) =>
@@ -10183,6 +10401,12 @@ object Apply:
       )
     case w: ApplyResource.WaitFor =>
       Some(Probe(w.kind, w.target, "", w.args))
+    case n: ApplyResource.IronicNode =>
+      val access =
+        Map("url" -> n.url, "user" -> n.user, "password" -> n.password.reveal)
+      Some(n.wanted match
+        case Some(w) => Probe("ironic_node", w.name, "", access)
+        case None => Probe("ironic_others", n.keep.mkString(","), "", access))
     case i: ApplyResource.OpenstackImage =>
       Some(
         Probe(
@@ -10405,7 +10629,7 @@ object Apply:
               _: ApplyResource.OpenstackFlavor |
               _: ApplyResource.OpenstackKeypair |
               _: ApplyResource.OpenstackImage | _: ApplyResource.WaitFor |
-              _: ApplyResource.OpenstackNetwork |
+              _: ApplyResource.IronicNode | _: ApplyResource.OpenstackNetwork |
               _: ApplyResource.OpenstackSecurityGroup |
               _: ApplyResource.ContainerAbsent |
               _: ApplyResource.ContainerImages =>

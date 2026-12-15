@@ -295,6 +295,126 @@ object IronicPlanCheck:
       "a step's summary names the image file, not its URL",
       Step.Deploy(w).summary == "deploy irt0 with rocky.qcow2"
     )
+    // What the agent reads, as the apply engine takes it.
+    val read = Map(
+      "exists" -> "yes",
+      "provision_state" -> "active",
+      "target_provision_state" -> "",
+      "maintenance" -> "false",
+      "image_source" -> image.url,
+      "image_sha256" -> image.sha256,
+      "macs" -> "52:54:00:0a:04:51, 52:54:00:0a:04:99",
+      "ipmi_address" -> "10.10.1.11",
+      "ipmi_port" -> "6230",
+      "ipmi_username" -> "admin",
+      "boot_mode" -> "uefi"
+    )
+    val parsed = Apply.ironicSeen(read)
+    check(
+      "a read node is parsed, its MACs split and trimmed",
+      parsed.exists(
+        _.exists(s =>
+          s.macs == Set(
+            "52:54:00:0a:04:51",
+            "52:54:00:0a:04:99"
+          ) && s.bmcPort == 6230
+        )
+      ),
+      parsed.toString
+    )
+    check(
+      "a parsed node that is as wanted needs nothing",
+      parsed.flatMap(IronicPlan.steps(w, _, false)) == Right(Nil)
+    )
+    check(
+      "exists=no is no node",
+      Apply.ironicSeen(Map("exists" -> "no")) == Right(None)
+    )
+    check(
+      "a read without exists is refused",
+      Apply.ironicSeen(Map.empty).isLeft
+    )
+    check(
+      "the others are parsed",
+      Apply.ironicOthersSeen("old0:active, old1:enroll,") == List(
+        "old0" -> "active",
+        "old1" -> "enroll"
+      )
+    )
+    // The resource and its read.
+    val node =
+      Resources.ironicNode(w, "http://127.0.0.1:6385", "ironic", Secret("api"))
+    check(
+      "an ironic_node is read by the agent with the node's name and Ironic's access",
+      Apply
+        .probe(node)
+        .contains(
+          Apply.Probe(
+            "ironic_node",
+            "irt0",
+            "",
+            Map(
+              "url" -> "http://127.0.0.1:6385",
+              "user" -> "ironic",
+              "password" -> "api"
+            )
+          )
+        ),
+      Apply.probe(node).toString
+    )
+    val others = Resources.ironicOthers(
+      List("irt0", "irt1"),
+      "http://127.0.0.1:6385",
+      "ironic",
+      Secret("api")
+    )
+    check(
+      "the others are read with the names to leave out",
+      Apply
+        .probe(others)
+        .exists(p => p.kind == "ironic_others" && p.target == "irt0,irt1")
+    )
+    def refusedBuild(f: => Any): Boolean =
+      scala.util.Try(f).isFailure
+    check(
+      "a resource with a malformed MAC, boot mode or image is refused when it is made",
+      refusedBuild(
+        Resources.ironicNode(
+          w.copy(pxeMac = "52:54:00"),
+          "http://127.0.0.1:6385",
+          "ironic",
+          Secret("a")
+        )
+      ) &&
+        refusedBuild(
+          Resources.ironicNode(
+            w.copy(bootMode = "efi"),
+            "http://127.0.0.1:6385",
+            "ironic",
+            Secret("a")
+          )
+        ) &&
+        refusedBuild(
+          Resources.ironicNode(
+            w.copy(image = Image("ftp://x", image.sha256)),
+            "http://127.0.0.1:6385",
+            "ironic",
+            Secret("a")
+          )
+        ) &&
+        refusedBuild(
+          Resources.ironicNode(
+            w,
+            "http://127.0.0.1:6385",
+            "iro:nic",
+            Secret("a")
+          )
+        )
+    )
+    check(
+      "the plan of a description with an Ironic node is accepted",
+      ApplyPlan("ironic-nodes", List(node, others)).isRight
+    )
     if failures > 0 then
       println(s"IronicPlanCheck: $failures FAILED, $passes passed")
       sys.exit(1)

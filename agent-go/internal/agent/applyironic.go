@@ -555,7 +555,15 @@ func ironicAccessFromArgs(args map[string]string) *pb.IronicAccess {
 	return &pb.IronicAccess{Url: args["url"], User: args["user"], Password: args["password"]}
 }
 
-// observeIronicNode reads a node for the `ironic_node` kind.
+// ironicReadError is the answer of a read that could not ask Ironic: the
+// reason as the value `error` (an item error would not reach the operator).
+func ironicReadError(err error, password string) map[string]string {
+	return map[string]string{"error": validUTF8(scrubKeystone(err, []string{password}).Error())}
+}
+
+// observeIronicNode reads a node for the `ironic_node` kind. A request that
+// is wrong (a name, the access) is an error of the item; Ironic not answering
+// or refusing is the value `error`.
 func observeIronicNode(name string, args map[string]string) (map[string]string, error) {
 	if err := validIronicName("the node", name); err != nil {
 		return nil, err
@@ -564,17 +572,16 @@ func observeIronicNode(name string, args map[string]string) (map[string]string, 
 	if err != nil {
 		return nil, err
 	}
-	scrub := func(err error) error { return scrubKeystone(err, []string{args["password"]}) }
 	n, err := c.node(name)
 	if err != nil {
-		return nil, scrub(err)
+		return ironicReadError(err, args["password"]), nil
 	}
 	if n == nil {
 		return map[string]string{"exists": "no"}, nil
 	}
 	macs, err := c.macs(n.UUID)
 	if err != nil {
-		return nil, scrub(err)
+		return ironicReadError(err, args["password"]), nil
 	}
 	return map[string]string{
 		"exists":                 "yes",
@@ -612,10 +619,10 @@ func observeIronicOthers(keep string, args map[string]string) (map[string]string
 	}
 	code, body, err := c.call("GET", "/v1/nodes?fields=name,uuid,provision_state", nil)
 	if err != nil {
-		return nil, scrubKeystone(err, []string{args["password"]})
+		return ironicReadError(err, args["password"]), nil
 	}
 	if code != 200 {
-		return nil, ironicFault(code, body)
+		return ironicReadError(ironicFault(code, body), args["password"]), nil
 	}
 	var r struct {
 		Nodes []struct {

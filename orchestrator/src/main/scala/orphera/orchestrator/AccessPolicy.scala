@@ -609,6 +609,10 @@ object AccessPolicy:
           case _: ContainerAbsent | _: ContainerImages => true
           case _                                       => false
         }
+        val ironic = !check && rs.exists {
+          case _: IronicNode => true
+          case _             => false
+        }
         reads ++ List(
           Option.when(files)("ApplyFiles"),
           Option.when(access)("ApplyAccess"),
@@ -618,6 +622,7 @@ object AccessPolicy:
           Option.when(keystone)("ApplyKeystone"),
           Option.when(openstack)("ApplyOpenstack"),
           Option.when(containers)("ApplyContainers"),
+          Option.when(ironic)("ApplyIronic"),
           Option.when(runs)("ExecuteCommand")
         ).flatten
 

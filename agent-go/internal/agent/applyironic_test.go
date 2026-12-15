@@ -443,9 +443,22 @@ func TestIronicAccessChecked(t *testing.T) {
 		}
 	}
 	wrong := &pb.IronicAccess{Url: a.Url, User: ironicUser, Password: "not-it"}
-	_, err := observeIronicNode("irt0", map[string]string{"url": wrong.Url, "user": wrong.User, "password": wrong.Password})
-	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "not-it") {
-		t.Errorf("a wrong password: %v", err)
+	wrongArgs := map[string]string{"url": wrong.Url, "user": wrong.User, "password": wrong.Password}
+	// Ironic refusing is a value of the read, so that the reason reaches the operator.
+	v, err := observeIronicNode("irt0", wrongArgs)
+	if err != nil || !strings.Contains(v["error"], "HTTP 401") || strings.Contains(v["error"], "not-it") {
+		t.Errorf("a wrong password: %v %v", v, err)
+	}
+	v, err = observeIronicOthers("irt0", wrongArgs)
+	if err != nil || !strings.Contains(v["error"], "HTTP 401") {
+		t.Errorf("a wrong password, others: %v %v", v, err)
+	}
+	gone := map[string]string{"url": "http://127.0.0.1:1", "user": "u", "password": "p"}
+	if v, err := observeIronicNode("irt0", gone); err != nil || !strings.Contains(v["error"], "Ironic does not answer") {
+		t.Errorf("Ironic not answering: %v %v", v, err)
+	}
+	if _, err := observeIronicNode("irt0", map[string]string{"url": "ftp://x", "user": "u", "password": "p"}); err == nil {
+		t.Errorf("a wrong URL is an error of the item")
 	}
 }
 

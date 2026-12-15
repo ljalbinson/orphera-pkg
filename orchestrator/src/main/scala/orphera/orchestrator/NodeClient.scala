@@ -1130,6 +1130,73 @@ object NodeClient:
         else IO.raiseError(new RuntimeException(reply.error))
       )
 
+  /** The agent's `ApplyIronic`: the steps on a node of the Ironic on that node,
+    * in order, each change of state waited for up to `timeout` seconds; raises,
+    * saying which step failed and why.
+    */
+  def applyIronic(
+      node: Node,
+      n: ApplyResource.IronicNode,
+      steps: List[IronicPlan.Step],
+      timeout: Int
+  ): IO[Unit] =
+    channelBuilder(node)
+      .resource[IO]
+      .flatMap(AgentFs2Grpc.stubResource[IO])
+      .use { stub =>
+        stub.applyIronic(
+          ApplyIronicRequest(
+            access = Some(
+              orphera.common.IronicAccess(n.url, n.user, n.password.reveal)
+            ),
+            actions = steps.map(ironicAction),
+            timeoutSeconds = timeout
+          ),
+          authMetadata(node)
+        )
+      }
+      .flatMap(reply =>
+        if reply.error.isEmpty then IO.unit
+        else IO.raiseError(new RuntimeException(reply.error))
+      )
+
+  private def ironicAction(s: IronicPlan.Step): IronicAction =
+    import orphera.common as pb
+    def spec(w: IronicPlan.Wanted) =
+      Some(
+        pb.IronicNodeSpec(
+          name = w.name,
+          ipmiAddress = w.bmc.address,
+          ipmiPort = w.bmc.port,
+          ipmiUsername = w.bmc.username,
+          ipmiPassword = w.bmc.password.reveal,
+          bootMode = w.bootMode
+        )
+      )
+    def named(n: String) = pb.IronicNodeName(n)
+    IronicAction(s match
+      case IronicPlan.Step.Create(w) =>
+        IronicAction.Action.Create(pb.CreateIronicNode(spec(w)))
+      case IronicPlan.Step.AddPort(n, mac) =>
+        IronicAction.Action.AddPort(pb.AddIronicPort(n, mac.toLowerCase))
+      case IronicPlan.Step.SetBmc(w) =>
+        IronicAction.Action.SetBmc(pb.SetIronicBmc(spec(w)))
+      case IronicPlan.Step.ClearMaintenance(n) =>
+        IronicAction.Action.ClearMaintenance(named(n))
+      case IronicPlan.Step.Manage(n)   => IronicAction.Action.Manage(named(n))
+      case IronicPlan.Step.Provide(n)  => IronicAction.Action.Provide(named(n))
+      case IronicPlan.Step.Undeploy(n) => IronicAction.Action.Undeploy(named(n))
+      case IronicPlan.Step.Delete(n)   => IronicAction.Action.Delete(named(n))
+      case IronicPlan.Step.Deploy(w)   =>
+        IronicAction.Action.Deploy(
+          pb.DeployIronicNode(
+            w.name,
+            w.image.url,
+            w.image.sha256.toLowerCase,
+            w.configdrive
+          )
+        ))
+
   private def certAction(c: CertSpec): CertAction =
     import orphera.common as pb
     CertAction(c match
