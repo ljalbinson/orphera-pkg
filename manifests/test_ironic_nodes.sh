@@ -40,11 +40,12 @@ FAIL=0
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 pass() { log "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { log "FAIL: $1"; [ -z "${2:-}" ] || printf '%s\n' "$2" | tail -40 | sed 's/^/    /'; FAIL=$((FAIL + 1)); }
+# No pipe into grep -q: it stops at the first match, printf then dies of SIGPIPE, and pipefail calls the match a failure.
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
+  if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
 }
 assert_absent() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
+  if grep -qF -- "$2" <<<"$3"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
 }
 
 PW=$(orphera secrets get ironic/api 2>/dev/null) || { log "cannot read the secret ironic/api"; exit 1; }
