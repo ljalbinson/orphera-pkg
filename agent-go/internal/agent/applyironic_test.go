@@ -227,10 +227,15 @@ func ironicTestServer(t *testing.T) (*fakeIronic, *pb.IronicAccess) {
 	return f, &pb.IronicAccess{Url: srv.URL, User: ironicUser, Password: ironicPassword}
 }
 
-var testSpec = &pb.IronicNodeSpec{
-	Name: "irt0", IpmiAddress: "10.10.1.11", IpmiPort: 6230, IpmiUsername: "admin",
-	IpmiPassword: "ipmi-secret", BootMode: "uefi",
+// ironicSpec is a new spec each time: a message holds a lock and is not copied.
+func ironicSpec(name string, port int32, mode string) *pb.IronicNodeSpec {
+	return &pb.IronicNodeSpec{
+		Name: name, IpmiAddress: "10.10.1.11", IpmiPort: port, IpmiUsername: "admin",
+		IpmiPassword: "ipmi-secret", BootMode: mode,
+	}
 }
+
+var testSpec = ironicSpec("irt0", 6230, "uefi")
 
 const goodSha = "4f88f4209de50813d8054ab97309e7169a580206a0c4ea04f375d36c4846d50e"
 
@@ -368,11 +373,10 @@ func TestIronicRepairs(t *testing.T) {
 	f, a := ironicTestServer(t)
 	applyIronic(t, a, enrollActions()...)
 	f.nodes["irt0"].maintenance, f.nodes["irt0"].fault = true, "power failure"
-	moved := *testSpec
-	moved.IpmiPort, moved.BootMode = 6231, "bios"
+	moved := ironicSpec("irt0", 6231, "bios")
 	r := applyIronic(t, a,
 		&pb.IronicAction{Action: &pb.IronicAction_ClearMaintenance{ClearMaintenance: name("irt0")}},
-		&pb.IronicAction{Action: &pb.IronicAction_SetBmc{SetBmc: &pb.SetIronicBmc{Node: &moved}}})
+		&pb.IronicAction{Action: &pb.IronicAction_SetBmc{SetBmc: &pb.SetIronicBmc{Node: moved}}})
 	n := f.nodes["irt0"]
 	if r.Error != "" || n.maintenance || n.driverInfo["ipmi_port"] != float64(6231) ||
 		n.properties["capabilities"] != "boot_mode:bios" {
@@ -383,9 +387,8 @@ func TestIronicRepairs(t *testing.T) {
 func TestIronicOthers(t *testing.T) {
 	_, a := ironicTestServer(t)
 	applyIronic(t, a, enrollActions()...)
-	other := *testSpec
-	other.Name = "old0"
-	applyIronic(t, a, &pb.IronicAction{Action: &pb.IronicAction_Create{Create: &pb.CreateIronicNode{Node: &other}}})
+	other := ironicSpec("old0", 6230, "uefi")
+	applyIronic(t, a, &pb.IronicAction{Action: &pb.IronicAction_Create{Create: &pb.CreateIronicNode{Node: other}}})
 	args := map[string]string{"url": a.Url, "user": a.User, "password": a.Password}
 	v, err := observeIronicOthers("irt0,irt1", args)
 	if err != nil || v["others"] != "old0:enroll" {
