@@ -126,12 +126,12 @@ params:
   cpu: '2'
   nic0:                           # the lab address, set by cloud-init from the configdrive
     nic: eth0
-    mac: '52:54:00:0a:01:3c'      # new: fixed MAC, needed so cloud-init matches the interface
+    mac: '52:54:00:0a:01:3c'      # new: fixed MAC, so cloud-init matches the interface (optional: see below)
     ipaddress: '10.10.1.60'
     bridge: br-net101
     ...
   pxe:                            # new: the provisioning NIC
-    mac: '52:54:00:0a:04:3c'
+    mac: '52:54:00:0a:04:3c'      # optional: see below
     bridge: br-net104             # VMs only
   bmc:                            # new: how Ironic controls power
     driver: ipmi
@@ -156,7 +156,11 @@ host; the port of the table; user `admin`; the first 16 characters of the secret
 the hypervisor's own address on iro0's network (gs9: 10.10.1.11 on br-net101): through any other address, the IPMI
 replies leave by the interface on iro0's network with that interface's address, and ipmitool drops replies from an
 address it did not send to (found in the first run of phase 2). The MACs follow the rule above: 52:54:00, then the
-last three octets of the NIC's address in hex (for the pxe NIC, the same host number on 10.10.4.0/24). In the
+last three octets of the NIC's address in hex (for the pxe NIC, the same host number on 10.10.4.0/24). A config may
+leave both `mac:` out, or empty: for a VM with `provisioned: ironic`, reading the config works them out by that rule
+(`VmMacs` in `ConfigYaml.scala`; `mac_of_ipv4` and `ironic_mac` in `utils/orphera-sources.sh` for the shell
+tests), and `validate-schemas` checks the worked-out MACs for clashes like written ones. A written `mac:` wins. The
+database keeps what the file says, so a config without MACs has none there either. In the
 database the fields are one JSON column, `vm_config.provisioning` (`schemas/mariadb/004-provisioning.sql` adds it).
 
 `provisioned:` has two values. `ironic` selects this design. `native` means today's way, the same as leaving the

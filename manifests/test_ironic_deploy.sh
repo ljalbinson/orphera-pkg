@@ -134,7 +134,7 @@ assert_contains "the conductor's image can build a configdrive ISO" "iso-tool=/"
 
 OUT=$(on_node iro0 "cat /etc/ironic-dnsmasq/hosts.d/orphera")
 for vm in $VMS; do
-  mac=$(cfg_sub "$CFG/$vm.yaml" pxe mac)
+  mac=$(ironic_mac "$CFG/$vm.yaml" pxe)
   assert_contains "dnsmasq lists $vm's pxe MAC" "$mac,$vm" "$OUT"
 done
 
@@ -142,7 +142,7 @@ for vm in $VMS; do
   f="$CFG/$vm.yaml"
   hv=$(config_value "$f" hypervisor); mode=$(config_value "$f" boot_mode); os=$(config_value "$f" os)
   domain=$(config_value "$f" domainname); ip=$(cfg_sub "$f" nic0 ipaddress)
-  pxe_mac=$(cfg_sub "$f" pxe mac)
+  pxe_mac=$(ironic_mac "$f" pxe)
   file=$(cat_field "$os" file); sum=$(cat_field "$os" sha256)
   port=$(orphera bmc-port port "$vm" 2>&1) || { fail "$vm has a VirtualBMC port" "$port"; continue; }
   bmc_host=$(node_var "$hv" bmc_address); bmc_host=${bmc_host:-$(node_host "$hv")}
