@@ -20,7 +20,7 @@ params:
     priority: 101
     cidr: '10.10.1.0/24'
     mtu: 1500
-  hypervisor: gs9
+  hypervisor: st0
   hostname: prod2
   disk: '64'
   dns1: '192.168.1.70'
