@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- SchemaCheck (`make test`) uses the real `config/prod0.yaml` with its hypervisor set to gs9, the hypervisor of the test's own inventory: since prod0 moved to gs2, five of its checks failed with "hypervisor 'gs2' is not a node of the inventory".
 - `utils/move-vm.sh` and `utils/move-vm` (Scala Native) call `stop-vm.sh --nodes <vm>`: they still gave the name as a bare argument, which `stop-vm.sh` refuses since it takes `--nodes`, so every move of a running VM stopped at the shutdown (and rolled back). The hints they print name `start-vm.sh --nodes <vm>` too. `test-move-vm.sh` stands in for the shutdown, so it did not see this.
 
 ### Added

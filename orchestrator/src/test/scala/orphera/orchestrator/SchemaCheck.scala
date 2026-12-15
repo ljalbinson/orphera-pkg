@@ -257,8 +257,12 @@ object SchemaCheck:
     r.exists(_.lines.exists(_.contains(part)))
 
   private def commandTests(): Unit =
+    // The real config of prod0, put on gs9 (the hypervisor of this test's inventory) wherever prod0 lives now: the
+    // test is about the checks, not about where prod0 runs (it broke when prod0 moved to gs2).
     val real =
-      Files.readString(java.nio.file.Paths.get("config/prod0.yaml"), UTF_8)
+      Files
+        .readString(java.nio.file.Paths.get("config/prod0.yaml"), UTF_8)
+        .replaceAll("(?m)^([ \\t]*hypervisor:[ \\t]*)\\S+[ \\t]*$", "$1gs9")
     val ok = run(inventory, Map("prod0.yaml" -> real))
     check(
       "a good inventory and config: no error, no warning, one file checked",
