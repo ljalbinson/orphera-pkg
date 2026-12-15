@@ -39,7 +39,7 @@ type fakeNode struct {
 	configdrive                                 map[string]any
 }
 
-const fakeUser, fakePassword = "ironic", "api-secret"
+const ironicUser, ironicPassword = "ironic", "api-secret"
 
 func newFakeIronic() *fakeIronic {
 	return &fakeIronic{nodes: map[string]*fakeNode{}, ports: map[string]string{}}
@@ -74,7 +74,7 @@ func (f *fakeIronic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		inner, _ := json.Marshal(map[string]string{"faultstring": msg + f.echoInError})
 		answer(code, map[string]string{"error_message": string(inner)})
 	}
-	if u, p, ok := r.BasicAuth(); !ok || u != fakeUser || p != fakePassword {
+	if u, p, ok := r.BasicAuth(); !ok || u != ironicUser || p != ironicPassword {
 		fault(401, "Unauthorized")
 		return
 	}
@@ -224,7 +224,7 @@ func ironicTestServer(t *testing.T) (*fakeIronic, *pb.IronicAccess) {
 	f := newFakeIronic()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	return f, &pb.IronicAccess{Url: srv.URL, User: fakeUser, Password: fakePassword}
+	return f, &pb.IronicAccess{Url: srv.URL, User: ironicUser, Password: ironicPassword}
 }
 
 var testSpec = &pb.IronicNodeSpec{
@@ -439,7 +439,7 @@ func TestIronicAccessChecked(t *testing.T) {
 			t.Errorf("access %v taken", b)
 		}
 	}
-	wrong := &pb.IronicAccess{Url: a.Url, User: fakeUser, Password: "not-it"}
+	wrong := &pb.IronicAccess{Url: a.Url, User: ironicUser, Password: "not-it"}
 	_, err := observeIronicNode("irt0", map[string]string{"url": wrong.Url, "user": wrong.User, "password": wrong.Password})
 	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "not-it") {
 		t.Errorf("a wrong password: %v", err)
