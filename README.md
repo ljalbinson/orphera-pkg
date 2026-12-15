@@ -2405,7 +2405,7 @@ The tarball unpacks as `orphera-<version>/` with `bin/`, `lib/orphera/` and `sha
 anywhere, set `ORPHERA_SITE_DIR` to a directory of your own, and run `<dir>/bin/orphera`.
 
 **Utility commands.** `vmctl`, `start-vm`, `stop-vm`, `reboot-vm`, `list-vms`, `move-vm`, `galera-cold-start`,
-`scan-vm-sizes` and `vbmc-vm` (the list is `packaging/cli/utilities`) are commands on the `PATH`, so `vmctl start --nodes 30` works
+`scan-vm-sizes`, `vbmc-vm` and `hv-memory` (the list is `packaging/cli/utilities`) are commands on the `PATH`, so `vmctl start --nodes 30` works
 from any directory as `utils/vmctl.sh start --nodes 30` does in the checkout. Where they come from depends on how `orphera` was
 installed:
 
@@ -3056,7 +3056,10 @@ Worth knowing:
   nova-compute service and Neutron agents. The test passed 29 of 29 on the lab; the teardown has not been run.
 - **Utilities** in `utils/`: `list-vms.sh [--nodes|--hypervisor hv,...] [--node-groups g,...] [--exclude-nodes vm,...]` lists every VM on each hypervisor (or the hypervisors named, or just the VMs of the inventory groups, under the hypervisors that have them) with state,
   vCPUs and memory; `scan-vm-sizes.sh [vm...]` compares each VM's CPU and memory in its config file, in libvirt
-  and inside the running guest, and exits 1 on a difference; `start-vm.sh <vm>...` starts VMs, finding each one's hypervisor and domain name in
+  and inside the running guest, and exits 1 on a difference; `hv-memory.sh [--nodes hv,...] [--vms]` shows each
+  hypervisor's RAM against the memory given to its running VMs and to all its defined VMs, the ZFS cache's limit and
+  size, what is in use and swap, marks OVER a hypervisor whose running VMs and cache limit together exceed its RAM,
+  and with `--vms` lists every VM largest first (default: the inventory group `hypervisors`); `start-vm.sh <vm>...` starts VMs, finding each one's hypervisor and domain name in
   its `config/<vm>.yaml` (a shut-off VM is started, a paused one resumed, a running one left alone; a
   failed start is tried again after 5 s, up to `--retries N` more times, default 3, and before each start
   stale Open vSwitch `vnetN` ports with no device are removed, as `kvm_vm_start.scala` does; it

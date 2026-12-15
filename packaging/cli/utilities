@@ -9,3 +9,4 @@ move-vm
 galera-cold-start
 scan-vm-sizes
 vbmc-vm
+hv-memory

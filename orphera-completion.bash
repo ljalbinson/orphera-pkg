@@ -793,6 +793,18 @@ _scan_vm_sizes_completions() {
 }
 complete -F _scan_vm_sizes_completions $(_vm_names scan-vm-sizes)
 
+# hv-memory --nodes <hypervisors>, --vms.
+_hv_memory_completions() {
+  local cur prev words cword
+  _init_completion || return
+  if [[ "$prev" == --nodes ]]; then
+    _vm_complete_list "$cur" $(_vmctl_hypervisors)
+  else
+    COMPREPLY=($(compgen -W "--nodes --vms --help" -- "$cur"))
+  fi
+}
+complete -F _hv_memory_completions $(_vm_names hv-memory)
+
 # move-vm [options] <vm> <hypervisor>: the options, then a VM, then a hypervisor.
 _move_vm_completions() {
   local cur prev words cword

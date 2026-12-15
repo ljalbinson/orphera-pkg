@@ -52,20 +52,26 @@ object Main:
         "[--stop-wait SEC] [--boot-wait SEC] [--transfer-timeout SEC] [--port N] <vm> <hypervisor>"
     )
 
-  /** The options, up to the first argument that is not one (the shell's `break`). */
+  /** The options, up to the first argument that is not one (the shell's
+    * `break`).
+    */
   @tailrec
-  private def parse(args: List[String], o: Opts, src: Sources): (Opts, List[String]) =
+  private def parse(
+      args: List[String],
+      o: Opts,
+      src: Sources
+  ): (Opts, List[String]) =
     def num(opt: String, rest: List[String]): (String, List[String]) =
       rest match
         case v :: t if v.nonEmpty && Sources.allDigits(v) => (v, t)
-        case _                                           => die(2, s"$opt needs a number")
+        case _ => die(2, s"$opt needs a number")
     args match
       case "--dry-run" :: t       => parse(t, o.copy(dry = true), src)
       case "--yes" :: t           => parse(t, o.copy(yes = true), src)
       case "--delete-source" :: t => parse(t, o.copy(deleteSrc = true), src)
       case "--no-start" :: t      => parse(t, o.copy(noStart = true), src)
       case "--force-stop" :: t    => parse(t, o.copy(forceStop = true), src)
-      case "--stop-wait" :: rest =>
+      case "--stop-wait" :: rest  =>
         val (v, t) = num("--stop-wait", rest)
         parse(t, o.copy(stopWait = v), src)
       case "--boot-wait" :: rest =>
@@ -91,7 +97,9 @@ object Main:
         if dst.isEmpty || !dst.forall(Sources.plainChar) then
           die(2, s"$dst: not a plain hypervisor name")
         if dst == vm.hv then die(1, s"${vm.name} is already on ${vm.hv}")
-        val port = if o.port.isEmpty then (29000 + Random.nextInt(1000)).toString else o.port
+        val port = if o.port.isEmpty then
+          (29000 + Random.nextInt(1000)).toString
+        else o.port
         new Move(src, o, vm, dst, port).run()
       case _ =>
         usage(src)
@@ -135,13 +143,15 @@ final class Move(
   private var dstTouched = false
   private var srcUndefined = false
 
-  private def date(fmt: String): String = Proc.capture(List("date", fmt), env, src.root)._2
+  private def date(fmt: String): String =
+    Proc.capture(List("date", fmt), env, src.root)._2
 
   private def log(msg: String): Unit = Out.out(s"[${date("+%H:%M:%S")}] $msg")
 
   private def err(msg: String): Unit = Out.err(msg)
 
-  private def lines(text: String): Vector[String] = text.split("\n", -1).toVector
+  private def lines(text: String): Vector[String] =
+    text.split("\n", -1).toVector
 
   private val Tagged = Pattern.compile("^\\[[^\\]]*\\] *")
 
@@ -152,20 +162,34 @@ final class Move(
     lines(text).iterator
       .flatMap { l =>
         val m = Tagged.matcher(l)
-        if m.find() && l.startsWith(key, m.end()) then Some(l.substring(m.end() + key.length))
+        if m.find() && l.startsWith(key, m.end()) then
+          Some(l.substring(m.end() + key.length))
         else if l.startsWith(key) then Some(l.substring(key.length))
         else None
       }
       .nextOption()
       .getOrElse("")
 
-  /** `field <key>`: a DATA|<key>|<value> line in the output of the last vmRun. */
+  /** `field <key>`: a DATA|<key>|<value> line in the output of the last vmRun.
+    */
   private def field(key: String): String = after(out, s"DATA|$key|")
 
   /** `vm_run`: runs the script on the hypervisor as the agent (root). */
   private def vmRun(hv: String, script: String, timeout: String): Unit =
     val (_, text) = Proc.capture(
-      List("orphera", "run", "--nodes", hv, "--quiet", "--timeout", timeout, "--", "sh", "-c", script),
+      List(
+        "orphera",
+        "run",
+        "--nodes",
+        hv,
+        "--quiet",
+        "--timeout",
+        timeout,
+        "--",
+        "sh",
+        "-c",
+        script
+      ),
       env,
       src.root,
       ErrMode.Merge
@@ -176,18 +200,26 @@ final class Move(
   /** `step`: vmRun, and on anything but RESULT|ok print the failure (unless
     * `quiet`, the shell's `>/dev/null 2>&1`) and give false.
     */
-  private def step(hv: String, script: String, timeout: String, quiet: Boolean = false): Boolean =
+  private def step(
+      hv: String,
+      script: String,
+      timeout: String,
+      quiet: Boolean = false
+  ): Boolean =
     vmRun(hv, script, timeout)
     if result.startsWith("ok|") then true
     else
       if !quiet then
-        if result.startsWith("error|") then err(s"  FAILED on $hv: ${result.stripPrefix("error|")}")
+        if result.startsWith("error|") then
+          err(s"  FAILED on $hv: ${result.stripPrefix("error|")}")
         else
           err(s"  FAILED: no answer from $hv")
           lines(out).takeRight(3).foreach(err)
       false
 
-  /** The variables every remote script reads. All values are plain names, numbers or base64. */
+  /** The variables every remote script reads. All values are plain names,
+    * numbers or base64.
+    */
   private def pre: String =
     s"VM='$vm'; SRC='$srcHv'; DST='$dst'; PORT='$port'; SNAP='$snap'; BRIDGES='$bridges'; " +
       s"AUTOSTART='$autostart'; XML_B64='$xmlB64'"
@@ -198,14 +230,27 @@ final class Move(
     err(s"ABORT: $msg")
     if !srcUndefined then
       err("rolling back")
-      if dstTouched && !step(dst, withPre(Scripts.cleanupDst), "120", quiet = true) then
-        err(s"  could not clean tank/kvm/$dst/$vm on $dst")
-      if snapMade && !step(srcHv, withPre(Scripts.cleanupSrc), "60", quiet = true) then
-        err(s"  could not remove snapshot $snap on $srcHv")
+      if dstTouched && !step(
+          dst,
+          withPre(Scripts.cleanupDst),
+          "120",
+          quiet = true
+        )
+      then err(s"  could not clean tank/kvm/$dst/$vm on $dst")
+      if snapMade && !step(
+          srcHv,
+          withPre(Scripts.cleanupSrc),
+          "60",
+          quiet = true
+        )
+      then err(s"  could not remove snapshot $snap on $srcHv")
       if stopped && wasRunning then
         if step(srcHv, withPre(Scripts.start), "60", quiet = true) then
           err(s"  $vm started again on $srcHv")
-        else err(s"  could not start $vm on $srcHv: use utils/start-vm.sh $vm")
+        else
+          err(
+            s"  could not start $vm on $srcHv: use utils/start-vm.sh --nodes $vm"
+          )
     else
       err(
         s"the source domain is already undefined: $vm exists on $dst; the original XML is in $xmlBackup; " +
@@ -213,18 +258,26 @@ final class Move(
       )
     sys.exit(1)
 
-  /** A number as bash arithmetic reads it here: empty (or not a number) is 0. */
+  /** A number as bash arithmetic reads it here: empty (or not a number) is 0.
+    */
   private def n(s: String): Long = s.toLongOption.getOrElse(0L)
 
   private def mib(s: String): Long = n(s) / 1048576
 
-  private def plainAddr(s: String): Boolean = s.nonEmpty && s.forall(Sources.plainChar)
+  private def plainAddr(s: String): Boolean =
+    s.nonEmpty && s.forall(Sources.plainChar)
 
-  /** The destination's address for the transfer: its `host:` in the inventory, else its plain name. */
+  /** The destination's address for the transfer: its `host:` in the inventory,
+    * else its plain name.
+    */
   private def destinationAddress: String =
     val fromInventory =
       src.inventoryFile.toOption
-        .flatMap(f => Try(new String(Files.readAllBytes(src.path(f)), StandardCharsets.UTF_8)).toOption)
+        .flatMap(f =>
+          Try(
+            new String(Files.readAllBytes(src.path(f)), StandardCharsets.UTF_8)
+          ).toOption
+        )
         .flatMap { text =>
           // awk: `$1 == "-" && $2 == "name:" { hit = ($3 == n) } hit && $1 == "host:" { print $2; exit }`
           var hit = false
@@ -233,7 +286,8 @@ final class Move(
               val f = line.trim.split("[ \t]+").toVector
               def at(i: Int) = f.lift(i).getOrElse("")
               if at(0) == "-" && at(1) == "name:" then hit = at(2) == dst
-              if hit && at(0) == "host:" then Some(at(1).replace("\"", "")) else None
+              if hit && at(0) == "host:" then Some(at(1).replace("\"", ""))
+              else None
             }
             .nextOption()
         }
@@ -249,10 +303,12 @@ final class Move(
     sb.toString.replaceAll("^[ \t]+|[ \t]+$", "")
 
   private def fileLines(p: Path): Vector[String] =
-    Try(new String(Files.readAllBytes(p), StandardCharsets.UTF_8)).toOption match
-      case None                   => Vector.empty
+    Try(
+      new String(Files.readAllBytes(p), StandardCharsets.UTF_8)
+    ).toOption match
+      case None                       => Vector.empty
       case Some(text) if text.isEmpty => Vector.empty
-      case Some(text)             => lines(text.stripSuffix("\n"))
+      case Some(text)                 => lines(text.stripSuffix("\n"))
 
   def run(): Int =
     log(s"checking $vm on $srcHv")
@@ -264,7 +320,10 @@ final class Move(
     bridges = field("bridges").replaceAll("\\s*$", "")
     val vendorSrc = field("vendor")
     if !s"$bridges$autostart".forall(c => Sources.plainChar(c) || c == ' ') then
-      die(1, "unexpected characters in the domain's bridges or autostart; not continuing")
+      die(
+        1,
+        "unexpected characters in the domain's bridges or autostart; not continuing"
+      )
 
     log(s"checking $dst")
     if !step(dst, withPre(Scripts.dstCheck), "120") then sys.exit(1)
@@ -277,17 +336,27 @@ final class Move(
         1,
         s"CPU vendor differs ($srcHv: $vendorSrc, $dst: $vendorDst); a host-passthrough guest may not start. Not moving."
       )
-    if used.nonEmpty && avail.toLongOption.exists(a => n(used) + n(used) / 10 > a) then
-      die(1, s"not enough space on $dst: dataset uses ${mib(used)} MiB, tank has ${mib(avail)} MiB free")
+    if used.nonEmpty && avail.toLongOption.exists(a =>
+        n(used) + n(used) / 10 > a
+      )
+    then
+      die(
+        1,
+        s"not enough space on $dst: dataset uses ${mib(used)} MiB, tank has ${mib(avail)} MiB free"
+      )
     if mem.toLongOption.exists(m => memavail.toLongOption.exists(m > _)) then
-      err(s"WARNING: $vm has $mem MiB and $dst has $memavail MiB available; it may not start there")
+      err(
+        s"WARNING: $vm has $mem MiB and $dst has $memavail MiB available; it may not start there"
+      )
 
     val dstAddr = destinationAddress
-    if !plainAddr(dstAddr) then die(1, s"unusual destination address '$dstAddr'")
+    if !plainAddr(dstAddr) then
+      die(1, s"unusual destination address '$dstAddr'")
 
     // The source sends to that address, so it must resolve there (not only on scala0).
     log(s"checking that $srcHv can resolve $dstAddr")
-    if !step(srcHv, s"DST_ADDR='$dstAddr'\n${Scripts.resolve}", "30") then sys.exit(1)
+    if !step(srcHv, s"DST_ADDR='$dstAddr'\n${Scripts.resolve}", "30") then
+      sys.exit(1)
 
     val startPlan =
       if o.noStart then "no"
@@ -295,12 +364,16 @@ final class Move(
       else s"no (it is $state)"
     Vector(
       "",
-      s"  VM            $vm  (state: $state, autostart: ${if autostart.isEmpty then "?" else autostart})",
+      s"  VM            $vm  (state: $state, autostart: ${
+          if autostart.isEmpty then "?" else autostart
+        })",
       s"  from          $srcHv  $fsSrc  (${mib(used)} MiB used)",
       s"  to            $dst  $fsDst",
       s"  bridges       ${if bridges.isEmpty then "none" else bridges}",
       s"  transfer      zfs send | nc  ->  $dstAddr:$port  (not encrypted)",
-      s"  after         source dataset ${if o.deleteSrc then "destroyed" else "kept"}; " +
+      s"  after         source dataset ${
+          if o.deleteSrc then "destroyed" else "kept"
+        }; " +
         s"config file $cfg: hypervisor: $srcHv -> $dst",
       s"  start on $dst $startPlan",
       ""
@@ -310,11 +383,14 @@ final class Move(
       sys.exit(0)
 
     if !o.yes then
-      if unistd.isatty(unistd.STDIN_FILENO) == 0 then die(2, "not a terminal: add --yes to go ahead")
-      Out.outPart(s"Move $vm from $srcHv to $dst? The VM will be shut down. [y/N] ")
+      if unistd.isatty(unistd.STDIN_FILENO) == 0 then
+        die(2, "not a terminal: add --yes to go ahead")
+      Out.outPart(
+        s"Move $vm from $srcHv to $dst? The VM will be shut down. [y/N] "
+      )
       readReply() match
         case "y" | "Y" | "yes" | "YES" => ()
-        case _ =>
+        case _                         =>
           Out.out("not moved")
           sys.exit(1)
 
@@ -322,20 +398,33 @@ final class Move(
     if state == "running" then wasRunning = true
     if state != "shut off" then
       log(s"shutting $vm down")
-      val stopArgs = List("--wait", o.stopWait) ++ (if o.forceStop then List("--force") else Nil)
-      val rc = Proc.inherit(src.utilsDir.resolve("stop-vm.sh").toString :: (stopArgs :+ vm), env, src.root)
-      if rc != 0 then abort(s"$vm did not shut down (add --force-stop to power it off)")
+      val stopArgs =
+        List("--wait", o.stopWait) ++ (if o.forceStop then List("--force")
+                                       else Nil)
+      val rc = Proc.inherit(
+        src.utilsDir.resolve("stop-vm.sh").toString :: (stopArgs ++ List(
+          "--nodes",
+          vm
+        )),
+        env,
+        src.root
+      )
+      if rc != 0 then
+        abort(s"$vm did not shut down (add --force-stop to power it off)")
       stopped = true
 
     // 2. save the XML, snapshot
     log("reading the domain XML")
-    if !step(srcHv, withPre(Scripts.xml), "60") then abort("could not read the domain XML")
+    if !step(srcHv, withPre(Scripts.xml), "60") then
+      abort("could not read the domain XML")
     xmlB64 = field("xml")
-    val saved = Try(Base64.getDecoder.decode(field("xmlsave"))).getOrElse(Array.emptyByteArray)
+    val saved = Try(Base64.getDecoder.decode(field("xmlsave")))
+      .getOrElse(Array.emptyByteArray)
     Try(Files.write(Paths.get(xmlBackup), saved))
     if xmlB64.isEmpty then abort("the domain XML came back empty")
     log(s"snapshot $snap")
-    if !step(srcHv, withPre(Scripts.snapshot), "120") then abort("could not take the snapshot")
+    if !step(srcHv, withPre(Scripts.snapshot), "120") then
+      abort("could not take the snapshot")
     snapMade = true
     if !step(srcHv, s"DIR='$dirSrc'\n${Scripts.manifest}", "300") then
       abort(s"could not list the files on $srcHv")
@@ -345,12 +434,24 @@ final class Move(
     // 3. transfer
     log(s"transfer: $dst listens on $port, $srcHv sends (${mib(used)} MiB)")
     dstTouched = true
-    val recvOut = Try(Files.createTempFile(Paths.get(tmpDir), "tmp.", "")).getOrElse(
-      die(1, s"mktemp: cannot create a file in $tmpDir")
-    )
+    val recvOut =
+      Try(Files.createTempFile(Paths.get(tmpDir), "tmp.", "")).getOrElse(
+        die(1, s"mktemp: cannot create a file in $tmpDir")
+      )
     val receiver = Proc.background(
-      List("orphera", "run", "--nodes", dst, "--quiet", "--timeout", o.xferTimeout, "--", "sh", "-c",
-        withPre(Scripts.listen)),
+      List(
+        "orphera",
+        "run",
+        "--nodes",
+        dst,
+        "--quiet",
+        "--timeout",
+        o.xferTimeout,
+        "--",
+        "sh",
+        "-c",
+        withPre(Scripts.listen)
+      ),
       env,
       src.root,
       recvOut
@@ -372,7 +473,12 @@ final class Move(
       fileLines(recvOut).foreach(l => err(s"    $l"))
       Files.deleteIfExists(recvOut)
       abort(s"the receiver on $dst did not start listening")
-    if !step(srcHv, s"DST_ADDR='$dstAddr'\n${withPre(Scripts.send)}", o.xferTimeout) then
+    if !step(
+        srcHv,
+        s"DST_ADDR='$dstAddr'\n${withPre(Scripts.send)}",
+        o.xferTimeout
+      )
+    then
       stopReceiver()
       Files.deleteIfExists(recvOut)
       abort("the send failed")
@@ -386,7 +492,9 @@ final class Move(
       val recvLog = Paths.get(s"$tmpDir/move-vm-$vm-receive.log")
       Try(Files.copy(recvOut, recvLog, StandardCopyOption.REPLACE_EXISTING))
       Files.deleteIfExists(recvOut)
-      err(s"  receiver on $dst: orphera run exited $recvRc; its output (also in $recvLog):")
+      err(
+        s"  receiver on $dst: orphera run exited $recvRc; its output (also in $recvLog):"
+      )
       if Try(Files.size(recvLog)).getOrElse(0L) > 0 then
         fileLines(recvLog).takeRight(15).foreach(l => err(s"    $l"))
       else err("    (nothing)")
@@ -407,10 +515,12 @@ final class Move(
     log(s"verified: $filesDst files, names and sizes match")
 
     // 5. define on the destination, undefine on the source
-    if !step(dst, withPre(Scripts.define), "60") then abort(s"could not define $vm on $dst")
+    if !step(dst, withPre(Scripts.define), "60") then
+      abort(s"could not define $vm on $dst")
     log(s"defined on $dst")
     val left = field("leftover")
-    if left.nonEmpty then err(s"WARNING: the XML on $dst still contains the name $srcHv: $left")
+    if left.nonEmpty then
+      err(s"WARNING: the XML on $dst still contains the name $srcHv: $left")
     if !step(srcHv, withPre(Scripts.undefine), "60") then
       step(dst, withPre(Scripts.cleanupDst), "60", quiet = true)
       abort(s"could not undefine $vm on $srcHv")
@@ -422,17 +532,24 @@ final class Move(
     if cfgPath.toFile.canWrite then
       // sed -i "s/^\(  hypervisor:[[:space:]]*\).*/\1$dst/"
       Try {
-        val text = new String(Files.readAllBytes(cfgPath), StandardCharsets.ISO_8859_1)
+        val text =
+          new String(Files.readAllBytes(cfgPath), StandardCharsets.ISO_8859_1)
         val hyp = Pattern.compile("^(  hypervisor:\\s*).*$")
         val changed = lines(text)
-          .map(l => hyp.matcher(l).replaceFirst("$1" + Matcher.quoteReplacement(dst)))
+          .map(l =>
+            hyp.matcher(l).replaceFirst("$1" + Matcher.quoteReplacement(dst))
+          )
           .mkString("\n")
         Files.write(cfgPath, changed.getBytes(StandardCharsets.ISO_8859_1))
       }
       val now = src.configValue(cfg, "hypervisor")
       if now == dst then log(s"$cfg: hypervisor: $dst")
-      else err(s"WARNING: could not set hypervisor: in $cfg (it says '$now'); edit it by hand")
-    else err(s"WARNING: $cfg is not writable; set hypervisor: $dst in it by hand")
+      else
+        err(
+          s"WARNING: could not set hypervisor: in $cfg (it says '$now'); edit it by hand"
+        )
+    else
+      err(s"WARNING: $cfg is not writable; set hypervisor: $dst in it by hand")
 
     // 7. start
     var rc = 0
@@ -457,7 +574,17 @@ final class Move(
           if t >= bootWait then None
           else
             val (_, hn) = Proc.capture(
-              List("orphera", "run", "--nodes", vm, "--quiet", "--timeout", "10", "--", "hostname"),
+              List(
+                "orphera",
+                "run",
+                "--nodes",
+                vm,
+                "--quiet",
+                "--timeout",
+                "10",
+                "--",
+                "hostname"
+              ),
               env,
               src.root,
               ErrMode.Discard
@@ -468,22 +595,32 @@ final class Move(
               waitAgent(t + 5)
         waitAgent(0) match
           case Some(t) => log(s"$vm answers on $dst after about ${t}s")
-          case None =>
-            err(s"$vm was started on $dst but its agent did not answer in ${o.bootWait}s")
+          case None    =>
+            err(
+              s"$vm was started on $dst but its agent did not answer in ${o.bootWait}s"
+            )
             rc = 1
       else
-        err(s"$vm is defined on $dst but did not start: check with 'virsh start $vm' there")
+        err(
+          s"$vm is defined on $dst but did not start: check with 'virsh start $vm' there"
+        )
         rc = 1
-    else log(s"$vm is shut off on $dst (utils/start-vm.sh $vm starts it)")
+    else
+      log(s"$vm is shut off on $dst (utils/start-vm.sh --nodes $vm starts it)")
 
     // 8. the source copy
     if o.deleteSrc && rc == 0 then
-      if step(srcHv, withPre(Scripts.destroySrc), "300") then log(s"source dataset $fsSrc destroyed")
+      if step(srcHv, withPre(Scripts.destroySrc), "300") then
+        log(s"source dataset $fsSrc destroyed")
       else
         err(s"could not destroy $fsSrc on $srcHv")
         rc = 1
     else
-      Out.out(s"The source copy is still on $srcHv. Once $vm is confirmed on $dst, remove it there with:")
+      Out.out(
+        s"The source copy is still on $srcHv. Once $vm is confirmed on $dst, remove it there with:"
+      )
       Out.out(s"    zfs destroy -r $fsSrc")
-    Out.out(s"""Commit the changed config:  git add $cfg && git commit -m "$vm moved to $dst"""")
+    Out.out(
+      s"""Commit the changed config:  git add $cfg && git commit -m "$vm moved to $dst""""
+    )
     rc
