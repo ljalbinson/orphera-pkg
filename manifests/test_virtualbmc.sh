@@ -3,7 +3,9 @@
 #
 # DRAFT test for virtualbmc.scala and utils/vbmc-vm.sh.
 #
-# Applies the playbook, then checks on each hypervisor that orphera-vbmcd is active and `vbmc list` answers.
+# Applies the playbook, then checks on each hypervisor that orphera-vbmcd is active and `vbmc list` answers, and
+# that it starts with a stale ~/.vbmc/master.pid naming a live process, as a crash of the host leaves it (this
+# restarts vbmcd, so the endpoints are gone for a few seconds; NO_STALE_PID=1 skips it).
 # With TEST_VM=tstN (a VM that can be left alone for a minute; its state is only read) it also makes the VM's
 # endpoint, checks that `ipmitool chassis power status` agrees with libvirt, that a second `add` changes nothing,
 # and removes the endpoint again. POWER_CYCLE=1 also powers the VM off and on through IPMI and waits for it to
@@ -37,6 +39,11 @@ for h in $HOSTS; do
   OUT=$(orphera run --nodes "$h" --quiet --timeout 60 -- sh -c "echo state=\$(systemctl is-active orphera-vbmcd); HOME=/root /opt/virtualbmc/bin/vbmc list >/dev/null 2>&1 && echo list=ok" 2>&1)
   assert_contains "orphera-vbmcd is active on $h" "state=active" "$OUT"
   assert_contains "vbmc list answers on $h" "list=ok" "$OUT"
+  if [ -z "${NO_STALE_PID:-}" ]; then
+    # PID 1 is always alive: the file looks like one left by a crash, whose number another process now has.
+    OUT=$(orphera run --nodes "$h" --quiet --timeout 90 -- sh -c 'systemctl stop orphera-vbmcd; mkdir -p /root/.vbmc; echo 1 > /root/.vbmc/master.pid; systemctl start orphera-vbmcd; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do HOME=/root /opt/virtualbmc/bin/vbmc list >/dev/null 2>&1 && { echo "stale-pid=$(systemctl is-active orphera-vbmcd)"; break; }; sleep 2; done' 2>&1)
+    assert_contains "orphera-vbmcd starts on $h despite a stale master.pid" "stale-pid=active" "$OUT"
+  fi
 done
 
 if [ -n "${TEST_VM:-}" ]; then
