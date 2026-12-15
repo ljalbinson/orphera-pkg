@@ -93,14 +93,21 @@ forget_keys() {  # the host keys of a VM, which a deploy makes anew
   ssh-keygen -R "$1.$(config_value "$f" domainname)" >/dev/null 2>&1
   ssh-keygen -R "$(cfg_sub "$f" nic0 ipaddress)" >/dev/null 2>&1
 }
-# run_pb [VAR=value ...]: the playbook, its output in OUT and its exit code in RC.
+# run_pb [VAR=value ...]: the playbook, its output in OUT (and in a numbered file under LOGS) and its exit code in RC.
+LOGS=$(mktemp -d /tmp/test_ironic_nodes.XXXXXX)
+RUNS=0
 run_pb() {
+  RUNS=$((RUNS + 1))
   OUT=$(env "$@" orphera cluster-playbook ironic_nodes.scala 2>&1)
   RC=$?
+  printf '%s\n' "$OUT" >"$LOGS/run$RUNS.log"
 }
+# what the playbook said about the machines and their agents, for a failed check
+said() { printf '%s\n' "$OUT" | grep -F '[ironic-nodes]'; }
 os_id() { orphera run sh -c '. /etc/os-release; echo "id=$ID"' --nodes "$1" --timeout 30 2>&1; }
 
 # ---- 1. a clean start
+log "the playbook's output goes to $LOGS"
 log "removing ${VMS_CSV} and $STRAY from Ironic, if there"
 for n in $VMS $STRAY; do
   remove_node "$n" || fail "$n is removed from Ironic before the test" "$(node_field "$n" provision_state)"
@@ -125,7 +132,7 @@ run_pb IRONIC_VMS="$VMS_CSV"
 for vm in $VMS; do
   f="$CFG/$vm.yaml"
   os=$(config_value "$f" os)
-  assert_contains "$vm got its agent" "$vm: agent installed and answering" "$OUT"
+  assert_contains "$vm got its agent" "$vm: agent installed and answering" "$(said)"
   [ "$(node_field "$vm" provision_state)" = active ] && pass "$vm is active in Ironic" || fail "$vm is active in Ironic" "$(node_field "$vm" provision_state)"
   assert_contains "$vm is deployed with its catalogue image" "$(cat_field "$os" file)" "$(node_field "$vm" image_source)"
   case "$os" in rocky*) want_id=rocky ;; noble) want_id=ubuntu ;; *) want_id=$os ;; esac
@@ -139,7 +146,7 @@ run_pb IRONIC_VMS="$VMS_CSV"
 [ "$RC" = 0 ] && pass "a second run succeeds" || fail "a second run succeeds (exit $RC)" "$OUT"
 assert_contains "a second run changes nothing in Ironic" " 0 changed" "$OUT"
 for vm in $VMS; do
-  assert_contains "a second run finds $vm's agent answering" "$vm: its agent answers" "$OUT"
+  assert_contains "a second run finds $vm's agent answering" "$vm: its agent answers" "$(said)"
 done
 
 # ---- a catalogue in which irt1's os names the image of the other OS
@@ -188,7 +195,7 @@ if [ -n "${alt_file:-}" ] && [ -z "${SKIP_REDEPLOY:-}" ]; then
   run_pb IRONIC_VMS=irt1 IRONIC_REDEPLOY=yes ORPHERA_CATALOGUES="$OTHER"
   [ "$RC" = 0 ] && pass "IRONIC_REDEPLOY=yes writes irt1 with the other image" || fail "IRONIC_REDEPLOY=yes writes irt1 with the other image (exit $RC)" "$OUT"
   assert_contains "irt1 is deployed with $alt_file" "$alt_file" "$(node_field irt1 image_source)"
-  assert_contains "irt1 got its agent again" "irt1: agent installed and answering" "$OUT"
+  assert_contains "irt1 got its agent again" "irt1: agent installed and answering" "$(said)"
   case "$alt" in rocky*) alt_id=rocky ;; noble) alt_id=ubuntu ;; *) alt_id=$alt ;; esac
   assert_contains "irt1 now runs $alt" "id=$alt_id" "$(os_id irt1)"
   forget_keys irt1
