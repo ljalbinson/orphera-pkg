@@ -8046,10 +8046,11 @@ func (x *ApplyFetchRequest) GetActions() []*FetchAction {
 // target_provision_state, power_state, maintenance (true/false), fault,
 // last_error, image_source and image_sha256 (instance_info), macs (its ports,
 // comma separated, lower case), ipmi_address, ipmi_port, ipmi_username and
-// boot_mode (from properties.capabilities); an API that cannot be reached is an
-// error of the item. ironic_others: target the node names to leave out (comma
-// separated), args as for ironic_node; the value others is the other nodes as
-// name:provision_state, comma separated.
+// boot_mode (from properties.capabilities). Ironic not answering or refusing
+// is the value error (why), so that the reason reaches the operator; a wrong
+// name or access is an error of the item. ironic_others: target the node names
+// to leave out (comma separated), args as for ironic_node; the value others is
+// the other nodes as name:provision_state, comma separated (or error).
 type IronicAccess struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
