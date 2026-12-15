@@ -122,6 +122,7 @@ object Policy:
     "apply-openstack" -> Set("ApplyOpenstack"),
     "apply-certs" -> Set("ApplyCerts"),
     "apply-fetch" -> Set("ApplyFetch"),
+    "apply-ironic" -> Set("ApplyIronic"),
     "fetch" -> Set("RemoteFetchFile"),
     "copy" -> Set("CopyFile", "CheckFile"),
     "packages" -> Set(

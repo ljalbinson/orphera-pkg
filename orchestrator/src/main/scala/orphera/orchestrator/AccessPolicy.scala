@@ -814,7 +814,8 @@ object AccessPolicy:
     "apply-keystone" -> "0.1.227",
     "apply-openstack" -> "0.1.228",
     "apply-certs" -> "0.1.232",
-    "apply-fetch" -> "0.1.233"
+    "apply-fetch" -> "0.1.233",
+    "apply-ironic" -> "0.1.241"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of
