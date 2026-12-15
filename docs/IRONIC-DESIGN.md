@@ -8,7 +8,8 @@ merged (2026-12-14). Phase 1 (the Ironic host, sections 1, 2 and 4: `manifests/i
 `kvm_ironic_vm_teardown.scala`, `test_ironic_enroll.sh`, the test VMs irt0 and irt1) is built and tested on the lab
 (2026-12-14, `test_ironic_enroll.sh` 40/40: enrolment, manage and provide, power and boot device against libvirt, in
 UEFI and BIOS). Phase 3 (the deploy: `orphera ironic-configdrive`, dnsmasq's MAC list from the configs,
-`test_ironic_deploy.sh`) is written and waiting for its run on the lab.
+`test_ironic_deploy.sh`) is done: on the lab, irt0 (UEFI, rocky9) passed in full on 2026-12-14 and irt1 (BIOS, noble)
+22/22 on 2026-12-15, each deployed, checked, bootstrapped, undeployed and deployed again.
 
 ## Summary
 

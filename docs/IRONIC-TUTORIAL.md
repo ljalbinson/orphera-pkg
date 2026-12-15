@@ -19,9 +19,8 @@ Ubuntu 24.04), the lab network 10.10.1.0/24 and the provisioning network 10.10.4
 yours. The reasons behind each choice are in [IRONIC-DESIGN.md](IRONIC-DESIGN.md); the decisions it names (D1 to D7)
 are listed at its end.
 
-**State of the work (2026-12-14).** Phases 0 to 2 (port tables, Ironic host, blank VMs and enrolment) are merged.
-Phase 3 (deploying) is on the branch `ironic-deploy`: its test passed in full for irt0, and for irt1 in an earlier
-run; the last irt1 run was cut short when gs9 crashed. Phase 4 (the apply kinds `ironic_node` and `ironic_image`) is
+**State of the work (2026-12-15).** Phases 0 to 3 (port tables, Ironic host, blank VMs and enrolment, deploying) are
+done; phase 3's test passed in full for irt0 (UEFI, Rocky 9) and irt1 (BIOS, Ubuntu 24.04). Phase 4 (the apply kinds `ironic_node` and `ironic_image`) is
 not built, so the enrolment and deployment in Part 2 are done through Ironic's REST API by hand, as the phase 3 test
 does them. Physical machines (phase 5) are not covered yet.
 
