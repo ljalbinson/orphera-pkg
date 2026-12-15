@@ -297,7 +297,7 @@ abort() {
     if [ "$dst_touched" -eq 1 ]; then step "$dst" "$(pre)"$'\n'"$(cleanup_dst_body)" 120 >/dev/null 2>&1 || echo "  could not clean tank/kvm/$dst/$vm on $dst" >&2; fi
     if [ "$snap_made" -eq 1 ]; then step "$src" "$(pre)"$'\n'"$(cleanup_src_body)" 60 >/dev/null 2>&1 || echo "  could not remove snapshot $SNAP on $src" >&2; fi
     if [ "$stopped" -eq 1 ] && [ "$was_running" -eq 1 ]; then
-      step "$src" "$(pre)"$'\n'"$(start_body)" 60 >/dev/null 2>&1 && echo "  $vm started again on $src" >&2 || echo "  could not start $vm on $src: use utils/start-vm.sh $vm" >&2
+      step "$src" "$(pre)"$'\n'"$(start_body)" 60 >/dev/null 2>&1 && echo "  $vm started again on $src" >&2 || echo "  could not start $vm on $src: use utils/start-vm.sh --nodes $vm" >&2
     fi
   else
     echo "the source domain is already undefined: $vm exists on $dst; the original XML is in $XML_BACKUP; the source dataset $FS_SRC on $src is still there" >&2
@@ -362,7 +362,7 @@ if [ "$state" = "running" ]; then was_running=1; fi
 if [ "$state" != "shut off" ]; then
   log "shutting $vm down"
   stop_args=(--wait "$STOP_WAIT"); [ "$FORCE_STOP" -eq 1 ] && stop_args+=(--force)
-  "$HERE/stop-vm.sh" "${stop_args[@]}" "$vm" || abort "$vm did not shut down (add --force-stop to power it off)"
+  "$HERE/stop-vm.sh" "${stop_args[@]}" --nodes "$vm" || abort "$vm did not shut down (add --force-stop to power it off)"
   stopped=1
 fi
 
@@ -462,7 +462,7 @@ if [ "$was_running" -eq 1 ] && [ "$NO_START" -eq 0 ]; then
     echo "$vm is defined on $dst but did not start: check with 'virsh start $vm' there" >&2; rc=1
   fi
 else
-  log "$vm is shut off on $dst (utils/start-vm.sh $vm starts it)"
+  log "$vm is shut off on $dst (utils/start-vm.sh --nodes $vm starts it)"
 fi
 
 # 8. the source copy
