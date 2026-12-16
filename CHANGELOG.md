@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.242] - 2026-12-16
+
+Versions 0.1.211 to 0.1.242 (no section of their own). The main lines: standalone Ironic, phases 0 to 4 (docs/IRONIC-DESIGN.md, docs/IRONIC-TUTORIAL.md); Kerberos and Keycloak; Scala agent parity with the Go agent (0.1.219).
+
 ### Fixed
 - Scripts with `pipefail` (47 tests and utilities, and the three older ironic tests before them) no longer pipe into `grep -q`: grep stops at its first match, the writer dies of SIGPIPE, and `pipefail` turned a match found early in a long output into a failure (seen in `test_ironic_nodes.sh`). A variable is given to grep as a here-string; a command's output is read to the end (`grep … >/dev/null`). Remote scripts (quoted strings and heredocs run on other hosts) are unchanged.
 - `virtualbmc.scala`: the unit `orphera-vbmcd` removes `/root/.vbmc/master.pid` before each start. After gs9 crashed, the file named a process number that another process had after the reboot, so vbmcd refused to start ("server PID #3262 still running", restarted 185 times) and Ironic lost its IPMI endpoints until the file was removed by hand. systemd already runs one vbmcd at most. `test_virtualbmc.sh` checks that vbmcd starts with such a file in place (`NO_STALE_PID=1` skips it, as it restarts vbmcd). Applying the playbook restarts vbmcd once, for the changed unit; it starts again the endpoints that were running.
