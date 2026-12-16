@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- The release workflow cuts release notes over GitHub's limit (125000 characters) to the section's opening paragraph and a link to CHANGELOG.md. The section for 0.1.242, which covers 0.1.211 to 0.1.242, was 270000 characters, so the first run for v0.1.242 built the packages and then failed to publish them.
+
 ## [0.1.242] - 2026-12-16
 
 Versions 0.1.211 to 0.1.242 (no section of their own). The main lines: standalone Ironic, phases 0 to 4 (docs/IRONIC-DESIGN.md, docs/IRONIC-TUTORIAL.md); Kerberos and Keycloak; Scala agent parity with the Go agent (0.1.219).
