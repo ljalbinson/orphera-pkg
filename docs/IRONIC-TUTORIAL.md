@@ -21,8 +21,8 @@ are listed at its end.
 
 **State of the work (2026-12-15).** Phases 0 to 3 (port tables, Ironic host, blank VMs and enrolment, deploying) are
 done; phase 3's test passed in full for irt0 (UEFI, Rocky 9) and irt1 (BIOS, Ubuntu 24.04). Phase 4, one playbook
-that does Part 2's steps 4 to 6 (`ironic_nodes.scala`, the `ironic_node` apply kind), is written and built, and
-waiting for its run on the lab (branch `ironic-apply`). The steps by hand below stay, as what the playbook does and
+that does Part 2's steps 4 to 6 (`ironic_nodes.scala`, the `ironic_node` apply kind), is built and its lab test
+passed in full. The steps by hand below stay, as what the playbook does and
 for when something needs looking at. Physical machines (phase 5) are not covered yet.
 
 ## The idea in one minute
