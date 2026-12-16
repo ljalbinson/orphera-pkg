@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- `utils/check-no-secrets.sh` (the first step of the GitLab pipeline) counted a PEM header alone as a private key: three prod manifests check that a stored secret starts with `-----BEGIN PRIVATE KEY-----`, and `test_kafka_tls.sh` counts that header in a keystore, so the pipeline failed before building. It now counts the header framed by dashes and followed by the end of the line or by key material, not one that ends a string. A pattern that begins with a dash is passed to `git grep` with `-e`, and an error from `git grep` fails the check instead of being read as no match.
 - The release workflow cuts release notes over GitHub's limit (125000 characters) to the section's opening paragraph and a link to CHANGELOG.md. The section for 0.1.242, which covers 0.1.211 to 0.1.242, was 270000 characters, so the first run for v0.1.242 built the packages and then failed to publish them.
 
 ## [0.1.242] - 2026-12-16
