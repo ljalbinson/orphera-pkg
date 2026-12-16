@@ -6,7 +6,7 @@ import orphera.orchestrator.ClusterPlaybookDsl.*
 // PROD COPY of mariadb_haproxy_keepalived.scala for the separate prod cloud: haproxy and keepalived on
 // prod0, prod1 and prod2 hold the VIP 10.10.1.10 (VRRP id 61, so it cannot meet the tst cluster's 51).
 // Secrets, made first:  orphera secrets generate prod/galera/clustercheck ; orphera secrets generate prod/galera/vrrp
-// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy), Designate on 9001 (listen designate_api), Horizon on 443 (listen horizon), Skyline on 9999 (listen skyline) and etcd on 2379 (listen etcd_client).
+// It also fronts Keystone: haproxy passes the VIP's port 5000 to the three Keystone nodes (listen keystone_public) and Placement on 8780 (listen placement_api) and Glance on 9292 (listen glance_api), Cinder on 8776 (listen cinder_api), Neutron on 9696 (listen neutron_api), Nova on 8774 and 6080 (listen nova_api, nova_novncproxy), Designate on 9001 (listen designate_api), Horizon on 443 (listen horizon), Skyline on 9999 (listen skyline), etcd on 2379 (listen etcd_client), and the object store (S3 and Swift) on 8080 to the RGW daemons on the Ceph hosts (listen rgw_api).
 // The comments below are the original's; the code is what counts.
 
 // Fifth infrastructure exercise: fronts the mariadb_galera_cluster.scala
@@ -89,6 +89,9 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     def magnumPort: Int = port("PROD_PORT_MAGNUM")
     def skylinePort: Int = port("PROD_PORT_SKYLINE")
     def etcdClientPort: Int = port("PROD_PORT_ETCD_CLIENT")
+    def rgwPort: Int = port("PROD_PORT_RGW")
+    def rgwBackendPort: Int = port("PROD_RGW_BACKEND_PORT")
+    def rgwNodes: List[(String, String)] = site.nodes("PROD_RGW_NODES")
     private def port(key: String): Int = site.int(key, 1, 65535)
     def vipPrefix: Int = site.int("PROD_VIP_PREFIX", 1, 32)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
@@ -111,6 +114,13 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
         val backup = if backupAfterFirst && i > 0 then " backup" else ""
         s"server $n {{nodes.$n.cluster_ip}}:$port check$backup"
       }
+      .mkString("\n         |    ")
+
+  // The `server` lines of the object store's listener: the RGW daemons on the Ceph hosts of PROD_RGW_NODES,
+  // at their addresses from the site file (they are not prod nodes, so not from the inventory).
+  private val rgwServers: String =
+    ProdSite.rgwNodes
+      .map((n, ip) => s"server $n $ip:${ProdSite.rgwBackendPort} check")
       .mkString("\n         |    ")
 
   // Test-only credentials, same disclaimer as mariadb_galera_cluster.scala's
@@ -476,6 +486,17 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
          |    timeout server 5m
          |    default-server inter 2s downinter 5s rise 3 fall 2
          |    ${servers(ProdSite.magnumPort)}
+         |# Object storage, S3 and Swift (prod_rgw_cluster.scala): the VIP's port 8080 to the RGW daemons on the Ceph
+         |# hosts (not the control nodes), TLS untouched, so the certificate that answers is RGW's own, valid for
+         |# the VIP. An upload or download of a large object can run for minutes, so the timeouts are long.
+         |listen rgw_api
+         |    bind $vip:${ProdSite.rgwPort}
+         |    mode tcp
+         |    balance roundrobin
+         |    timeout client 30m
+         |    timeout server 30m
+         |    default-server inter 2s downinter 5s rise 3 fall 2
+         |    $rgwServers
          |# BEGIN orphera-prometheus-metrics
          |frontend prometheus_metrics
          |    bind {{cluster_ip}}:8404

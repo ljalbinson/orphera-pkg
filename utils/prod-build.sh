@@ -20,8 +20,9 @@
 #               replaced: the step stops and says what to do
 #   secrets     every secret the manifests read that does not exist yet: random passwords, the Keystone CA,
 #               certificate and keys (utils/prod-keystone-secrets.sh), the Designate secrets
-#               (utils/prod-designate-secrets.sh), the Octavia certificate authorities (utils/prod-octavia-secrets.sh) and the
-#               two cephx keys. A secret that exists is left alone
+#               (utils/prod-designate-secrets.sh), the Octavia certificate authorities (utils/prod-octavia-secrets.sh), the
+#               object store's certificate (utils/prod-rgw-secrets.sh) and the two cephx keys. A secret that exists
+#               is left alone
 #   ceph        the pools and users for Cinder and Glance on the Ceph cluster
 #   galera      MariaDB Galera on the control nodes, then haproxy and keepalived (the VIP)
 #   messaging   etcd, memcached, RabbitMQ
@@ -33,6 +34,10 @@
 #               and the VIP's port 443 through haproxy
 #   skyline     its database, then the console on the control nodes (nginx with TLS on each node, the VIP's
 #               port 9999 through haproxy)
+#   rgw         object storage, S3 and Swift: haproxy's listener for the VIP's port PROD_PORT_RGW, then the Ceph
+#               RADOS Gateway on the Ceph hosts of PROD_RGW_NODES (realm, zonegroup and zone PROD_RGW_REALM, HTTPS
+#               with the prod CA, registered in the prod Keystone); each control node must reach each daemon, and
+#               a bucket (S3, EC2 credentials) and a container (Swift) are made and removed through the VIP
 #   trove       database as a service: its database, the `trove` vhost and user on RabbitMQ, then trove-api,
 #               taskmanager and conductor on the control nodes (the VIP's port 8779 through haproxy), the
 #               guest image (built on tst21, uploaded to the prod Glance) and the mysql datastore
@@ -70,7 +75,7 @@ CONF_DIR=$(config_dir) || exit 1
 # shellcheck source=utils/prod-site.sh
 . utils/prod-site.sh || exit 2
 
-ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi magnum e2e)
+ALL_STEPS=(vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline rgw trove octavia capi magnum e2e)
 YES="" FROM="" ONLY="" LIST=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -262,20 +267,23 @@ step_secrets() {
     prod/keystone/db prod/keystone/admin prod/horizon/secret-key prod/skyline/db prod/skyline/service prod/skyline/secret-key
     prod/trove/db prod/trove/service prod/trove/rabbit
     prod/octavia/db prod/octavia/service prod/octavia/rabbit prod/octavia/heartbeat-key
-    prod/magnum/db prod/magnum/service prod/magnum/rabbit prod/magnum/domain-admin)
+    prod/magnum/db prod/magnum/service prod/magnum/rabbit prod/magnum/domain-admin
+    prod/rgw/service)
   for svc in placement glance cinder designate neutron nova; do random+=("prod/$svc/db" "prod/$svc/service"); done
   for n in "${random[@]}"; do have "$n" || missing+=("$n"); done
   local kfound=0 k
   for k in ca-crt ca-key server-crt server-key fernet-key credential-key; do have "prod/keystone/$k" && kfound=$((kfound + 1)); done
   local dfound=0
   for k in db service rndc-key; do have "prod/designate/$k" && dfound=$((dfound + 1)); done
-  local ofound=0
+  local ofound=0 rfound=0
+  for k in server-crt server-key; do have "prod/rgw/$k" && rfound=$((rfound + 1)); done
   for k in ca-passphrase server-ca-crt server-ca-key client-ca-crt client-ca-key client-pem; do have "prod/octavia/$k" && ofound=$((ofound + 1)); done
   if [ -n "$DRY" ]; then
     log "random secrets to make: ${missing[*]:-none}"
     log "Keystone CA, certificate and keys: $kfound of 6 exist$([ "$kfound" -eq 0 ] && echo " (would run utils/prod-keystone-secrets.sh)")"
     log "Designate secrets: $dfound of 3 exist$([ "$dfound" -lt 3 ] && echo " (would run utils/prod-designate-secrets.sh)")"
     log "Octavia certificates: $ofound of 6 exist$([ "$ofound" -eq 0 ] && echo " (would run utils/prod-octavia-secrets.sh)")"
+    log "object store certificate: $rfound of 2 exist$([ "$rfound" -eq 0 ] && echo " (would run utils/prod-rgw-secrets.sh)")"
     for k in cinder glance; do have "prod/$k/ceph-key" && log "prod/$k/ceph-key exists" || log "would make prod/$k/ceph-key"; done
     return 0
   fi
@@ -291,6 +299,12 @@ step_secrets() {
     die "only $ofound of the 6 prod/octavia certificate secrets exist: remove them all (orphera secrets rm prod/octavia/<name>) to make them again"
   fi
   utils/prod-designate-secrets.sh || die "utils/prod-designate-secrets.sh failed"
+  # After the Keystone secrets: the object store's certificate is signed by the prod CA.
+  if [ "$rfound" -eq 0 ]; then
+    utils/prod-rgw-secrets.sh || die "utils/prod-rgw-secrets.sh failed"
+  elif [ "$rfound" -ne 2 ]; then
+    die "only $rfound of the 2 prod/rgw certificate secrets exist: remove them both (orphera secrets rm prod/rgw/<name>) to make them again"
+  fi
   for k in cinder glance; do
     have "prod/$k/ceph-key" || cephx_key | orphera secrets set "prod/$k/ceph-key" >/dev/null || die "could not make prod/$k/ceph-key"
   done
@@ -389,6 +403,28 @@ step_skyline() {
   apply_haproxy
   ports_up "$PROD_PORT_SKYLINE"
   vip_up "$PROD_PORT_SKYLINE"
+}
+
+# rgw_cycle <swift-cycle|s3-cycle>: the round trip of prod_rgw_cluster.scala's helper, on the Ceph admin node,
+# through the VIP.
+rgw_cycle() {
+  local out
+  out=$(orphera run sh -c "sudo /usr/local/sbin/orphera-prod-rgw-api $1" --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 180 2>&1)
+  contains "success=true" "$out" && contains "${1%-cycle} cycle ok" "$out"
+}
+step_rgw() {
+  # The listener first: the manifest ends with round trips through the VIP.
+  apply_haproxy
+  apply prod_rgw_cluster.scala
+  local w n
+  for w in $PROD_RGW_NODES; do
+    for n in "${PROD_CONTROL_ARR[@]}"; do
+      check "$n reaches the RGW on ${w%%=*} (${w#*=}:$PROD_RGW_BACKEND_PORT)" wait_for node_reaches "$n" "${w#*=}" "$PROD_RGW_BACKEND_PORT"
+    done
+  done
+  vip_up "$PROD_PORT_RGW"
+  check "a bucket and an object through the S3 API on the VIP's port $PROD_PORT_RGW" rgw_cycle s3-cycle
+  check "a container and an object through the Swift API on the VIP's port $PROD_PORT_RGW" rgw_cycle swift-cycle
 }
 
 step_trove() {
