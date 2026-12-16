@@ -5,9 +5,9 @@ package orphera.orchestrator
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import io.circe.Json
-
 import scala.util.Try
+
+import io.circe.Json
 
 /** The configdrive of a VM built through Ironic (docs/IRONIC-DESIGN.md, section
   * 7): the JSON form Ironic's API takes with a deploy (`meta_data`,

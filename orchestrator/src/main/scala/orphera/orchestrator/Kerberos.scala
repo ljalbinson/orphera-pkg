@@ -4,7 +4,6 @@ package orphera.orchestrator
 
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
-
 import javax.security.auth.Subject
 import javax.security.auth.kerberos.KerberosPrincipal
 import javax.security.auth.login.{
@@ -16,7 +15,6 @@ import javax.security.auth.login.{
 import scala.util.Try
 
 import io.grpc.Metadata
-
 import org.ietf.jgss.{GSSContext, GSSManager, GSSName, Oid}
 
 import orphera.common.Auth

@@ -6,12 +6,12 @@ import java.net.URI
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
-import io.circe.Json
-import io.circe.yaml.parser as yamlParser
-
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.{Try, Using}
+
+import io.circe.Json
+import io.circe.yaml.parser as yamlParser
 
 /** `orphera validate-schemas`: checks the inventory and the config files
   * against their JSON schemas (`schemas/`), and then against the rules a schema
