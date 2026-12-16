@@ -49,7 +49,7 @@ run_on() { local node="$1"; shift; orphera run sh -c "$1" --nodes "$node" 2>&1; 
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -80,7 +80,7 @@ for i in "${!NODES[@]}"; do
   assert_contains "$node: libvirt answers and runs QEMU" "hypervisor" "$OUT"
 
   OUT=$(run_on "$node" "ip -4 -o addr show $NIC | wc -l")
-  if printf '%s' "$OUT" | grep -qE '(^|[^0-9])0([^0-9]|$)'; then
+  if grep -qE '(^|[^0-9])0([^0-9]|$)' <<<"$OUT"; then
     log "PASS: $node: $NIC has no IPv4 address"; PASS=$((PASS + 1))
   else
     log "FAIL: $node: $NIC still has an IPv4 address"; run_on "$node" "ip -4 -br addr show $NIC" | sed 's/^/    /'; FAIL=$((FAIL + 1))

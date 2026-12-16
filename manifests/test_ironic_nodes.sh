@@ -153,7 +153,7 @@ done
 # ---- a catalogue in which irt1's os names the image of the other OS
 OTHER=$(mktemp -d)
 trap 'rm -rf "$OTHER"' EXIT
-if printf '%s\n' $VMS | grep -qx irt1; then
+if printf '%s\n' $VMS | grep -x irt1 >/dev/null; then
   os1=$(config_value "$CFG/irt1.yaml" os)
   alt=$(awk '/^[A-Za-z0-9_-]+:$/ { print substr($1, 1, length($1) - 1) }' "$CATALOGUE" | grep -vx "$os1" | head -1)
   awk -v k="$os1" -v f="$(cat_field "$alt" file)" -v s="$(cat_field "$alt" sha256)" '

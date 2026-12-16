@@ -127,7 +127,7 @@ check() {  # check <description> <command...>   (command succeeds => PASS)
   if "$@"; then log "PASS: $desc"; PASS=$((PASS + 1)); else log "FAIL: $desc"; FAIL=$((FAIL + 1)); return 1; fi
 }
 
-contains() { printf '%s' "$2" | grep -qF -- "$1"; }
+contains() { grep -qF -- "$1" <<<"$2"; }
 
 die() {
   log "STOPPED: $1"

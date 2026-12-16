@@ -22,7 +22,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" --timeout "${RUN_TIMEOUT:-90}"
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -46,7 +46,7 @@ assert_contains "the node is Ready, through the kubeconfig for Magnum" "ready-no
 
 for ns in cert-manager capi-system capi-kubeadm-bootstrap-system capi-kubeadm-control-plane-system capo-system capi-addon-system capi-janitor-system; do
   OUT=$(run_on "echo $ns-unavailable=\$(KUBECONFIG=$KC k3s kubectl -n $ns get deployments --no-headers | awk '\$4 == 0' | wc -l) total=\$(KUBECONFIG=$KC k3s kubectl -n $ns get deployments --no-headers | wc -l)")
-  if printf '%s' "$OUT" | grep -q "$ns-unavailable=0 total=[1-9]"; then
+  if grep -q "$ns-unavailable=0 total=[1-9]" <<<"$OUT"; then
     log "PASS: every deployment in $ns is available"; PASS=$((PASS + 1))
   else
     log "FAIL: deployments in $ns are not all available"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -58,7 +58,7 @@ for crd in clusters.cluster.x-k8s.io openstackclusters.infrastructure.cluster.x-
   assert_contains "the CRD $crd exists" "customresourcedefinition" "$OUT"
 done
 OUT=$(run_on "echo addon-crds=\$(KUBECONFIG=$KC k3s kubectl get crd | grep -c addons.stackhpc.com)")
-if printf '%s' "$OUT" | grep -qE 'addon-crds=[1-9]'; then
+if grep -qE 'addon-crds=[1-9]' <<<"$OUT"; then
   log "PASS: the addon provider's CRDs exist"; PASS=$((PASS + 1))
 else
   log "FAIL: no addons.stackhpc.com CRDs"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

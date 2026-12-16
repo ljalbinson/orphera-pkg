@@ -62,7 +62,7 @@ assert_equals() {
 # assert_contains <description> <text that must be in the output> <output>
 assert_contains() {
   local desc="$1" want="$2" got="$3"
-  if printf '%s\n' "$got" | grep -qF -- "$want"; then
+  if grep -qF -- "$want" <<<"$got"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (no '$want' in the output)"

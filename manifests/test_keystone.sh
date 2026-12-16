@@ -37,7 +37,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -48,7 +48,7 @@ assert_contains() {
 
 assert_not_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "FAIL: $desc (found: $needle)"
     printf '%s\n' "$haystack" | sed 's/^/    /'
     FAIL=$((FAIL + 1))
@@ -106,7 +106,7 @@ if [ "$RC" -ne 0 ]; then
 fi
 assert_contains "second run changed nothing" "0 changed" "$SECOND"
 FP2=$(run_on "openssl x509 -in $CA -noout -fingerprint -sha256")
-if [ "$FP1" = "$FP2" ] && printf '%s' "$FP1" | grep -q Fingerprint; then
+if [ "$FP1" = "$FP2" ] && grep -q Fingerprint <<<"$FP1"; then
   log "PASS: CA unchanged by the second run"; PASS=$((PASS + 1))
 else
   log "FAIL: CA changed between runs"; FAIL=$((FAIL + 1))

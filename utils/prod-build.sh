@@ -108,7 +108,7 @@ ALL_NODES=("${PROD_CONTROL_ARR[@]}" "${PROD_COMPUTE_ARR[@]}")
 NCONTROL=${#PROD_CONTROL_ARR[@]}
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
-contains() { printf '%s' "$2" | grep -qF -- "$1"; }
+contains() { grep -qF -- "$1" <<<"$2"; }
 die() {
   log "STOPPED: $1"
   log "fix the problem, then resume with:  $0 --yes --from $CURRENT_STEP"
@@ -163,7 +163,7 @@ node_listens() {
   contains "success=true" "$out"
 }
 # The agent answers when `hostname` comes back as the node (short or full name), not an error that names it.
-agent_answers() { orphera run hostname --nodes "$1" --quiet 2>&1 | grep -Eq "^(\[$1\] )?$1(\.[A-Za-z0-9.-]+)?\$"; }
+agent_answers() { orphera run hostname --nodes "$1" --quiet 2>&1 | grep -E "^(\[$1\] )?$1(\.[A-Za-z0-9.-]+)?\$" >/dev/null; }
 
 # The Kubernetes API of the management cluster accepts connections from every control node.
 capi_api_up() {
@@ -201,7 +201,7 @@ preflight() {
   for n in "${ALL_NODES[@]}"; do
     [ -f "$CONF_DIR/$n.yaml" ] || die "missing $CONF_DIR/$n.yaml"
   done
-  if ! printf '%s\n' "${STEPS[@]}" | grep -qx vms; then
+  if ! printf '%s\n' "${STEPS[@]}" | grep -x vms >/dev/null; then
     log "preflight: every node must answer through its agent"
     local bad=""
     for n in "${ALL_NODES[@]}"; do
@@ -311,7 +311,7 @@ step_ceph() {
 galera_full() {
   local out
   out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1' --nodes "$PROD_INIT_NODE" --timeout 30 2>&1)
-  printf '%s\n' "$out" | grep -Eq "wsrep_cluster_size[[:space:]]+$NCONTROL\$"
+  grep -Eq "wsrep_cluster_size[[:space:]]+$NCONTROL\$" <<<"$out"
 }
 step_galera() {
   apply prod_mariadb_galera_cluster.scala

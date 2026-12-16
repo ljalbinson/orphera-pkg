@@ -40,7 +40,7 @@ run_on() { orphera run sh -c "$1" --nodes "${2:-$NODE}" --timeout "${RUN_TIMEOUT
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -78,7 +78,7 @@ else
 fi
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:$PORT/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: the Aodh version document answers on $PORT"; PASS=$((PASS + 1))
 else
   log "FAIL: the Aodh version document does not answer on $PORT"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

@@ -90,7 +90,7 @@ run_playbook() {
   output=$(orphera cluster-playbook "$manifest" 2>&1)
   rc=$?
   echo "$output"
-  if [ "$rc" -ne 0 ] || printf '%s' "$output" | grep -q "aborting remaining stages"; then
+  if [ "$rc" -ne 0 ] || grep -q "aborting remaining stages" <<<"$output"; then
     log "FATAL: $manifest failed (non-zero exit, or a stage reported failure) — aborting test run"
     exit 1
   fi

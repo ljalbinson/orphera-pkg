@@ -82,9 +82,9 @@ with_header() {   # file style licence: the file's text with the header added, o
 MISSING=() UNKNOWN=() CHANGED=()
 while IFS= read -r -d '' f; do
   [ -f "$f" ] || continue
-  printf '%s\n' "$f" | grep -q -x -E -f "$PATTERNS" && continue
+  grep -q -x -E -f "$PATTERNS" <<<"$f" && continue
   iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1 || { UNKNOWN+=("$f"); continue; }
-  head -n 10 "$f" | grep -q 'SPDX-License-Identifier' && continue
+  head -n 10 "$f" | grep 'SPDX-License-Identifier' >/dev/null && continue
   st=$(style "$f" "$(head -n 1 "$f")")
   [ "$st" != none ] || { UNKNOWN+=("$f"); continue; }
   MISSING+=("$f")

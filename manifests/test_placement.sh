@@ -33,7 +33,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -82,7 +82,7 @@ OUT=$(run_on "sudo $HELPER catalog")
 assert_contains "the catalog lists service type placement" "placement" "$OUT"
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:9292/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: Glance on the same node still answers"; PASS=$((PASS + 1))
 else
   log "FAIL: Glance on the same node no longer answers"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

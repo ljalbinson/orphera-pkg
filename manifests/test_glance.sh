@@ -35,7 +35,7 @@ run_ceph() { orphera run sh -c "sudo cephadm shell -- $1" --nodes tst0 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -46,7 +46,7 @@ assert_contains() {
 
 assert_not_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "FAIL: $desc (found: $needle)"
     printf '%s\n' "$haystack" | sed 's/^/    /'
     FAIL=$((FAIL + 1))
@@ -71,7 +71,7 @@ OUT=$(run_on "systemctl is-active orphera-glance-api")
 assert_contains "orphera-glance-api is active" "active" "$OUT"
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:9292/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: the API answers on 9292"; PASS=$((PASS + 1))
 else
   log "FAIL: the API did not answer on 9292"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

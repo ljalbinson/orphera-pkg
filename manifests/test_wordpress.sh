@@ -37,7 +37,7 @@ run_on() { orphera run sh -c "$2" --nodes "$1" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -48,7 +48,7 @@ assert_contains() {
 
 assert_absent() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qiF -- "$needle"; then
+  if grep -qiF -- "$needle" <<<"$haystack"; then
     log "FAIL: $desc (found: $needle)"; FAIL=$((FAIL + 1))
   else
     log "PASS: $desc"; PASS=$((PASS + 1))

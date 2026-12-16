@@ -106,8 +106,8 @@ TOKEN=$(orphera secrets get "$PREFIX/root-token" 2>/dev/null) || {
 # unchanged <apply --check output>: yes when it says "0 to change" and never another number.
 unchanged() {
   local out="$1"
-  if printf '%s\n' "$out" | grep -qE '(^|[^0-9])0 to change' &&
-     ! printf '%s\n' "$out" | grep -E '[0-9]+ to change' | grep -qvE '(^|[^0-9])0 to change'; then echo yes; else echo no; fi
+  if grep -qE '(^|[^0-9])0 to change' <<<"$out" &&
+     ! printf '%s\n' "$out" | grep -E '[0-9]+ to change' | grep -vE '(^|[^0-9])0 to change' >/dev/null; then echo yes; else echo no; fi
 }
 
 log "a second apply has nothing to change"

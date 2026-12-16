@@ -37,7 +37,7 @@ case "$text" in apiVersion:*) ;; *) die "what came back from $PROD_CAPI is not a
 want="https://$PROD_CAPI.$PROD_DOMAIN:6443"
 grep -qF "server: $want" <<<"$text" || die "the kubeconfig's server is not $want (the management cluster's name must be what its certificate carries)"
 
-if orphera secrets list | grep -qx "$NAME"; then
+if orphera secrets list | grep -x "$NAME" >/dev/null; then
   if [ "$(orphera secrets get "$NAME" | tr -d '[:space:]')" = "$b64" ]; then
     echo "$NAME is up to date (the kubeconfig of $PROD_CAPI)"
     exit 0

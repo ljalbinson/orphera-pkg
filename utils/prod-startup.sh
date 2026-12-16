@@ -217,7 +217,7 @@ else
   ok="" out=""
   for i in $(seq 1 36); do
     out=$(orphera run sh -c 'mariadb -N -e "SHOW STATUS LIKE '"'"'wsrep_cluster_size'"'"'" 2>&1' --nodes "$PROD_INIT_NODE" --timeout 30 2>&1)
-    if printf '%s\n' "$out" | grep -Eq "wsrep_cluster_size[[:space:]]+$NCONTROL\$"; then ok=1; break; fi
+    if grep -Eq "wsrep_cluster_size[[:space:]]+$NCONTROL\$" <<<"$out"; then ok=1; break; fi
     sleep 5
   done
   [ -n "$ok" ] || { printf '%s\n' "$out"; die "Galera did not reach cluster size $NCONTROL within 3 minutes"; }

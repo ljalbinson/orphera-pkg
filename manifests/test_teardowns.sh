@@ -92,7 +92,7 @@ apply_td() {
   orphera apply "$f" 2>&1 | tee "$tmp"
   rc=${PIPESTATUS[0]}
   OUT=$(cat "$tmp"); rm -f "$tmp"
-  if [ "$rc" -ne 0 ] || printf '%s\n' "$OUT" | grep -qE "Apply '.*' failed"; then return 1; fi
+  if [ "$rc" -ne 0 ] || grep -qE "Apply '.*' failed" <<<"$OUT"; then return 1; fi
   return 0
 }
 
@@ -130,13 +130,13 @@ test_module() {
   done
   if [ "$EXTRA" = "rgw" ]; then
     out=$(run_on tst0 "sudo cephadm shell -- ceph orch ps --daemon-type rgw 2>/dev/null | grep -c 'rgw.orphera'")
-    if printf '%s\n' "$out" | grep -qE '(^|[] ])0$'; then pass "the RGW daemon is gone"; else fail "the RGW daemon is still listed: $out"; fi
+    if grep -qE '(^|[] ])0$' <<<"$out"; then pass "the RGW daemon is gone"; else fail "the RGW daemon is still listed: $out"; fi
   fi
 
   if [ -n "$CATALOG" ]; then
     if types=$(catalog_types) && [ -n "$types" ]; then
       for t in $CATALOG; do
-        if printf '%s\n' "$types" | grep -qx "$t"; then fail "service type $t is still in the Keystone catalog"
+        if grep -qx "$t" <<<"$types"; then fail "service type $t is still in the Keystone catalog"
         else pass "service type $t is gone from the Keystone catalog"; fi
       done
     else
@@ -147,7 +147,7 @@ test_module() {
   log "=== $m: the teardown a second time ==="
   for td in $TEARDOWNS; do
     if ! apply_td "manifests/$td"; then fail "second run of $td did not complete"; continue; fi
-    if printf '%s\n' "$OUT" | grep -qE ': [1-9][0-9]* changed'; then fail "second run of $td changed something"
+    if grep -qE ': [1-9][0-9]* changed' <<<"$OUT"; then fail "second run of $td changed something"
     else pass "second run of $td changed nothing"; fi
   done
 
