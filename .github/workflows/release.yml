@@ -63,6 +63,14 @@ jobs:
           version=$(cat VERSION)
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "See CHANGELOG.md." > notes.md; fi
+          # GitHub refuses release notes over 125000 characters. A section that long (one covering many
+          # versions) is cut to its opening paragraph, before its first ### heading, with a link to the rest.
+          if [ "$(wc -c < notes.md)" -gt 120000 ]; then
+            awk '/^### /{exit} {print}' notes.md > notes.short
+            printf '\nThe full list of changes is in [CHANGELOG.md](https://github.com/%s/blob/%s/CHANGELOG.md).\n' \
+              "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.short
+            mv notes.short notes.md
+          fi
           cat notes.md
 
       - name: Publish the release
