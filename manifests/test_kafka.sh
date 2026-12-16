@@ -138,7 +138,7 @@ got=$(consumed kf1 "$BOOT" 1500)
 assert_equals "and all 1500 messages are still there" "1500" "$got" "$(odd_lines kf1)"
 
 log "rolling restart"
-roll=$(orphera playbook manifests/kafka_rolling_restart.scala 2>&1)
+roll=$(orphera playbook kafka_rolling_restart.scala 2>&1)
 rc=$?
 assert_equals "kafka_rolling_restart.scala succeeds" "0" "$rc" "$(printf '%s\n' "$roll" | tail -15)"
 assert_equals "after it, no partition is under-replicated" "0" "$(wait_in_sync "$BOOT")"

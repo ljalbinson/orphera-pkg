@@ -94,8 +94,8 @@ fi
 assert_equals "the plaintext cluster answers on kf0" "yes" "$(wait_answers kf0 $CC)"
 
 log "kafka_tls.scala"
-if ! orphera cluster-playbook manifests/kafka_tls.scala; then
-  log "FAIL: orphera cluster-playbook manifests/kafka_tls.scala"
+if ! orphera cluster-playbook kafka_tls.scala; then
+  log "FAIL: orphera cluster-playbook kafka_tls.scala"
   FAIL=$((FAIL + 1))
   finish
 fi
@@ -127,7 +127,7 @@ if [ "$FAIL" -ne 0 ]; then
 fi
 
 log "kafka_tls.scala again"
-if ! orphera cluster-playbook manifests/kafka_tls.scala; then
+if ! orphera cluster-playbook kafka_tls.scala; then
   log "FAIL: second run of manifests/kafka_tls.scala"
   FAIL=$((FAIL + 1))
   finish

@@ -155,18 +155,18 @@ if has_stack lustre; then
     for n in "${CLIENTS[@]}"; do lab_in "$n" "${UBUNTU[@]}" || reg+=("$n"); done
     up=$(answering "${reg[@]}")
     [ -n "$up" ] || die "no Lustre client answers"
-    LUSTRE_CLIENTS="${up//,/ }" orphera playbook manifests/lustre_cluster_script.scala </dev/null || die "lustre_cluster_script.scala failed"
+    LUSTRE_CLIENTS="${up//,/ }" orphera playbook lustre_cluster_script.scala </dev/null || die "lustre_cluster_script.scala failed"
   else
-    printf '    orphera playbook manifests/lustre_cluster_script.scala\n'
+    printf '    orphera playbook lustre_cluster_script.scala\n'
   fi
   stage "Lustre: lustre_client.scala for the Ubuntu clients (${UBUNTU[*]})"
   if [ -n "$YES" ]; then
     uup=$(answering "${UBUNTU[@]}")
     if [ -n "$uup" ]; then
-      LUSTRE_UBUNTU_CLIENTS="${uup//,/ }" orphera playbook manifests/lustre_client.scala </dev/null || die "lustre_client.scala failed"
+      LUSTRE_UBUNTU_CLIENTS="${uup//,/ }" orphera playbook lustre_client.scala </dev/null || die "lustre_client.scala failed"
     fi
   else
-    printf '    orphera playbook manifests/lustre_client.scala (the clients that answer)\n'
+    printf '    orphera playbook lustre_client.scala (the clients that answer)\n'
   fi
   stage "Lustre: $LAB_LUSTRE_MOUNT is mounted on every client that answers"
   if [ -n "$YES" ]; then
