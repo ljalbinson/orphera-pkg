@@ -3,10 +3,9 @@
 package orphera.agent
 
 import java.nio.file.{Files, Paths}
-import java.util.Base64
 import java.security.PrivilegedExceptionAction
+import java.util.Base64
 import java.util.concurrent.TimeUnit
-
 import javax.security.auth.Subject
 import javax.security.auth.login.{
   AppConfigurationEntry,

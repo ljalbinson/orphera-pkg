@@ -5,11 +5,11 @@ package orphera.orchestrator
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 
-import io.circe.Json
-import io.circe.yaml.parser
-
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
+
+import io.circe.Json
+import io.circe.yaml.parser
 
 /** `orphera db`: the inventory and the per-VM configs in MariaDB
   * (docs/MARIADB.md). The files in git are the source of truth and the database

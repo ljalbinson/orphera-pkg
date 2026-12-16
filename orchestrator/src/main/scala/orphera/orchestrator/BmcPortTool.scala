@@ -5,11 +5,11 @@ package orphera.orchestrator
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 
-import io.circe.Json
-import io.circe.yaml.parser
-
 import scala.sys.process.{Process, ProcessLogger}
 import scala.util.Try
+
+import io.circe.Json
+import io.circe.yaml.parser
 
 /** `orphera bmc-port`: the VirtualBMC port tables, one file per hypervisor in
   * `<config-dir>/bmc-ports/` (docs/IRONIC-DESIGN.md, section 5a). The files are

@@ -5,10 +5,10 @@ package orphera.orchestrator.conf
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Paths}
 
+import scala.util.Try
+
 import io.circe.yaml.parser
 import io.circe.{Json, JsonObject, Printer}
-
-import scala.util.Try
 
 /** `orphera slim-catalogue <dump.json> <out.json>`: shrinks an
   * `oslo-config-generator --format json` dump (manifests/dump_oslo_options.sh)

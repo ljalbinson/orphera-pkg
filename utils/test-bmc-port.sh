@@ -18,7 +18,8 @@ ORPHERA=${ORPHERA:-orphera}
 command -v "$ORPHERA" >/dev/null 2>&1 || { echo "no $ORPHERA on PATH (make orpheracli, or ORPHERA=...)" >&2; exit 2; }
 
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/work/config"
+cfg="$tmp/work/config"   # the test's own config directory, inside its temporary repository
+mkdir -p "$cfg"
 cd "$tmp/work" || exit 1
 git init -q . && git config user.email test@example.com && git config user.name test
 
@@ -30,7 +31,7 @@ nodes:
     host: gs9.example.com
 EOF
 vm() {  # vm <name> <hypervisor> <last octet>
-  cat > "config/$1.yaml" <<EOF
+  cat > "$cfg/$1.yaml" <<EOF
 params:
   hypervisor: $2
   hostname: $1

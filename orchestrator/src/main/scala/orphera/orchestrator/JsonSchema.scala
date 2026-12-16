@@ -5,10 +5,10 @@ package orphera.orchestrator
 import java.net.InetAddress
 import java.util.regex.Pattern
 
+import scala.util.Try
+
 import io.circe.Json
 import io.circe.yaml.parser
-
-import scala.util.Try
 
 /** One thing a document has that its schema does not allow. `path` says where
   * in the document (the keys and list positions from the top).
