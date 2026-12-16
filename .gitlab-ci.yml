@@ -43,7 +43,7 @@ before_script:
 # replaces it with the one tool it needs, rpmbuild.
 .go_agent:
   stage: build
-  image: golang:1.22
+  image: golang:1.24
   variables:
     GOPATH: "$CI_PROJECT_DIR/.go"
   cache:
