@@ -138,6 +138,10 @@ func observeOne(it *pb.Observation) (map[string]string, error) {
 		return observeOpenstackSecurityGroup(it.Target, it.Args)
 	case "openstack_image":
 		return observeOpenstackImage(it.Target, it.Args)
+	case "ironic_node":
+		return observeIronicNode(it.Target, it.Args)
+	case "ironic_others":
+		return observeIronicOthers(it.Target, it.Args)
 	case "http_answer":
 		return observeHTTPAnswer(it.Target, it.Args)
 	case "tcp_port":

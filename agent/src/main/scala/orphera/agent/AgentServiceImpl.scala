@@ -218,6 +218,19 @@ class AgentServiceImpl(
         .asRuntimeException()
     )
 
+  /** Ironic's nodes are changed by the Go agent only (docs/IRONIC-DESIGN.md);
+    * this one answers UNIMPLEMENTED, and there is no script to run instead.
+    */
+  def applyIronic(
+      request: ApplyIronicRequest,
+      ctx: Metadata
+  ): IO[ApplyReply] =
+    IO.raiseError(
+      io.grpc.Status.UNIMPLEMENTED
+        .withDescription("ApplyIronic is not implemented by this agent")
+        .asRuntimeException()
+    )
+
   def executeCommand(
       request: RunCommandRequest,
       ctx: Metadata

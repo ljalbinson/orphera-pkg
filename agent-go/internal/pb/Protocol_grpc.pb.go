@@ -49,6 +49,7 @@ const (
 	Agent_ApplyOpenstack_FullMethodName    = "/orphera.common.Agent/ApplyOpenstack"
 	Agent_ApplyCerts_FullMethodName        = "/orphera.common.Agent/ApplyCerts"
 	Agent_ApplyFetch_FullMethodName        = "/orphera.common.Agent/ApplyFetch"
+	Agent_ApplyIronic_FullMethodName       = "/orphera.common.Agent/ApplyIronic"
 )
 
 // AgentClient is the client API for Agent service.
@@ -83,6 +84,7 @@ type AgentClient interface {
 	ApplyOpenstack(ctx context.Context, in *ApplyOpenstackRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplyCerts(ctx context.Context, in *ApplyCertsRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 	ApplyFetch(ctx context.Context, in *ApplyFetchRequest, opts ...grpc.CallOption) (*ApplyReply, error)
+	ApplyIronic(ctx context.Context, in *ApplyIronicRequest, opts ...grpc.CallOption) (*ApplyReply, error)
 }
 
 type agentClient struct {
@@ -439,6 +441,16 @@ func (c *agentClient) ApplyFetch(ctx context.Context, in *ApplyFetchRequest, opt
 	return out, nil
 }
 
+func (c *agentClient) ApplyIronic(ctx context.Context, in *ApplyIronicRequest, opts ...grpc.CallOption) (*ApplyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyReply)
+	err := c.cc.Invoke(ctx, Agent_ApplyIronic_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServer is the server API for Agent service.
 // All implementations must embed UnimplementedAgentServer
 // for forward compatibility.
@@ -471,6 +483,7 @@ type AgentServer interface {
 	ApplyOpenstack(context.Context, *ApplyOpenstackRequest) (*ApplyReply, error)
 	ApplyCerts(context.Context, *ApplyCertsRequest) (*ApplyReply, error)
 	ApplyFetch(context.Context, *ApplyFetchRequest) (*ApplyReply, error)
+	ApplyIronic(context.Context, *ApplyIronicRequest) (*ApplyReply, error)
 	mustEmbedUnimplementedAgentServer()
 }
 
@@ -564,6 +577,9 @@ func (UnimplementedAgentServer) ApplyCerts(context.Context, *ApplyCertsRequest) 
 }
 func (UnimplementedAgentServer) ApplyFetch(context.Context, *ApplyFetchRequest) (*ApplyReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ApplyFetch not implemented")
+}
+func (UnimplementedAgentServer) ApplyIronic(context.Context, *ApplyIronicRequest) (*ApplyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ApplyIronic not implemented")
 }
 func (UnimplementedAgentServer) mustEmbedUnimplementedAgentServer() {}
 func (UnimplementedAgentServer) testEmbeddedByValue()               {}
@@ -1030,6 +1046,24 @@ func _Agent_ApplyFetch_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Agent_ApplyIronic_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyIronicRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServer).ApplyIronic(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Agent_ApplyIronic_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServer).ApplyIronic(ctx, req.(*ApplyIronicRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Agent_ServiceDesc is the grpc.ServiceDesc for Agent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1116,6 +1150,10 @@ var Agent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ApplyFetch",
 			Handler:    _Agent_ApplyFetch_Handler,
+		},
+		{
+			MethodName: "ApplyIronic",
+			Handler:    _Agent_ApplyIronic_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

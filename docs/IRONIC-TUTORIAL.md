@@ -20,9 +20,10 @@ yours. The reasons behind each choice are in [IRONIC-DESIGN.md](IRONIC-DESIGN.md
 are listed at its end.
 
 **State of the work (2026-12-15).** Phases 0 to 3 (port tables, Ironic host, blank VMs and enrolment, deploying) are
-done; phase 3's test passed in full for irt0 (UEFI, Rocky 9) and irt1 (BIOS, Ubuntu 24.04). Phase 4 (the apply kinds `ironic_node` and `ironic_image`) is
-not built, so the enrolment and deployment in Part 2 are done through Ironic's REST API by hand, as the phase 3 test
-does them. Physical machines (phase 5) are not covered yet.
+done; phase 3's test passed in full for irt0 (UEFI, Rocky 9) and irt1 (BIOS, Ubuntu 24.04). Phase 4, one playbook
+that does Part 2's steps 4 to 6 (`ironic_nodes.scala`, the `ironic_node` apply kind), is built and its lab test
+passed in full. The steps by hand below stay, as what the playbook does and
+for when something needs looking at. Physical machines (phase 5) are not covered yet.
 
 ## The idea in one minute
 
@@ -304,6 +305,34 @@ The second command makes the VM on gs9:
 
 The VM is defined but not started. From here on, only Ironic powers it on and off.
 
+## Steps 4 to 6 in one apply
+
+`ironic_nodes.scala` takes the machine from here to a managed node. It enrols it in Ironic, deploys the image of its
+`os` with a configdrive made from its config, waits for SSH, and installs the agent. It needs iro0's agent to be the
+Go agent, 0.1.241 or later (`orphera deploy-agent --nodes iro0`), and the Go agent package built (`make deb` in
+`agent-go/`), which it installs on the machine.
+
+```
+ORPHERA_CHECK=true IRONIC_VMS=irt2 orphera cluster-playbook ironic_nodes.scala    # what it would do
+IRONIC_VMS=irt2 orphera cluster-playbook ironic_nodes.scala
+```
+
+Without `IRONIC_VMS`, it takes every config with `provisioned: ironic`, one after the other. Running it again changes
+nothing for a machine that is as its config says. It never writes a deployed machine's disk by itself:
+
+- A machine deployed with another image than its config's (its `os` changed, or the catalogue's entry did) is
+  reported and left alone. `IRONIC_REDEPLOY=yes` undeploys it and deploys the wanted image, which destroys what is
+  on its disk. The same flag recovers a machine whose deploy failed.
+- A node in Ironic that no config names is reported and left alone. `IRONIC_DELETE=yes` undeploys and removes it.
+- A node that is busy (deploying, cleaning) or that a person put in maintenance is reported. A node Ironic put in
+  maintenance after power failures (its hypervisor was down) is taken out of it.
+- `IRONIC_ENROLL_ONLY=yes` enrols the machine and makes it available, with no OS written.
+
+A report fails the run, so that it is seen; the other machines are still done, and every machine Ironic has
+deployed gets its agent.
+
+The steps below are what the playbook does, by hand.
+
 ## Step 4. Enrol it
 
 Enrolling tells Ironic about the machine: how to reach its BMC, how to boot it, and which MAC to expect.
@@ -438,7 +467,8 @@ whose BMC does not answer can otherwise stay locked and refuse the delete.
 |---|---|---|
 | `manifests/test_ironic_host.sh` | 1 | The Ironic host is set up and secured (Part 1) |
 | `manifests/test_ironic_enroll.sh` | 2 | Blank VMs defined; enrolled; power and boot device through Ironic agree with libvirt, in UEFI and BIOS |
-| `manifests/test_ironic_deploy.sh` | 3 | Part 2 steps 4 to 7 for each VM |
+| `manifests/test_ironic_deploy.sh` | 3 | Part 2 steps 4 to 7 for each VM, by hand |
+| `manifests/test_ironic_nodes.sh` | 4 | The same through `ironic_nodes.scala`: a check run, enrol and deploy and bootstrap, a second run that changes nothing, a drifted image reported, a node no config names reported and removed with the flag, a redeploy there and back with the flag |
 
 `test_ironic_deploy.sh` also checks that a deploy with a wrong image checksum fails with a checksum error. That
 failure is expected, and is checked inside the test, not reported as an error.
@@ -481,5 +511,5 @@ Each deploy is several minutes, so a full run for two VMs takes about 40 minutes
 
 - [IRONIC-DESIGN.md](IRONIC-DESIGN.md): the design, the decisions, and what was found while building each phase.
 - The comments at the top of each manifest named here, for every setting they take.
-- Phase 4 will replace Part 2's steps 4 to 6 with one apply: the `ironic_node` apply kind will enrol, deploy and
-  bootstrap a machine from its config. It will report drift when `os:` changes, and redeploy only when asked.
+- `manifests/ironic_nodes.scala` and `orchestrator/.../IronicPlan.scala`: the steps the playbook takes for each
+  state a node can be in.

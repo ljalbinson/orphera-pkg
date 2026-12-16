@@ -64,6 +64,7 @@ var Operations = map[string][]string{
 	"apply-openstack":  {"ApplyOpenstack"},
 	"apply-certs":      {"ApplyCerts"},
 	"apply-fetch":      {"ApplyFetch"},
+	"apply-ironic":     {"ApplyIronic"},
 	"fetch":            {"RemoteFetchFile"},
 	"copy":             {"CopyFile", "CheckFile"},
 	"packages":         {"Install", "Remove", "RunAutoRemove", "RunDistUpgrade", "InstallDebPackage"},

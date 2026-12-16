@@ -150,6 +150,15 @@ object TaskExecutor:
       // The agent's ApplyFetch, likewise.
       applyFetch: (Node, List[FetchSpec]) => IO[Unit] = (node, specs) =>
         NodeClient.applyFetch(node, specs),
+      // The agent's ApplyIronic: the steps on an Ironic node, in order, each
+      // state change waited for up to the timeout (seconds).
+      applyIronic: (
+          Node,
+          ApplyResource.IronicNode,
+          List[IronicPlan.Step],
+          Int
+      ) => IO[Unit] = (node, n, steps, timeout) =>
+        NodeClient.applyIronic(node, n, steps, timeout),
       // A check run (`orphera apply --check` of a playbook): a task that would
       // change a node says what it would do and does nothing; set_fact, debug
       // and dump_facts still run (they touch no node) and an `apply` task is
@@ -1119,6 +1128,24 @@ object TaskExecutor:
       env.applyOpenstack(n, changes).handleErrorWith {
         case e if NodeError.isUnimplemented(e) =>
           shell(label, fallback, timeout)
+        case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
+      }
+
+    // No script does this: an agent without ApplyIronic (the Scala agent, or
+    // one before 0.1.241) is a failure that says so.
+    override def ironic(
+        label: String,
+        node: ApplyResource.IronicNode,
+        steps: List[IronicPlan.Step],
+        timeout: Int
+    ): IO[Unit] =
+      env.applyIronic(n, node, steps, timeout).handleErrorWith {
+        case e if NodeError.isUnimplemented(e) =>
+          IO.raiseError(
+            new RuntimeException(
+              s"$label: the agent on ${n.name} cannot change Ironic's nodes: that needs the Go agent, 0.1.241 or later"
+            )
+          )
         case e => IO.raiseError(new RuntimeException(s"$label: ${describe(e)}"))
       }
 

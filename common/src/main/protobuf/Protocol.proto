@@ -961,6 +961,89 @@ message ApplyFetchRequest {
   repeated FetchAction actions = 1;
 }
 
+// ApplyIronic: nodes of a standalone Ironic (docs/IRONIC-DESIGN.md), changed by
+// the agent on the Ironic host through Ironic's REST API (HTTP basic
+// authentication), in order; the agent waits for each change of provision
+// state before the next, and stops at the first that fails (deploy failed, a
+// timeout, an error from the API), saying why with Ironic's last_error. The
+// orchestrator decides the steps (IronicPlan); the agent only takes them. Go
+// agent only (0.1.241); the Scala agent answers UNIMPLEMENTED.
+//
+// The reads are ObserveNode kinds. ironic_node: target the node's name, args
+// url, user and password; the values are exists yes/no, provision_state,
+// target_provision_state, power_state, maintenance (true/false), fault,
+// last_error, image_source and image_sha256 (instance_info), macs (its ports,
+// comma separated, lower case), ipmi_address, ipmi_port, ipmi_username and
+// boot_mode (from properties.capabilities). Ironic not answering or refusing
+// is the value error (why), so that the reason reaches the operator; a wrong
+// name or access is an error of the item. ironic_others: target the node names
+// to leave out (comma separated), args as for ironic_node; the value others is
+// the other nodes as name:provision_state, comma separated (or error).
+message IronicAccess {
+  string url = 1;          // http://127.0.0.1:6385
+  string user = 2;
+  string password = 3;
+}
+
+message IronicNodeSpec {
+  string name = 1;
+  string ipmi_address = 2;
+  int32 ipmi_port = 3;
+  string ipmi_username = 4;
+  string ipmi_password = 5;
+  string boot_mode = 6;    // uefi or bios
+}
+
+// A new node with the ipmi driver, ipxe boot and direct deploy.
+message CreateIronicNode {
+  IronicNodeSpec node = 1;
+}
+
+message AddIronicPort {
+  string node = 1;
+  string mac = 2;          // the provisioning NIC, pxe_enabled
+}
+
+// driver_info (address, port, user, password) and the boot_mode capability set
+// as given.
+message SetIronicBmc {
+  IronicNodeSpec node = 1;
+}
+
+message IronicNodeName {
+  string node = 1;
+}
+
+// instance_info (image_source, image_os_hash_algo sha256 and
+// image_os_hash_value), then the provision state active with the configdrive
+// (Ironic's JSON form), waited for.
+message DeployIronicNode {
+  string node = 1;
+  string image_url = 2;
+  string image_sha256 = 3;
+  string configdrive = 4;
+}
+
+message IronicAction {
+  oneof action {
+    CreateIronicNode create = 1;
+    AddIronicPort add_port = 2;
+    SetIronicBmc set_bmc = 3;
+    IronicNodeName clear_maintenance = 4;  // maintenance off
+    IronicNodeName manage = 5;             // manage, waited for: manageable
+    IronicNodeName provide = 6;            // provide, waited for: available
+    DeployIronicNode deploy = 7;
+    IronicNodeName undeploy = 8;           // deleted, waited for: available
+    IronicNodeName delete = 9;             // maintenance on, then removed
+  }
+}
+
+message ApplyIronicRequest {
+  IronicAccess access = 1;
+  repeated IronicAction actions = 2;
+  int32 timeout_seconds = 3;   // for each wait (a deploy takes minutes)
+}
+
 service Agent {
   rpc Install(InstallPackages) returns (stream Event);
   rpc Remove(RemovePackages) returns (stream Event);
@@ -990,5 +1073,6 @@ service Agent {
   rpc ApplyOpenstack(ApplyOpenstackRequest) returns (ApplyReply);
   rpc ApplyCerts(ApplyCertsRequest) returns (ApplyReply);
   rpc ApplyFetch(ApplyFetchRequest) returns (ApplyReply);
+  rpc ApplyIronic(ApplyIronicRequest) returns (ApplyReply);
 }
 

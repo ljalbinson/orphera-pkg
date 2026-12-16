@@ -609,6 +609,10 @@ object AccessPolicy:
           case _: ContainerAbsent | _: ContainerImages => true
           case _                                       => false
         }
+        val ironic = !check && rs.exists {
+          case _: IronicNode => true
+          case _             => false
+        }
         reads ++ List(
           Option.when(files)("ApplyFiles"),
           Option.when(access)("ApplyAccess"),
@@ -618,6 +622,7 @@ object AccessPolicy:
           Option.when(keystone)("ApplyKeystone"),
           Option.when(openstack)("ApplyOpenstack"),
           Option.when(containers)("ApplyContainers"),
+          Option.when(ironic)("ApplyIronic"),
           Option.when(runs)("ExecuteCommand")
         ).flatten
 
@@ -814,7 +819,8 @@ object AccessPolicy:
     "apply-keystone" -> "0.1.227",
     "apply-openstack" -> "0.1.228",
     "apply-certs" -> "0.1.232",
-    "apply-fetch" -> "0.1.233"
+    "apply-fetch" -> "0.1.233",
+    "apply-ironic" -> "0.1.241"
   )
 
   /** The operations in `policy` (a node's policy file) that an agent of
