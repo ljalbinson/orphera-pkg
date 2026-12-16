@@ -39,11 +39,12 @@ log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 run_on() { orphera run sh -c "$1" --nodes "${2:-$NODE}" --timeout "${RUN_TIMEOUT:-60}" 2>&1; }
 pass() { log "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { log "FAIL: $1"; [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/    /'; FAIL=$((FAIL + 1)); }
+# No pipe into grep -q: it stops at the first match, printf then dies of SIGPIPE, and pipefail calls the match a failure.
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
+  if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
 }
 assert_absent() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
+  if grep -qF -- "$2" <<<"$3"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
 }
 
 DESCRIPTIONS="ironic_database.scala ironic_host.scala"
@@ -73,10 +74,10 @@ assert_contains "the API answers /v1/drivers with the password" "http=200" \
 drivers=""
 for _ in $(seq 1 12); do
   drivers=$(api "http://$LAB_IP:$API/v1/drivers")
-  printf '%s' "$drivers" | grep -qE '"name": ?"ipmi"' && break
+  grep -qE '"name": ?"ipmi"' <<<"$drivers" && break
   sleep 5
 done
-if printf '%s' "$drivers" | grep -qE '"name": ?"ipmi"'; then pass "the conductor offers the ipmi hardware type"
+if grep -qE '"name": ?"ipmi"' <<<"$drivers"; then pass "the conductor offers the ipmi hardware type"
 else fail "the conductor offers the ipmi hardware type" "$drivers"; fi
 assert_contains "the API lists nodes (the database answers)" "http=200" \
   "$(api -o /dev/null -w 'http=%{http_code}' "http://$LAB_IP:$API/v1/nodes")"

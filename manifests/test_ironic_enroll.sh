@@ -39,8 +39,9 @@ FAIL=0
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 pass() { log "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { log "FAIL: $1"; [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/    /'; FAIL=$((FAIL + 1)); }
+# No pipe into grep -q: it stops at the first match, printf then dies of SIGPIPE, and pipefail calls the match a failure.
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
+  if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
 }
 on_hv() { orphera run sh -c "$2" --nodes "$1" --timeout "${RUN_TIMEOUT:-60}" 2>&1; }
 
@@ -109,7 +110,7 @@ for vm in $VMS; do
   [ "$first_mac" = "$pxe_mac" ] && pass "$vm's first NIC is the provisioning NIC ($pxe_mac)" || fail "$vm's first NIC is the provisioning NIC" "first MAC $first_mac, pxe mac $pxe_mac"
   assert_contains "$vm has nic0's MAC" "$nic0_mac" "$OUT"
   # libvirt's firmware selection writes firmware='efi' (the loader itself appears once it has started)
-  if printf '%s' "$OUT" | grep -qE "firmware='efi'|<loader"; then efi=1; else efi=0; fi
+  if grep -qE "firmware='efi'|<loader" <<<"$OUT"; then efi=1; else efi=0; fi
   if [ "$mode" = uefi ] && [ "$efi" = 1 ]; then pass "$vm has UEFI firmware"
   elif [ "$mode" = bios ] && [ "$efi" = 0 ]; then pass "$vm has BIOS firmware (no UEFI)"
   else fail "$vm has the firmware of boot_mode $mode" "$OUT"; fi
