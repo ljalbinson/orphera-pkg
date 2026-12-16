@@ -45,11 +45,12 @@ FAIL=0
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 pass() { log "PASS: $1"; PASS=$((PASS + 1)); }
 fail() { log "FAIL: $1"; [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/    /'; FAIL=$((FAIL + 1)); }
+# No pipe into grep -q: it stops at the first match, printf then dies of SIGPIPE, and pipefail calls the match a failure.
 assert_contains() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
+  if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1 (expected to find: $2)" "$3"; fi
 }
 assert_absent() {
-  if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
+  if grep -qF -- "$2" <<<"$3"; then fail "$1 (did not expect: $2)" "$3"; else pass "$1"; fi
 }
 on_node() { orphera run sh -c "$2" --nodes "$1" --timeout "${RUN_TIMEOUT:-60}" 2>&1; }
 
@@ -190,7 +191,7 @@ for vm in $VMS; do
     if ! deploy "$vm" "$CD"; then fail "Ironic accepts the deploy with a wrong checksum (to fail it later)"; continue
     elif v=$(wait_state "$vm" "deploy failed" 1500 active); then
       err=$(last_error "$vm")
-      if printf '%s' "$err" | grep -qi checksum; then pass "a deploy with a wrong image checksum fails, and says so"
+      if grep -qi checksum <<<"$err"; then pass "a deploy with a wrong image checksum fails, and says so"
       else fail "a deploy with a wrong image checksum fails, and says so" "$err"; fi
     else fail "a deploy with a wrong image checksum fails" "state $v"; fi
     undeploy "$vm" || true
@@ -213,7 +214,7 @@ for vm in $VMS; do
   assert_contains "$vm boots with $mode firmware" "fw=$mode" "$OUT"
   assert_contains "$vm has nic0's address" "inet $ip/" "$OUT"
   assert_absent "$vm has no address on the provisioning network" "inet 10.10.4." "$OUT"
-  if printf '%s' "$OUT" | grep -qE "localadmin (L|LK) "; then pass "localadmin's password is locked"; else fail "localadmin's password is locked" "$OUT"; fi
+  if grep -qE "localadmin (L|LK) " <<<"$OUT"; then pass "localadmin's password is locked"; else fail "localadmin's password is locked" "$OUT"; fi
 
   # --- the agent and an ordinary playbook
   if orphera bootstrap --ssh-user localadmin --nodes "$vm" --forget-host-key >/tmp/ironic-bootstrap.$$ 2>&1; then pass "orphera bootstrap installs the agent on $vm"
