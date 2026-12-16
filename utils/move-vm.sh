@@ -454,7 +454,7 @@ if [ "$was_running" -eq 1 ] && [ "$NO_START" -eq 0 ]; then
     log "waiting up to ${BOOT_WAIT}s for the agent in $vm"
     up=0; t=0
     while [ "$t" -lt "$BOOT_WAIT" ]; do
-      if orphera run --nodes "$vm" --quiet --timeout 10 -- hostname 2>/dev/null | grep -qi "$vm"; then up=1; break; fi
+      if orphera run --nodes "$vm" --quiet --timeout 10 -- hostname 2>/dev/null | grep -i "$vm" >/dev/null; then up=1; break; fi
       sleep 5; t=$((t + 5))
     done
     if [ "$up" -eq 1 ]; then log "$vm answers on $dst after about ${t}s"; else echo "$vm was started on $dst but its agent did not answer in ${BOOT_WAIT}s" >&2; rc=1; fi

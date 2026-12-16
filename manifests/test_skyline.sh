@@ -36,7 +36,7 @@ run_on() { orphera run sh -c "$1" --nodes "${2:-$NODE}" --timeout "${RUN_TIMEOUT
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -61,7 +61,7 @@ OUT=$(run_on "$CURL -o /dev/null -w 'http=%{http_code}' https://$FQDN:$PORT/")
 assert_contains "the console page answers on $PORT over HTTPS" "http=200" "$OUT"
 
 OUT=$(run_on "$CURL -o /dev/null -w 'http=%{http_code}' https://$FQDN:8080/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|301|302)'; then
+if grep -qE 'http=(200|301|302)' <<<"$OUT"; then
   log "PASS: Horizon still answers on 8080"; PASS=$((PASS + 1))
 else
   log "FAIL: Horizon does not answer on 8080"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -71,7 +71,7 @@ OUT=$(run_on "$CURL -o /dev/null -w 'http=%{http_code}' https://$FQDN:$PORT/api/
 assert_contains "the API docs answer" "http=200" "$OUT"
 
 OUT=$(run_on "$CURL -o /dev/null -w 'http=%{http_code}' https://$FQDN:$PORT/api/openstack/skyline/api/v1/profile")
-if printf '%s' "$OUT" | grep -qE 'http=(401|403)'; then
+if grep -qE 'http=(401|403)' <<<"$OUT"; then
   log "PASS: a protected path refuses a request without a session"; PASS=$((PASS + 1))
 else
   log "FAIL: a protected path does not refuse a request without a session"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -81,14 +81,14 @@ OUT=$(run_on "sudo $HELPER login-check")
 assert_contains "the admin user logs in through the login API" "login ok" "$OUT"
 
 OUT=$(run_on "mariadb -N -e \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='skyline'\"" tst3)
-if printf '%s\n' "$OUT" | grep -qE '(^|\] )[1-9][0-9]*$'; then
+if grep -qE '(^|\] )[1-9][0-9]*$' <<<"$OUT"; then
   log "PASS: the skyline database has tables"; PASS=$((PASS + 1))
 else
   log "FAIL: the skyline database has no tables"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
 fi
 
 OUT=$(run_on "sudo podman exec skyline sh -c 'grep -c BEGIN /etc/ssl/certs/ca-certificates.crt' | sed 's/^/certs=/'")
-if printf '%s' "$OUT" | grep -qE 'certs=[1-9]'; then
+if grep -qE 'certs=[1-9]' <<<"$OUT"; then
   log "PASS: the container reads a CA bundle (it is the host's, with the Keystone CA)"; PASS=$((PASS + 1))
 else
   log "FAIL: the container has no CA bundle"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

@@ -44,7 +44,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" --timeout "${RUN_TIMEOUT:-120}
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -71,7 +71,7 @@ for u in neutron-server neutron-openvswitch-agent neutron-dhcp-agent neutron-l3-
 done
 
 OUT=$(run_on "ip -4 -o addr show $NIC | wc -l")
-if printf '%s' "$OUT" | grep -qE '(^|[^0-9])0([^0-9]|$)'; then
+if grep -qE '(^|[^0-9])0([^0-9]|$)' <<<"$OUT"; then
   log "PASS: $NIC has no IPv4 address"; PASS=$((PASS + 1))
 else
   log "FAIL: $NIC still has an IPv4 address"; run_on "ip -4 -br addr show $NIC" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -82,7 +82,7 @@ OUT=$(run_on "ip -4 -br addr show $MGMT_NIC")
 assert_contains "the management NIC $MGMT_NIC still has its address" "10.10.5.31" "$OUT"
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:$PORT/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: the version document answers on $PORT"; PASS=$((PASS + 1))
 else
   log "FAIL: the version document does not answer on $PORT"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -103,7 +103,7 @@ assert_contains "the description made the flat provider network, shared and exte
 
 OUT=$(run_on "sudo $HELPER net-create")
 NID=$(printf '%s\n' "$OUT" | grep -Eo '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | tail -1)
-if [ -z "$NID" ] && printf '%s' "$OUT" | grep -qF 'already exists (only one is allowed)'; then
+if [ -z "$NID" ] && grep -qF 'already exists (only one is allowed)' <<<"$OUT"; then
   # The description made the persistent flat network `provider`, which already shows the flat driver and the database work.
   log "SKIP: the flat network named provider already exists on the physical network, so a second cannot be made"
 elif [ -z "$NID" ]; then
@@ -127,7 +127,7 @@ assert_contains "the catalog lists service type network" "network" "$OUT"
 OUT=$(orphera run sh -c "sudo /usr/local/sbin/orphera-nova-api services-up" --nodes tst14 2>&1)
 assert_contains "Nova on tst14 still has its scheduler and conductor up" "are up" "$OUT"
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://tst13.ljalbinson.com:9292/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: Glance on tst13 answers from tst19"; PASS=$((PASS + 1))
 else
   log "FAIL: Glance on tst13 does not answer from tst19"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

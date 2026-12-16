@@ -111,7 +111,7 @@ $STATE_SCRIPT")
   log "$n: $line"
 done
 
-healthy() { run_on "$1" "$HEALTH_SCRIPT" | grep -q "^\[$1\] GALERA-HEALTH ok"; }
+healthy() { run_on "$1" "$HEALTH_SCRIPT" | grep "^\[$1\] GALERA-HEALTH ok" >/dev/null; }
 wait_healthy() {
   local i n ok bad
   log "waiting for size 3, Primary, ready on every node (up to 3 minutes)"

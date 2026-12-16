@@ -110,7 +110,7 @@ log "1. Keystone"
 "$OS" token issue -f value -c id >/dev/null 2>&1 || fail "no token from $OS_AUTH_URL as admin"
 CATALOG=$("$OS" catalog list -f value -c Type 2>/dev/null)
 for t in compute network image volumev3 placement; do
-  printf '%s\n' "$CATALOG" | grep -qx "$t" || fail "the service catalog has no $t"
+  grep -qx "$t" <<<"$CATALOG" || fail "the service catalog has no $t"
 done
 log "   token ok; catalog has compute, network, image, volumev3, placement"
 
@@ -148,9 +148,9 @@ PORT=$("$OS" port list --server "$NAME" -f value -c Status 2>/dev/null | head -1
 [ "$PORT" = ACTIVE ] || fail "the instance's port is '$PORT', not ACTIVE (does Neutron notify Nova? see prod_neutron_cluster.scala)"
 log "   ACTIVE on ${HOST:-?}, ip ${IP:-?}, port ACTIVE"
 log "   waiting for the login prompt on the console"
-console_ready() { "$OS" console log show "$NAME" 2>/dev/null | grep -q 'login:'; }
+console_ready() { "$OS" console log show "$NAME" 2>/dev/null | grep 'login:' >/dev/null; }
 wait_for 240 "the console to reach the login prompt" console_ready
-if "$OS" console log show "$NAME" 2>/dev/null | grep -qi 'lease of'; then log "   console: DHCP lease obtained"; else log "   console: no DHCP lease line seen (informational)"; fi
+if "$OS" console log show "$NAME" 2>/dev/null | grep -i 'lease of' >/dev/null; then log "   console: DHCP lease obtained"; else log "   console: no DHCP lease line seen (informational)"; fi
 if [ -n "$IP" ] && ping -c2 -W2 "$IP" >/dev/null 2>&1; then log "   ping $IP from here: answers"; else log "   ping ${IP:-?} from here: no answer (informational)"; fi
 
 # 5. the volume
@@ -162,7 +162,7 @@ wait_for 120 "the volume to become available" volume_is available
 wait_for 120 "the volume to become in-use" volume_is in-use
 ON_TIMEOUT=""
 ATT=$("$OS" volume show "$VOL" -f value -c attachments 2>/dev/null)
-printf '%s\n' "$ATT" | grep -q "$("$OS" server show "$NAME" -f value -c id 2>/dev/null)" || fail "the volume's attachment does not name the instance: $ATT"
+grep -q "$("$OS" server show "$NAME" -f value -c id 2>/dev/null)" <<<"$ATT" || fail "the volume's attachment does not name the instance: $ATT"
 log "   volume attached and in-use"
 
 log "all checks passed"

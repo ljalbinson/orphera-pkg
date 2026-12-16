@@ -148,16 +148,16 @@ check() {  # check <description> <command...>   (command succeeds => PASS)
 }
 
 contains() {  # contains <needle> <haystack>
-  printf '%s' "$2" | grep -qF -- "$1"
+  grep -qF -- "$1" <<<"$2"
 }
 
 matches() {  # matches <extended regex> <haystack>
-  printf '%s' "$2" | grep -qE -- "$1"
+  grep -qE -- "$1" <<<"$2"
 }
 
 # in_quorum <ceph quorum_status json> <node>: node is listed in quorum_names.
 in_quorum() {
-  printf '%s' "$1" | tr -d ' \n' | grep -o '"quorum_names":\[[^]]*\]' | grep -q "\"$2\""
+  printf '%s' "$1" | tr -d ' \n' | grep -o '"quorum_names":\[[^]]*\]' | grep "\"$2\"" >/dev/null
 }
 
 die() {

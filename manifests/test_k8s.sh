@@ -38,7 +38,7 @@ run_on() { orphera run sh -c "$2" --nodes "$1" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -106,7 +106,7 @@ if [ "${FAILOVER:-0}" = "1" ]; then
   log "VIP failover"
   holder=""
   for n in tst30 tst31 tst32; do
-    if run_on "$n" "ip -4 addr show | grep -q '$VIP/' && echo HOLDS" | grep -q HOLDS; then holder="$n"; fi
+    if run_on "$n" "ip -4 addr show | grep -q '$VIP/' && echo HOLDS" | grep HOLDS >/dev/null; then holder="$n"; fi
   done
   if [ -z "$holder" ]; then
     log "FAIL: no control-plane node holds $VIP"; FAIL=$((FAIL + 1))

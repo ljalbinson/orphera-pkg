@@ -38,7 +38,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -83,14 +83,14 @@ else
 fi
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' --max-time 5 http://localhost:$PORT/auth/login/")
-if printf '%s' "$OUT" | grep -qE 'http=(000|400)'; then
+if grep -qE 'http=(000|400)' <<<"$OUT"; then
   log "PASS: plain HTTP on $PORT gets no dashboard"; PASS=$((PASS + 1))
 else
   log "FAIL: plain HTTP on $PORT still answers"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
 fi
 
 OUT=$(run_on "curl -s -o /dev/null -w 'g=%{http_code}' http://localhost:9292/; curl -s -o /dev/null -w ' p=%{http_code}' http://localhost:8780/")
-if printf '%s' "$OUT" | grep -qE 'g=(200|300) p=200'; then
+if grep -qE 'g=(200|300) p=200' <<<"$OUT"; then
   log "PASS: Glance and Placement on the same node still answer"; PASS=$((PASS + 1))
 else
   log "FAIL: Glance/Placement check"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

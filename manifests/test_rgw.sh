@@ -32,7 +32,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" --timeout "${RUN_TIMEOUT:-120}
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -52,7 +52,7 @@ OUT=$(run_on "cephadm shell -- ceph orch ps --daemon-type rgw 2>/dev/null | grep
 assert_contains "the orchestrator lists the RGW daemon as running" "daemon-state=running" "$OUT"
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://$RGW/")
-if printf '%s' "$OUT" | grep -qE 'http=[1-5][0-9][0-9]'; then
+if grep -qE 'http=[1-5][0-9][0-9]' <<<"$OUT"; then
   log "PASS: RGW answers on 8080"; PASS=$((PASS + 1))
 else
   log "FAIL: RGW does not answer on 8080"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

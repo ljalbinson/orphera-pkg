@@ -45,7 +45,7 @@ run_on() { orphera run sh -c "$1" --nodes "${2:-$NODE}" --timeout "${RUN_TIMEOUT
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -84,7 +84,7 @@ assert_contains "plain HTTP on 8080 is not served" "http=000" "$OUT"
 # Keycloak 26.8 answers a wrong password with 400 (seen on the lab), earlier releases with 401; either is a
 # refusal as long as no token comes back. The body is printed so the error Keycloak gave is in the log.
 OUT=$(run_on "curl -s -w ' http=%{http_code}' -d grant_type=password -d client_id=admin-cli -d username=admin -d password=wrong-password $KC/realms/master/protocol/openid-connect/token")
-if printf '%s' "$OUT" | grep -qE 'http=40[01]' && ! printf '%s' "$OUT" | grep -q 'access_token'; then
+if grep -qE 'http=40[01]' <<<"$OUT" && ! grep -q 'access_token' <<<"$OUT"; then
   log "PASS: a wrong admin password is refused ($(printf '%s' "$OUT" | grep -oE '"error":"[^"]*"|http=[0-9]+' | tr '\n' ' '))"; PASS=$((PASS + 1))
 else
   log "FAIL: a wrong admin password is not refused"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -94,7 +94,7 @@ OUT=$(run_on "runuser -u localadmin -- cat /etc/keycloak/keycloak.conf >/dev/nul
 assert_contains "keycloak.conf is not readable by localadmin" "not-readable" "$OUT"
 
 OUT=$(run_on "mariadb -N -e \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='keycloak'\"" tst3)
-if printf '%s\n' "$OUT" | grep -qE '(^|\] )[1-9][0-9]*$'; then
+if grep -qE '(^|\] )[1-9][0-9]*$' <<<"$OUT"; then
   log "PASS: the keycloak database has tables"; PASS=$((PASS + 1))
 else
   log "FAIL: the keycloak database has no tables"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))

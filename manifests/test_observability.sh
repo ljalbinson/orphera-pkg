@@ -339,7 +339,7 @@ else
   fail "run 4 exited nonzero — expected task1/task3 to succeed and task2 to be skipped, not failed"
 fi
 
-if printf '%s' "$output4" | grep -q "task2 gated on an impossible condition: skipped (condition not met)"; then
+if grep -q "task2 gated on an impossible condition: skipped (condition not met)" <<<"$output4"; then
   pass "run 4 console output shows task2 skipped for condition, not run"
 else
   fail "run 4 console output does not show task2 being skipped for its condition"

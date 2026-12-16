@@ -57,12 +57,12 @@ fi
 # --- Checkpoint file must record task1 only ---
 if [ -f "$CHECKPOINT_FILE" ]; then
   content=$(cat "$CHECKPOINT_FILE")
-  if printf '%s\n' "$content" | grep -qF $'tst0\ttask1 always succeeds'; then
+  if grep -qF $'tst0\ttask1 always succeeds' <<<"$content"; then
     pass "checkpoint file recorded task1 as completed"
   else
     fail "checkpoint file does not contain task1 — content was: $content"
   fi
-  if printf '%s\n' "$content" | grep -qF $'tst0\ttask2 fails until marker exists'; then
+  if grep -qF $'tst0\ttask2 fails until marker exists' <<<"$content"; then
     fail "checkpoint file recorded task2 as completed — it should have failed, not succeeded"
   else
     pass "checkpoint file correctly does NOT record task2 (it failed)"
@@ -79,7 +79,7 @@ output2=$(orphera playbook "$MANIFEST" 2>&1)
 rc2=$?
 echo "$output2"
 
-if printf '%s' "$output2" | grep -q "task1 always succeeds: skipped (already completed"; then
+if grep -q "task1 always succeeds: skipped (already completed" <<<"$output2"; then
   fail "run 2 (no --resume) skipped task1 — default behavior should be unchanged"
 else
   pass "run 2 (no --resume) did not skip task1 — default behavior unchanged"
@@ -99,13 +99,13 @@ output3=$(orphera playbook "$MANIFEST" --resume 2>&1)
 rc3=$?
 echo "$output3"
 
-if printf '%s' "$output3" | grep -q "task1 always succeeds: skipped (already completed"; then
+if grep -q "task1 always succeeds: skipped (already completed" <<<"$output3"; then
   pass "run 3 (--resume) skipped task1 (checkpoint hit)"
 else
   fail "run 3 (--resume) did not skip task1 — resume is not working"
 fi
 
-if printf '%s' "$output3" | grep -q "task2 fails until marker exists: exit=0"; then
+if grep -q "task2 fails until marker exists: exit=0" <<<"$output3"; then
   pass "run 3 (--resume) actually executed task2 (not skipped) and it succeeded"
 else
   fail "run 3 (--resume) did not show task2 actually running and succeeding"

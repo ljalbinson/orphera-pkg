@@ -37,7 +37,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -65,7 +65,7 @@ done
 
 for p in "$PORT" "$CFN_PORT"; do
   OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:$p/")
-  if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+  if grep -qE 'http=(200|300)' <<<"$OUT"; then
     log "PASS: the version document answers on $p"; PASS=$((PASS + 1))
   else
     log "FAIL: the version document does not answer on $p"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -88,7 +88,7 @@ OUT=$(run_on "sudo $HELPER stack-cycle")
 assert_contains "a stack that makes a Nova flavor works through the trust" "stack cycle ok" "$OUT"
 
 OUT=$(run_on "sudo $HELPER stack-list")
-if printf '%s' "$OUT" | grep -qF "orphera-test-"; then
+if grep -qF "orphera-test-" <<<"$OUT"; then
   log "FAIL: a test stack is still listed after the cycles"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
 else
   log "PASS: no test stack is left behind"; PASS=$((PASS + 1))

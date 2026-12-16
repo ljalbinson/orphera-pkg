@@ -106,7 +106,7 @@ user_os() {
 }
 
 load_demo_password() {
-  if ! orphera secrets list 2>/dev/null | grep -qxF "$PW_SECRET"; then
+  if ! orphera secrets list 2>/dev/null | grep -xF "$PW_SECRET" >/dev/null; then
     [ "${1:-}" = "create" ] || return 1
     log "making the secret $PW_SECRET"
     orphera secrets generate "$PW_SECRET" >/dev/null || die "could not make the secret $PW_SECRET"
@@ -288,7 +288,7 @@ ensure_server() {
   [ "$MODE" = tenant ] && boot_net="$TENANT_NET_ID"
   if exists user_os server show "$VM_NAME"; then
     log "server $VM_NAME exists"
-    if [ "$MODE" = tenant ] && ! user_os server show "$VM_NAME" -f value -c addresses | grep -q "$TENANT_NET"; then
+    if [ "$MODE" = tenant ] && ! user_os server show "$VM_NAME" -f value -c addresses | grep "$TENANT_NET" >/dev/null; then
       die "server $VM_NAME is not on $TENANT_NET (it was made in flat mode); run: $0 down"
     fi
   else
@@ -329,7 +329,7 @@ check_guest() {
 
   local waited=0 booted=""
   while [ "$waited" -lt "$BOOT_TIMEOUT" ]; do
-    if user_os console log show "$VM_NAME" 2>/dev/null | grep -qE 'Cloud-init v\..* finished at|^[^ ]+ login:'; then
+    if user_os console log show "$VM_NAME" 2>/dev/null | grep -E 'Cloud-init v\..* finished at|^[^ ]+ login:' >/dev/null; then
       booted=1; break
     fi
     sleep 5; waited=$((waited + 5))
@@ -351,7 +351,7 @@ check_guest() {
     # VXLAN tunnel. The router namespace is the second hop.
     local out n
     out="$(orphera run sh -c "ip netns exec qrouter-$ROUTER_ID ping -c 3 -W 2 $SERVER_IP >/dev/null 2>&1 && echo router-reaches=\$(echo guest)" --nodes tst19 --timeout 60 2>&1)"
-    if printf '%s' "$out" | grep -qF "router-reaches=guest"; then log "the router namespace reaches the guest at $SERVER_IP"
+    if grep -qF "router-reaches=guest" <<<"$out"; then log "the router namespace reaches the guest at $SERVER_IP"
     else log "WARNING: the router namespace on tst19 cannot ping the guest at $SERVER_IP"; fi
     for n in $(seq 1 20); do
       [ "$(user_os floating ip show "$FLOATING_IP" -f value -c status)" = "ACTIVE" ] && break
@@ -455,7 +455,7 @@ down() {
       done
       log "deleting network ${found#* }"; openstack network delete "$net" || log "WARNING: could not delete the network (ports still in use?)"
     fi
-    orphera secrets list 2>/dev/null | grep -qxF "$PW_SECRET" && { log "removing the secret $PW_SECRET"; orphera secrets rm "$PW_SECRET" >/dev/null; }
+    orphera secrets list 2>/dev/null | grep -xF "$PW_SECRET" >/dev/null && { log "removing the secret $PW_SECRET"; orphera secrets rm "$PW_SECRET" >/dev/null; }
     log "kept: $KEY_FILE and the cached image in $CACHE_DIR"
   else
     log "kept: image, flavor, network and the stored password (down --all removes those too)"

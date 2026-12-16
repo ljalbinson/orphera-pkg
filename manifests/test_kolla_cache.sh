@@ -26,7 +26,7 @@ log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$1"; }
 run_on() { orphera run sh -c "$1" --nodes "${2:-$NODE}" --timeout "${RUN_TIMEOUT:-120}" 2>&1; }
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then log "PASS: $desc"; PASS=$((PASS + 1))
+  if grep -qF -- "$needle" <<<"$haystack"; then log "PASS: $desc"; PASS=$((PASS + 1))
   else log "FAIL: $desc (expected to find: $needle)"; printf '%s\n' "$haystack" | sed 's/^/    /'; FAIL=$((FAIL + 1)); fi
 }
 

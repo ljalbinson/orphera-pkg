@@ -39,7 +39,7 @@ run_on() { orphera run sh -c "$1" --nodes "$NODE" 2>&1; }
 
 assert_contains() {
   local desc="$1" needle="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<<"$haystack"; then
     log "PASS: $desc"; PASS=$((PASS + 1))
   else
     log "FAIL: $desc (expected to find: $needle)"
@@ -66,7 +66,7 @@ for u in nova-api nova-scheduler nova-conductor nova-novncproxy; do
 done
 
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://localhost:$PORT/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: the version document answers on $PORT"; PASS=$((PASS + 1))
 else
   log "FAIL: the version document does not answer on $PORT"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
@@ -106,7 +106,7 @@ assert_contains "the noVNC proxy serves its web page on $VNC_PORT" "http=200" "$
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://tst13.ljalbinson.com:8780/")
 assert_contains "Placement on tst13 answers from tst14" "http=200" "$OUT"
 OUT=$(run_on "curl -s -o /dev/null -w 'http=%{http_code}' http://tst13.ljalbinson.com:9292/")
-if printf '%s' "$OUT" | grep -qE 'http=(200|300)'; then
+if grep -qE 'http=(200|300)' <<<"$OUT"; then
   log "PASS: Glance on tst13 answers from tst14"; PASS=$((PASS + 1))
 else
   log "FAIL: Glance on tst13 does not answer from tst14"; printf '%s\n' "$OUT" | sed 's/^/    /'; FAIL=$((FAIL + 1))
