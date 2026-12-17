@@ -81,6 +81,8 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
   (`OS_AUTH_URL=https://<VIP name>:5000/v3`, `OS_CACERT` the prod Keystone CA, the password read from the secret
   store when you source it, never written to the file). `deactivate-openstack` leaves again. The lab's file
   (`admin-openrc.sh`) sets the same variables: source one or the other, not both in the same shell.
+- Object storage (S3 and Swift): `https://prod.ljalbinson.com:8080`; how to use it is in
+  [PROD-OBJECT-STORAGE.md](PROD-OBJECT-STORAGE.md).
 
 ## Stopping the cloud
 

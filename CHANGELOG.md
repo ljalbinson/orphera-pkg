@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Documentation
+- `docs/PROD-OBJECT-STORAGE.md`: the prod object store (S3 and Swift on `https://prod.ljalbinson.com:8080`): what it is made of, setting up a shell (the AWS CLI in a virtualenv, EC2 credentials from the prod Keystone, the prod CA, path-style addressing), S3 commands (buckets, objects, multipart, presigned URLs), Swift with the `openstack` client, looking at it from the Ceph side, cleaning up, building and renewing the certificate, and what to look at when it does not work (the certificate config-key, refused specs, the default realm, Keystone, haproxy, the lab VMs). Linked from `docs/PROD-CLOUD.md`.
+
 ### Fixed
 - `cephOrchService` (apply) marked a spec as applied when cephadm had refused it: Ceph 20's `ceph orch apply -i` can print `ServiceSpec: __init__() got an unexpected keyword argument ...` and still exit 0. The step now fails with cephadm's message unless `ceph orch ls` lists the service afterwards, and writes no state file then, so the next run tries again (ApplyCheck covers it).
 - `utils/test-shell-sources.sh` (also in the GitLab pipeline) failed on four scripts: `test_kafka.sh`, `test_kafka_tls.sh` and `lab-startup.sh` named playbooks as `manifests/<file>` instead of by their bare name, and `test-bmc-port.sh` wrote its fixture configs through a literal `config/` path (now a variable for its own temporary directory).
