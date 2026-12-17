@@ -5477,6 +5477,10 @@ elif c.startswith('ceph orch ls --service-type '):
 elif a[:3] == ['ceph', 'orch', 'apply']:
     assert mount is not None and a[4] == '/mnt/' + os.path.basename(mount), (mount, a)
     text = open(mount).read()
+    if 'unknown_field' in text:
+        # as Ceph 20 does: the spec refused, and the exit status 0
+        print("ServiceSpec: __init__() got an unexpected keyword argument 'unknown_field'")
+        sys.exit(0)
     f = dict(l.split(': ', 1) for l in text.splitlines() if l and not l.startswith(' ') and ': ' in l)
     n = f['service_type'] + '.' + f['service_id']
     if n not in st['svc']:
@@ -7008,6 +7012,28 @@ else:
         "no Ceph orchestrator host"
       ),
       svcNoHostRun.toString
+    )
+    val svcRefused = cephOrchService(
+      "x",
+      "rgw",
+      "z",
+      svcSpec.replace("service_id: x", "service_id: z") + "\n  unknown_field: 1",
+      "10.10.5.12",
+      "tst0",
+      stateDir
+    )
+    val svcRefusedRun = sh(part(svcRefused, _.run))
+    check(
+      "cephOrchService: a spec cephadm refuses with exit 0 fails with cephadm's message",
+      svcRefusedRun._1 != 0 && svcRefusedRun._2.contains(
+        "cephadm did not take the spec of rgw.z"
+      ) && svcRefusedRun._2.contains("unexpected keyword argument"),
+      svcRefusedRun.toString
+    )
+    check(
+      "cephOrchService: a refused spec leaves no state file, so the next run tries again",
+      !Files.exists(Path.of(cephOrchStatePath("rgw", "z", stateDir))) &&
+        sh(part(svcRefused, _.unless))._1 != 0
     )
     check(
       "cephOrchService: a spec with a dollar sign is refused",

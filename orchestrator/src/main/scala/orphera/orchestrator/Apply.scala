@@ -5675,7 +5675,18 @@ esac
          |cat <<'SPEC_END' | sed "s/@@HOST@@/$$HOST/g" > "$$SPECFILE"
          |$spec
          |SPEC_END
-         |cephadm shell --mount "$$SPECFILE" -- ceph orch apply -i /mnt/$file
+         |# `ceph orch apply -i` can refuse a spec and still exit 0 (Ceph 20: "ServiceSpec: __init__() got an
+         |# unexpected keyword argument ..."), so the service must be listed afterwards.
+         |if ! OUT=$$(cephadm shell --mount "$$SPECFILE" -- ceph orch apply -i /mnt/$file 2>&1); then
+         |  echo "$$OUT" >&2
+         |  exit 1
+         |fi
+         |echo "$$OUT"
+         |if ! $listed; then
+         |  echo "cephadm did not take the spec of $serviceType.$serviceId (it is not in ceph orch ls); it said:" >&2
+         |  echo "$$OUT" >&2
+         |  exit 1
+         |fi
          |mkdir -p $stateDir
          |echo "$sha" > $state
          |echo "$serviceType.$serviceId applied"""".stripMargin,
