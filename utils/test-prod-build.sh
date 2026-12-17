@@ -23,7 +23,7 @@ mkdir -p "$T/repo/utils" "$T/repo/config" "$T/repo/manifests" "$T/bin" "$T/state
 cp "$repo/utils/prod-build.sh" "$repo/utils/orphera-sources.sh" "$repo/utils/prod-site.sh" "$repo/utils/prod-site-check.sh" "$T/repo/utils/"
 cp "$repo/config/"prod*.yaml "$repo/config/prod-site.env" "$T/repo/config/"
 cp "$repo/inventory.yaml" "$T/repo/"
-for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-octavia-secrets.sh utils/prod-capi-kubeconfig.sh utils/prod-cloud-test.sh; do
+for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-octavia-secrets.sh utils/prod-rgw-secrets.sh utils/prod-capi-kubeconfig.sh utils/prod-cloud-test.sh; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\n%s\n' "$(basename "$s")" "${STUB_EXTRA:-}" > "$T/repo/$s"
   chmod +x "$T/repo/$s"
 done
@@ -69,6 +69,7 @@ case "$1" in
       *"virsh dominfo"*) vm=$(sed -n 's/.*dominfo \([a-z0-9]*\).*/\1/p' <<<"$script"); echo "[$node] Running: sh -c $script"; if grep -qx "$vm" "$STATE/defined"; then echo "[$node] ORPHERA-DEFINED"; else echo "[$node] ORPHERA-ABSENT"; fi ;;
       *wsrep_cluster_size*) echo "[$node] wsrep_cluster_size	3" ;;
       *"ceph osd pool ls"*) printf '[%s] prod-volumes\n[%s] prod-images\n' "$node" "$node" ;;
+      *orphera-prod-rgw-api*) kind=${script##* }; if [ -n "${RGW_FAIL:-}" ]; then echo "[$node] exit=1 success=false"; else echo "[$node] ${kind%-cycle} cycle ok"; echo "[$node] exit=0 success=true"; fi ;;
       *) echo "[$node] exit=0 success=true" ;;
     esac ;;
   apply)
@@ -99,8 +100,8 @@ build() { run utils/prod-build.sh "$@"; }
 calls() { cat "$T/state/calls"; }
 
 # options
-out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi magnum e2e"; ok "--list gives every step" $?
-out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline trove octavia capi magnum e2e"; ok "--from starts at the step" $?
+out=$(build --list); has "$out" "plan: vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline rgw trove octavia capi magnum e2e"; ok "--list gives every step" $?
+out=$(build --from nova --list); has "$out" "plan: nova compute horizon skyline rgw trove octavia capi magnum e2e"; ok "--from starts at the step" $?
 out=$(build --only glance --list); has "$out" "plan: glance"; ok "--only gives one step" $?
 build --only nope >/dev/null; [ $? -eq 2 ]; ok "an unknown step is a usage error" $?
 build --from vms --only vms >/dev/null; [ $? -eq 2 ]; ok "--from with --only is a usage error" $?
@@ -169,11 +170,11 @@ fresh_state
 out=$(build --yes); rc=$?
 [ $rc -eq 0 ]; ok "a full build succeeds" $? "$out"
 order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
-want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived prod_capi_management_cluster prod_magnum_database prod_magnum_rabbitmq prod_magnum_cluster prod_mariadb_haproxy_keepalived "
+want="prod_cinder_ceph prod_glance_ceph prod_mariadb_galera_cluster prod_mariadb_haproxy_keepalived prod_etcd_cluster prod_memcached_cluster prod_rabbitmq_cluster prod_keystone_database prod_keystone_cluster prod_placement_database prod_placement_cluster prod_glance_database prod_glance_cluster prod_cinder_database prod_cinder_cluster prod_designate_database prod_designate_cluster prod_neutron_database prod_neutron_cluster prod_neutron_networks prod_nova_database prod_nova_cluster prod_nova_compute prod_nova_compute_discover prod_horizon_cluster prod_mariadb_haproxy_keepalived prod_skyline_database prod_skyline_cluster prod_mariadb_haproxy_keepalived prod_mariadb_haproxy_keepalived prod_rgw_cluster prod_trove_database prod_trove_rabbitmq prod_trove_cluster prod_mariadb_haproxy_keepalived prod_trove_guest_image prod_trove_datastore prod_octavia_database prod_octavia_rabbitmq prod_octavia_cluster prod_mariadb_haproxy_keepalived prod_capi_management_cluster prod_magnum_database prod_magnum_rabbitmq prod_magnum_cluster prod_mariadb_haproxy_keepalived "
 [ "$order" = "$want" ]; ok "the manifests are applied in dependency order" $? "got: $order"
 # the Nova API is checked right after every apply of the haproxy manifest (a restart of haproxy can break a worker)
 seq_=$(calls | sed -n 's#^apply manifests/prod_mariadb_haproxy_keepalived.scala$#haproxy#p; s#^prod-nova-heal.sh .*#heal#p' | tr '\n' ' ')
-[ "$seq_" = "haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal " ]; ok "the Nova API is checked after each of the six haproxy applies" $? "got: $seq_"
+[ "$seq_" = "haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal haproxy heal " ]; ok "the Nova API is checked after each of the seven haproxy applies" $? "got: $seq_"
 calls | grep -qx "generate prod/nova/db"; ok "the random secrets are made" $?
 calls | grep -qx "generate prod/horizon/secret-key"; ok "the Horizon secret key is made" $?
 calls | grep -qx "generate prod/skyline/secret-key"; ok "the Skyline secrets are made" $?
@@ -181,6 +182,9 @@ calls | grep -qx "generate prod/trove/rabbit"; ok "the Trove secrets are made" $
 calls | grep -qx "prod-keystone-secrets"; ok "the Keystone key secrets are made" $?
 calls | grep -qx "generate prod/octavia/heartbeat-key"; ok "the Octavia secrets are made" $?
 calls | grep -qx "prod-octavia-secrets"; ok "the Octavia certificates are made" $?
+calls | grep -qx "generate prod/rgw/service"; ok "the RGW service password is made" $?
+calls | grep -qx "prod-rgw-secrets.sh "; ok "the object store's certificate is made" $?
+[ "$(calls | grep -nx 'prod-keystone-secrets' | cut -d: -f1)" -lt "$(calls | grep -nx 'prod-rgw-secrets.sh ' | cut -d: -f1)" ]; ok "the object store's certificate is made after the prod CA" $?
 calls | grep -qx "generate prod/magnum/domain-admin"; ok "the Magnum secrets are made" $?
 calls | grep -qx "prod-capi-kubeconfig.sh "; ok "prod5's kubeconfig is stored before Magnum is applied" $?
 calls | grep -qx "prod-cloud-test.sh "; ok "the end-to-end test runs last" $?
@@ -225,6 +229,26 @@ first=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | head -1)
 fresh_state
 out=$(VIP_DOWN=1 build --yes --from messaging); rc=$?
 [ $rc -eq 1 ] && has "$out" "answers on port"; ok "a VIP port that does not answer stops the build" $? "$out"
+
+# a partial pair of object store certificate secrets
+fresh_state prod/rgw/server-crt
+out=$(build --yes --only secrets); rc=$?
+[ $rc -eq 1 ] && has "$out" "only 1 of the 2 prod/rgw certificate secrets exist"; ok "a partial RGW certificate stops the build" $? "$out"
+! calls | grep -qx "prod-rgw-secrets.sh "; ok "and is not made again over the half that exists" $?
+
+# the rgw step alone: the listener before the manifest, then the checks through the VIP
+fresh_state
+out=$(build --yes --only rgw); rc=$?
+[ $rc -eq 0 ]; ok "the rgw step succeeds" $? "$out"
+order=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | tr '\n' ' ')
+[ "$order" = "prod_mariadb_haproxy_keepalived prod_rgw_cluster " ]; ok "the rgw step applies haproxy before the RGW manifest" $? "got: $order"
+has "$out" "PASS: prod0 reaches the RGW on tst0 (10.10.5.12:7443)"; ok "the control nodes' reach to each daemon is checked" $? "$out"
+has "$out" "PASS: the VIP 10.10.1.10 answers on port 8080"; ok "the VIP's port 8080 is checked" $? "$out"
+has "$out" "PASS: a bucket and an object through the S3 API"; ok "the S3 round trip is checked" $? "$out"
+has "$out" "PASS: a container and an object through the Swift API"; ok "the Swift round trip is checked" $? "$out"
+fresh_state
+out=$(RGW_FAIL=1 build --yes --only rgw); rc=$?
+[ $rc -eq 1 ] && has "$out" "FAIL: a bucket and an object through the S3 API"; ok "a failed S3 round trip stops the build" $? "$out"
 
 if [ "$fails" -gt 0 ]; then echo "test-prod-build: $fails FAILED, $passes passed"; exit 1; fi
 echo "test-prod-build: all $passes checks passed"
