@@ -113,6 +113,7 @@ The `openstack` client speaks Swift itself, with your Keystone token and the `ob
 the project (`rgw_keystone_accepted_roles`).
 
 ```
+echo "hello from prod" > /tmp/hello.txt
 openstack container create orphera-swift-test
 openstack object create orphera-swift-test /tmp/hello.txt --name hello.txt
 openstack object list orphera-swift-test
