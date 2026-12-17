@@ -19,8 +19,9 @@ import orphera.orchestrator.*
 //     again (the object default.realm in .rgw.root) whenever it names the prod realm. The prod daemons name
 //     their realm, zonegroup and zone explicitly and do not need a default.
 //   - TLS: the certificate prod/rgw/server-crt and its key (utils/prod-rgw-secrets.sh, signed by the prod CA,
-//     names the VIP and the three hosts) are uploaded to cephadm's certificate manager for the service
-//     (`certificate_source: reference`), so the key is not in the service spec. The daemons verify Keystone
+//     names the VIP and the three hosts) are stored together, one PEM, in cephadm's certificate manager as
+//     rgw_frontend_ssl_cert for the service (`certificate_source: reference`), so the key is not in the service
+//     spec. The daemons verify Keystone
 //     with the prod CA, which the spec gives them as their CA bundle (`custom_configs`: cephadm writes it on
 //     each host itself, so no host has to be prepared before the daemon is placed).
 //   - Keystone is reached through the VIP (https://10.10.1.10:5000) with the prod CA; the endpoints are
@@ -47,14 +48,14 @@ import orphera.orchestrator.*
 // (10.10.5.0/24): the Ceph hosts reach Keystone on the VIP, haproxy reaches the daemons. The first of these is
 // checked by the step that waits for Keystone, the second by utils/prod-build.sh.
 //
-// Facts this was written from, to check if the first run fails (Ceph 20, Tentacle): cephadm's RGW spec takes
-// rgw_realm, rgw_zonegroup, rgw_zone, rgw_frontend_port, ssl and certificate_source, and with `reference` reads
-// the pair from `ceph orch certmgr cert-key set rgw --service_name rgw.prod -i <pem>` (the docs show both
-// --service_name and --service-name; the upload tries the first and then the second); `custom_configs` mounts a
-// file into every daemon of the service; the image's libcurl reads /etc/pki/tls/certs/ca-bundle.crt.
+// Facts this was written from (Ceph 20.2.5, Tentacle): cephadm's RGW spec takes rgw_realm, rgw_zonegroup,
+// rgw_zone, rgw_frontend_port, ssl and certificate_source; with `reference` the daemons get the PEM stored by
+// `ceph orch certmgr cert set rgw_frontend_ssl_cert --service_name rgw.prod -i <pem>` (seen on the lab: RGW has
+// that certificate name and no key name, so `cert-key set` is refused); `custom_configs` mounts a file into every
+// daemon of the service; the image's libcurl reads /etc/pki/tls/certs/ca-bundle.crt.
 //
 // Commands, all guarded (docs/commands-allowed.txt): the realm, the host labels, the certificate upload, the
-// restart, and the Swift and S3 round trips.
+// redeploy, and the Swift and S3 round trips.
 object prod_rgw_cluster extends OrpheraApply:
   /** The prod cloud's names, addresses and ports: config/prod-site.env, which
     * utils/prod-*.sh read too.
@@ -228,20 +229,32 @@ object prod_rgw_cluster extends OrpheraApply:
 
   // ---- the certificate ----
 
-  private def certmgr(args: String) =
-    s"""cephadm shell --mount $tlsPem -- ceph orch certmgr $args --service_name $serviceName -i /mnt/tls.pem \\
-       |  || cephadm shell --mount $tlsPem -- ceph orch certmgr $args --service-name $serviceName -i /mnt/tls.pem""".stripMargin
+  // Ceph 20 keeps an RGW certificate under the service-scoped name rgw_frontend_ssl_cert and has no key name for
+  // RGW (`ceph orch certmgr entity ls`: rgw keys: []): the key travels in the same PEM as the certificate, as the
+  // older inline rgw_frontend_ssl_certificate did. `cert-key set` refuses (unknown entity rgw_frontend_ssl_key).
+  private val certName = "rgw_frontend_ssl_cert"
+  // A line of the certificate's body, to recognise it in what certmgr gives back.
+  private val certMark = serverCrt.linesIterator.drop(1).next().trim
+  require(
+    certMark.matches("[A-Za-z0-9+/=]+"),
+    "prod/rgw/server-crt is not a PEM certificate"
+  )
+  // What certmgr holds for the service is this certificate, with a private key in the same PEM.
   private val certStored =
-    s"""( cephadm shell -- ceph orch certmgr cert get rgw_ssl_cert --service_name $serviceName >/dev/null 2>&1 \\
-       |  || cephadm shell -- ceph orch certmgr cert get rgw_ssl_cert --service-name $serviceName >/dev/null 2>&1 )""".stripMargin
+    s"""S=$$(cephadm shell -- ceph orch certmgr cert get $certName --service_name $serviceName 2>/dev/null) \\
+       |  && echo "$$S" | grep -qF -- '$certMark' && echo "$$S" | grep -q 'PRIVATE KEY'""".stripMargin
   private val tlsScript =
     s"""set -e
-       |${certmgr("cert-key set rgw")}
+       |cephadm shell --mount $tlsPem -- ceph orch certmgr cert set $certName --service_name $serviceName -i /mnt/tls.pem
+       |if ! ( $certStored ); then
+       |  echo "certmgr does not give back the certificate with its key under $certName for $serviceName" >&2
+       |  exit 1
+       |fi
        |mkdir -p $stateDir
        |sha256sum < $tlsPem | cut -d' ' -f1 > $tlsStamp
-       |echo "certificate and key uploaded for $serviceName"""".stripMargin
+       |echo "certificate and key stored as $certName for $serviceName"""".stripMargin
   private val tlsCurrent =
-    s"""[ -f $tlsStamp ] && [ "$$(cat $tlsStamp)" = "$$(sha256sum < $tlsPem | cut -d' ' -f1)" ] && $certStored"""
+    s"""[ -f $tlsStamp ] && [ "$$(cat $tlsStamp)" = "$$(sha256sum < $tlsPem | cut -d' ' -f1)" ] && ( $certStored )"""
 
   // ---- the service ----
 
@@ -284,16 +297,17 @@ object prod_rgw_cluster extends OrpheraApply:
 
   private val daemonsListed =
     s"cephadm shell -- ceph orch ps --daemon-type rgw 2>/dev/null | grep -q '$serviceName\\.'"
-  // RGW keeps the admin token it got for user rgw until it restarts, and reads its options and certificate at
-  // start; the waits below follow.
+  // RGW keeps the admin token it got for user rgw until it restarts, and reads its options at start. cephadm
+  // writes the certificate into a daemon's files when it deploys it, so a restart would keep the old one: the
+  // daemons are redeployed. The waits below follow.
   private val restartScript =
     s"""set -e
        |if ! $daemonsListed; then
-       |  echo "no $serviceName daemon to restart"
+       |  echo "no $serviceName daemon to redeploy"
        |  exit 0
        |fi
-       |cephadm shell -- ceph orch restart $serviceName
-       |echo "$serviceName restarted"""".stripMargin
+       |cephadm shell -- ceph orch redeploy $serviceName
+       |echo "$serviceName redeployed"""".stripMargin
 
   // ---- the round trips (through the VIP, as a client would) ----
 
@@ -578,7 +592,7 @@ if __name__ == '__main__':
     ).after(config, labels, cert)
 
     val restarted = command(
-      s"restart $serviceName so it takes its new Keystone token, options and certificate",
+      s"redeploy $serviceName so it takes its new Keystone token, options and certificate",
       restartScript,
       onlyIf = daemonsListed,
       onChangeOnly = true,
