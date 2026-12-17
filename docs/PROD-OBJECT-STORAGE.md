@@ -6,9 +6,8 @@ command line, and what to look at when it does not work. How it is built is in t
 `manifests/prod_rgw_cluster.scala`; [PROD-CLOUD.md](PROD-CLOUD.md) covers the rest of the cloud.
 
 Status: built and tested on the real nodes on 2026-12-17 (`utils/prod-build.sh --only rgw`, 12 checks; a second
-run changed nothing; the S3 commands below used by hand, Swift through the build's round trip; the lab RGW on tst0
-still passes `manifests/test_rgw.sh`). The `openstack container`/`object` commands in the Swift section have not
-been run by hand yet.
+run changed nothing; the S3 and Swift commands below used by hand; the lab RGW on tst0 still passes
+`manifests/test_rgw.sh`).
 
 ## What it is
 
