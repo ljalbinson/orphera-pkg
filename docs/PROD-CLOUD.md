@@ -111,6 +111,14 @@ the node). The order is the reverse of the build:
 The lab, the Ceph pools and gs9 are not touched unless `--ceph` is given. With `--poweroff` the VMs stay defined on
 gs9 (compute first, then prod2, prod1, prod0).
 
+**Everything at once.** `utils/shutdown-all.sh` runs the whole sequence from scala0: the VMs that use the lab Ceph
+cluster (groups `k8s` and `openstack`), then `prod-shutdown.sh --yes --poweroff --ceph`, then
+`lab-shutdown.sh --yes --poweroff`, then `stop-vm.sh --parallel 10 --node-groups all` for every VM still running, then
+a report of what libvirt still lists as running. Without `--yes` it is a dry run. It stops at the first stage that
+fails, never uses `--force`, and leaves out the machine it runs on. `--keep-ceph` leaves Ceph and its VMs up;
+`--allow-instances`, `--allow-jobs` and `--wait SECONDS` pass through. Start again with
+`utils/lab-startup.sh --yes --start-vms`, then `utils/prod-startup.sh --yes --start-vms`.
+
 `--ceph` adds a last stage that stops the lab Ceph cluster (tst0, tst1, tst2) in the way Ceph's own documentation
 gives for a power-down. It is not the default, because that cluster serves the lab too (its Cinder and Glance, CephFS,
 the Kubernetes CSI); stop those first. The stage refuses unless every placement group is active, sets any CephFS file

@@ -208,6 +208,7 @@ check-vm-scripts:
 check-prod-build:
 	utils/test-prod-build.sh
 	utils/test-prod-startup.sh
+	utils/test-shutdown-all.sh
 	utils/test-prod-capi-kubeconfig.sh
 	utils/test-prod-openrc.sh
 	utils/test-prod-nova-heal.sh
