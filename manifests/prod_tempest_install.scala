@@ -258,7 +258,8 @@ def render(s):
         '[validation]', 'run_validation = false', '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
-    accounts = '\n'.join(['- username: ' + PROJECT, '  project_name: ' + PROJECT, "  password: '" + password + "'", ''])
+    accounts = '\n'.join(['- username: ' + PROJECT, '  project_name: ' + PROJECT, "  password: '" + password + "'",
+                          '  roles:', '  - member', '  - reader', ''])
     return conf, accounts
 
 
