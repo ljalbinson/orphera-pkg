@@ -7017,7 +7017,8 @@ else:
       "x",
       "rgw",
       "z",
-      svcSpec.replace("service_id: x", "service_id: z") + "\n  unknown_field: 1",
+      svcSpec
+        .replace("service_id: x", "service_id: z") + "\n  unknown_field: 1",
       "10.10.5.12",
       "tst0",
       stateDir
