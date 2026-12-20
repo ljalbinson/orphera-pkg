@@ -191,7 +191,11 @@ object prod_cinder_cluster extends OrpheraApply:
       ("DEFAULT", "cluster", clusterName),
       // The backup service (cinder-backup, which is the only one that reads these): the Ceph driver,
       // writing to its own pool as its own cephx user.
-      ("DEFAULT", "backup_driver", "cinder.backup.drivers.ceph.CephBackupDriver"),
+      (
+        "DEFAULT",
+        "backup_driver",
+        "cinder.backup.drivers.ceph.CephBackupDriver"
+      ),
       ("DEFAULT", "backup_ceph_conf", "/etc/ceph/ceph.conf"),
       ("DEFAULT", "backup_ceph_user", ProdSite.cephBackupUser),
       ("DEFAULT", "backup_ceph_pool", ProdSite.cephBackupsPool),
