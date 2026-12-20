@@ -2612,8 +2612,7 @@ object AgentTypedCheck:
     // Built-in refusals of ApplyAccess (docs/RESOURCE-LIMITS-DESIGN.md, L1): the same case table as the Go agent's
     // TestAccessRisk. root and toor have uid 0, svc has uid 1001; root and sysadm have gid 0, ops has gid 2001.
     val fakeAccounts = TypedAccess.Accounts(
-      name =>
-        Map("root" -> "0", "toor" -> "00", "svc" -> "1001").get(name),
+      name => Map("root" -> "0", "toor" -> "00", "svc" -> "1001").get(name),
       name => Map("root" -> "0", "sysadm" -> "0", "ops" -> "2001").get(name)
     )
     def riskOf(a: AccessAction.Action): Option[String] =
@@ -2634,7 +2633,9 @@ object AgentTypedCheck:
         ),
         AccessAction.Action.DeleteUser(DeleteUser(name = "svc")),
         AccessAction.Action.CreateGroup(CreateGroup(name = "g", gid = "2100")),
-        AccessAction.Action.ModifyGroup(ModifyGroup(name = "ops", gid = "2002")),
+        AccessAction.Action.ModifyGroup(
+          ModifyGroup(name = "ops", gid = "2002")
+        ),
         AccessAction.Action.DeleteGroup(DeleteGroup(name = "ops")),
         AccessAction.Action.AddAuthorizedKey(
           AddAuthorizedKey(user = "svc", key = "ssh-ed25519 AAAA x")
@@ -2671,7 +2672,9 @@ object AgentTypedCheck:
         "group sudo"
       ) &&
         riskIs(
-          AccessAction.Action.CreateUser(CreateUser(name = "d", group = "wheel")),
+          AccessAction.Action.CreateUser(
+            CreateUser(name = "d", group = "wheel")
+          ),
           "group wheel"
         ) &&
         riskIs(
@@ -2722,7 +2725,9 @@ object AgentTypedCheck:
           "gid 0"
         ) &&
         riskIs(
-          AccessAction.Action.ModifyGroup(ModifyGroup(name = "root", gid = "5")),
+          AccessAction.Action.ModifyGroup(
+            ModifyGroup(name = "root", gid = "5")
+          ),
           "changes the gid 0 group root"
         ) &&
         riskIs(

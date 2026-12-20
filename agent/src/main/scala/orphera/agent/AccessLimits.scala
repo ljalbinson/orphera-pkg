@@ -10,8 +10,8 @@ import io.grpc.{Metadata, Status}
 
 import orphera.common.*
 
-/** The built-in refusals of ApplyAccess (docs/RESOURCE-LIMITS-DESIGN.md, L1):
-  * a role without the operation `all` may not make a change that is root by
+/** The built-in refusals of ApplyAccess (docs/RESOURCE-LIMITS-DESIGN.md, L1): a
+  * role without the operation `all` may not make a change that is root by
   * definition (`TypedAccess.risk`), whatever its `paths`. The roles are the
   * ones the interceptor found and put in the request headers, comma-separated,
   * as for `PathLimits`; a node with no policy, a caller with no role, and a
@@ -37,7 +37,9 @@ object AccessLimits:
       (text, _) <- AuthInterceptor.readPolicy(policyPath, revokedPath)
       policy <- Policy.parse(text).toOption
       if !roles.exists(policy.hasAll)
-      risk <- actions.view.flatMap(a => TypedAccess.risk(a, accounts)).headOption
+      risk <- actions.view
+        .flatMap(a => TypedAccess.risk(a, accounts))
+        .headOption
     yield TypedAccess.refusalText(roles, risk)
 
   /** The call's failure when the caller may not make the actions: nothing is
@@ -45,7 +47,7 @@ object AccessLimits:
     */
   def check(headers: Metadata, actions: List[AccessAction]): IO[Unit] =
     IO.blocking(refusal(headers, actions)).flatMap {
-      case None => IO.unit
+      case None      => IO.unit
       case Some(why) =>
         println(s"access as ${headers.get(PathLimits.RoleKey)} REFUSED: $why")
         IO.raiseError(
