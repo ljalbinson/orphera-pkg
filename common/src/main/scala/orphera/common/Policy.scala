@@ -46,6 +46,10 @@ final case class Policy(
   def rolesForGroups(groups: List[String]): List[String] =
     groups.flatMap(g => krbGroups.getOrElse(g, Nil)).distinct.sorted
 
+  /** Whether `role` has the operation `all`. */
+  def hasAll(role: String): Boolean =
+    roles.get(role).exists(_.contains(Policy.All))
+
   /** Why none of `roles` may make the call `method`, or None when one may (a
     * caller in several groups may do what any of its roles may).
     */

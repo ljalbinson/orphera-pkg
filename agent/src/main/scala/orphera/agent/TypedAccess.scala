@@ -46,6 +46,103 @@ object TypedAccess:
     case AccessAction.Action.Unmount(x)      => List(x.path)
     case _                                   => Nil
 
+  /** Built-in refusals (docs/RESOURCE-LIMITS-DESIGN.md, L1): the groups that
+    * give root, or most of it, on a node. A group with gid 0 counts too,
+    * whatever its name. The same list as the Go agent (`accesslimits.go`).
+    */
+  val PrivilegedGroups: List[String] = List(
+    "root",
+    "sudo",
+    "wheel",
+    "adm",
+    "shadow",
+    "disk",
+    "docker",
+    "lxd",
+    "libvirt",
+    "kvm"
+  )
+
+  /** How the built-in refusals find the uid of a user and the gid of a group;
+    * the checks replace it.
+    */
+  final case class Accounts(
+      uidOf: String => Option[String],
+      gidOf: String => Option[String]
+  )
+
+  object Accounts:
+    val Live: Accounts = Accounts(
+      name => passwd(name).flatMap(_.lift(2)),
+      name =>
+        if !validArg(name) then None
+        else
+          val (out, code) = capture("getent", List("group", name))
+          if code != 0 then None
+          else firstLine(out).split(":", -1).toList.lift(2)
+    )
+
+  /** Whether `s` is a number with the value 0 ("0", "00"). */
+  private def isZero(s: String): Boolean =
+    s.nonEmpty && s.forall(c => c >= '0' && c <= '9') && BigInt(s) == BigInt(0)
+
+  private def userIsRoot(name: String, acc: Accounts): Boolean =
+    acc.uidOf(name).exists(isZero)
+
+  private def groupIsRoot(name: String, acc: Accounts): Boolean =
+    isZero(name) || acc.gidOf(name).exists(isZero)
+
+  private def groupIsPrivileged(name: String, acc: Accounts): Boolean =
+    PrivilegedGroups.contains(name) || groupIsRoot(name, acc)
+
+  private def firstPrivileged(
+      groups: List[String],
+      acc: Accounts
+  ): Option[String] =
+    groups.find(g => g.nonEmpty && groupIsPrivileged(g, acc))
+
+  /** What makes the action a root-equivalent change, or None when it is not
+    * one. The same rules, in the same words, as the Go agent.
+    */
+  def risk(a: AccessAction, acc: Accounts = Accounts.Live): Option[String] =
+    a.action match
+      case AccessAction.Action.CreateUser(x) =>
+        if isZero(x.uid) then Some("creates a user with uid 0")
+        else
+          firstPrivileged(x.group :: x.groups.toList, acc)
+            .map(g => s"puts the new user ${x.name} in the group $g")
+      case AccessAction.Action.ModifyUser(x) =>
+        if userIsRoot(x.name, acc) then
+          Some(s"changes the uid 0 user ${x.name}")
+        else if isZero(x.uid) then Some(s"gives the user ${x.name} uid 0")
+        else
+          firstPrivileged(x.group :: x.addGroups.toList, acc)
+            .map(g => s"puts the user ${x.name} in the group $g")
+      case AccessAction.Action.DeleteUser(x) =>
+        Option.when(userIsRoot(x.name, acc))(
+          s"deletes the uid 0 user ${x.name}"
+        )
+      case AccessAction.Action.CreateGroup(x) =>
+        Option.when(isZero(x.gid))("makes a group with gid 0")
+      case AccessAction.Action.ModifyGroup(x) =>
+        if groupIsRoot(x.name, acc) then
+          Some(s"changes the gid 0 group ${x.name}")
+        else Option.when(isZero(x.gid))(s"gives the group ${x.name} gid 0")
+      case AccessAction.Action.DeleteGroup(x) =>
+        Option.when(groupIsRoot(x.name, acc))(
+          s"deletes the gid 0 group ${x.name}"
+        )
+      case AccessAction.Action.AddAuthorizedKey(x) =>
+        Option.when(userIsRoot(x.user, acc))(
+          s"adds a key for the uid 0 user ${x.user}"
+        )
+      case _ => None
+
+  /** The words of a refusal, the same in both agents. */
+  def refusalText(roles: List[String], risk: String): String =
+    s"role '${roles.mkString(",")}' may not make this change: it $risk " +
+      "(a root-equivalent change; only a role with the operation all may make it)"
+
   def describe(a: AccessAction): String = a.action match
     case AccessAction.Action.CreateUser(x)       => s"create user ${x.name}"
     case AccessAction.Action.ModifyUser(x)       => s"change user ${x.name}"

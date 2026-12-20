@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, for review. Nothing is built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is written, not yet compiled (Scala) or run on the lab; L2 to L4 are not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -33,10 +33,10 @@ policy says, with a message naming the rule:
 - a user created or modified with uid 0, or a user whose uid is changed to 0;
 - a user created or modified into a privileged group: `root`, `sudo`, `wheel`, `adm`, `shadow`, `disk`, `docker`, `lxd`,
   `libvirt`, `kvm` (the list is in the agent and in the policy parser's tests, and is the same in Go and Scala);
-- an authorized key for a uid 0 user (also reached by `paths` today, but only when a `paths` line exists);
-- a deleted or modified user or group that is uid 0, gid 0, or the account the agent itself runs as.
+- an authorized key added for a uid 0 user (also reached by `paths` today, but only when a `paths` line exists; removing a key is not refused);
+- a deleted or modified user that is uid 0, a deleted or modified group that is gid 0 (by name or by number), and a group made or renamed to gid 0. The agent runs as root, so its own account is covered by the uid 0 rule.
 
-A role with `all` is not limited. This is a code change only: no policy line, no new syntax.
+A role with `all` is not limited, and neither is a node with no policy. A caller with several roles is limited only when none of them has `all`. This is a code change only: no policy line, no new syntax. The refusal reads `role 'applier' may not make this change: it creates a user with uid 0 (a root-equivalent change; only a role with the operation all may make it)`, in both agents, before any action of the call runs.
 
 ### 2. Allow-lists per role, in the policy
 

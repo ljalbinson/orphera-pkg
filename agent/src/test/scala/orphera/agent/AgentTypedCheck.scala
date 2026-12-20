@@ -2609,6 +2609,191 @@ object AgentTypedCheck:
         .isDefined
     )
 
+    // Built-in refusals of ApplyAccess (docs/RESOURCE-LIMITS-DESIGN.md, L1): the same case table as the Go agent's
+    // TestAccessRisk. root and toor have uid 0, svc has uid 1001; root and sysadm have gid 0, ops has gid 2001.
+    val fakeAccounts = TypedAccess.Accounts(
+      name =>
+        Map("root" -> "0", "toor" -> "00", "svc" -> "1001").get(name),
+      name => Map("root" -> "0", "sysadm" -> "0", "ops" -> "2001").get(name)
+    )
+    def riskOf(a: AccessAction.Action): Option[String] =
+      TypedAccess.risk(AccessAction(a), fakeAccounts)
+    def riskIs(a: AccessAction.Action, part: String): Boolean =
+      riskOf(a).exists(_.contains(part))
+    check(
+      "access limits: ordinary users and groups are not refused",
+      List(
+        AccessAction.Action.CreateUser(
+          CreateUser(name = "deploy", uid = "1500", groups = Seq("ops", "ceph"))
+        ),
+        AccessAction.Action.ModifyUser(
+          ModifyUser(name = "svc", shell = "/bin/false")
+        ),
+        AccessAction.Action.ModifyUser(
+          ModifyUser(name = "svc", addGroups = Seq("ops"))
+        ),
+        AccessAction.Action.DeleteUser(DeleteUser(name = "svc")),
+        AccessAction.Action.CreateGroup(CreateGroup(name = "g", gid = "2100")),
+        AccessAction.Action.ModifyGroup(ModifyGroup(name = "ops", gid = "2002")),
+        AccessAction.Action.DeleteGroup(DeleteGroup(name = "ops")),
+        AccessAction.Action.AddAuthorizedKey(
+          AddAuthorizedKey(user = "svc", key = "ssh-ed25519 AAAA x")
+        ),
+        AccessAction.Action.AddAuthorizedKey(
+          AddAuthorizedKey(user = "nobody-here", key = "ssh-ed25519 AAAA x")
+        ),
+        AccessAction.Action.RemoveAuthorizedKey(
+          RemoveAuthorizedKey(user = "root", keyId = "ssh-ed25519 AAAA")
+        )
+      ).forall(a => riskOf(a).isEmpty)
+    )
+    check(
+      "access limits: uid 0 in either spelling, on create and on modify",
+      riskIs(
+        AccessAction.Action.CreateUser(CreateUser(name = "r2", uid = "0")),
+        "creates a user with uid 0"
+      ) &&
+        riskIs(
+          AccessAction.Action.CreateUser(CreateUser(name = "r2", uid = "00")),
+          "creates a user with uid 0"
+        ) &&
+        riskIs(
+          AccessAction.Action.ModifyUser(ModifyUser(name = "svc", uid = "0")),
+          "gives the user svc uid 0"
+        )
+    )
+    check(
+      "access limits: a privileged group among several, as primary group, by number, and by gid 0 under another name",
+      riskIs(
+        AccessAction.Action.CreateUser(
+          CreateUser(name = "d", groups = Seq("ops", "sudo"))
+        ),
+        "group sudo"
+      ) &&
+        riskIs(
+          AccessAction.Action.CreateUser(CreateUser(name = "d", group = "wheel")),
+          "group wheel"
+        ) &&
+        riskIs(
+          AccessAction.Action.CreateUser(
+            CreateUser(name = "d", groups = Seq("0"))
+          ),
+          "group 0"
+        ) &&
+        riskIs(
+          AccessAction.Action.CreateUser(
+            CreateUser(name = "d", groups = Seq("sysadm"))
+          ),
+          "group sysadm"
+        ) &&
+        riskIs(
+          AccessAction.Action.CreateUser(
+            CreateUser(name = "d", groups = Seq("docker"))
+          ),
+          "group docker"
+        ) &&
+        riskIs(
+          AccessAction.Action.ModifyUser(
+            ModifyUser(name = "svc", addGroups = Seq("adm"))
+          ),
+          "group adm"
+        )
+    )
+    check(
+      "access limits: changing or deleting the uid 0 user or the gid 0 group, and a key for the uid 0 user",
+      riskIs(
+        AccessAction.Action.ModifyUser(
+          ModifyUser(name = "root", shell = "/bin/false")
+        ),
+        "changes the uid 0 user root"
+      ) &&
+        riskIs(
+          AccessAction.Action.ModifyUser(
+            ModifyUser(name = "toor", shell = "/bin/false")
+          ),
+          "changes the uid 0 user toor"
+        ) &&
+        riskIs(
+          AccessAction.Action.DeleteUser(DeleteUser(name = "root")),
+          "deletes the uid 0 user root"
+        ) &&
+        riskIs(
+          AccessAction.Action.CreateGroup(CreateGroup(name = "g", gid = "0")),
+          "gid 0"
+        ) &&
+        riskIs(
+          AccessAction.Action.ModifyGroup(ModifyGroup(name = "root", gid = "5")),
+          "changes the gid 0 group root"
+        ) &&
+        riskIs(
+          AccessAction.Action.ModifyGroup(ModifyGroup(name = "ops", gid = "0")),
+          "gives the group ops gid 0"
+        ) &&
+        riskIs(
+          AccessAction.Action.DeleteGroup(DeleteGroup(name = "sysadm")),
+          "deletes the gid 0 group sysadm"
+        ) &&
+        riskIs(
+          AccessAction.Action.AddAuthorizedKey(
+            AddAuthorizedKey(user = "root", key = "ssh-ed25519 AAAA x")
+          ),
+          "adds a key for the uid 0 user root"
+        )
+    )
+    val accessPolicy = dir.resolve("access-policy")
+    Files.write(
+      accessPolicy,
+      """default_role admin
+        |role applier facts,observe,apply-access
+        |role boss all
+        |role admin all
+        |""".stripMargin.getBytes(StandardCharsets.UTF_8)
+    )
+    val riskyCall = List(
+      AccessAction(
+        AccessAction.Action.CreateUser(CreateUser(name = "ok", uid = "1500"))
+      ),
+      AccessAction(
+        AccessAction.Action.CreateUser(CreateUser(name = "r2", uid = "0"))
+      )
+    )
+    val safeCall = riskyCall.take(1)
+    def accessRefusal(role: Option[String], call: List[AccessAction]) =
+      AccessLimits.refusal(
+        headers(role),
+        call,
+        fakeAccounts,
+        accessPolicy,
+        revoked
+      )
+    check(
+      "access limits: a role without all is refused, in the agent's words, before anything is changed",
+      accessRefusal(Some("applier"), riskyCall).contains(
+        "role 'applier' may not make this change: it creates a user with uid 0 " +
+          "(a root-equivalent change; only a role with the operation all may make it)"
+      ) && accessRefusal(Some("applier"), safeCall).isEmpty
+    )
+    check(
+      "access limits: a role with all, the default role, no role and no policy are not limited",
+      accessRefusal(Some("boss"), riskyCall).isEmpty &&
+        accessRefusal(Some("admin"), riskyCall).isEmpty &&
+        accessRefusal(None, riskyCall).isEmpty &&
+        AccessLimits
+          .refusal(
+            headers(Some("applier")),
+            riskyCall,
+            fakeAccounts,
+            dir.resolve("no-policy"),
+            revoked
+          )
+          .isEmpty
+    )
+    check(
+      "access limits: a caller with several roles is limited only when none of them has all",
+      accessRefusal(Some("applier,boss"), riskyCall).isEmpty &&
+        accessRefusal(Some("applier,applier"), riskyCall).isDefined
+    )
+
     // The interceptor puts the caller's role in the headers
     val decision: AuthInterceptor.Decision =
       AuthInterceptor.Decision.Allow("x", Some("deployer"))

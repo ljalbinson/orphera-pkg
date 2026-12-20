@@ -148,8 +148,9 @@ class AgentServiceImpl(
       ctx: Metadata
   ): IO[ApplyReply] =
     val actions = request.actions.toList
-    IO.blocking(actions.flatMap(TypedAccess.paths))
-      .flatMap(PathLimits.check(ctx, _)) >>
+    AccessLimits.check(ctx, actions) >>
+      IO.blocking(actions.flatMap(TypedAccess.paths))
+        .flatMap(PathLimits.check(ctx, _)) >>
       IO.blocking(TypedAccess.apply(actions))
 
   def applySoftware(
