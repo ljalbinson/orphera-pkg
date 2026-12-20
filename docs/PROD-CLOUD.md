@@ -83,6 +83,7 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
   (`admin-openrc.sh`) sets the same variables: source one or the other, not both in the same shell.
 - Object storage (S3 and Swift): `https://prod.ljalbinson.com:8080`; how to use it is in
   [PROD-OBJECT-STORAGE.md](PROD-OBJECT-STORAGE.md).
+- Tempest (the OpenStack test suite) is on prod0: [PROD-TEMPEST.md](PROD-TEMPEST.md).
 
 ## Stopping the cloud
 
@@ -129,7 +130,8 @@ values. `orphera secrets generate` leaves an existing secret alone, so remove it
 
 ## Cold start
 
-After a shutdown (or a power loss), from scala0:
+After an unclean shutdown of all nodes, see [PROD-COLD-START-INCIDENT.md](PROD-COLD-START-INCIDENT.md) (Galera with no safe
+node, and the Designate zone that is not loaded). After a shutdown (or a power loss), from scala0:
 
     utils/vmctl.sh start --nodes prod0,prod1,prod2,prod3,prod4,prod5   # only if the VMs are off
     utils/prod-startup.sh                                        # dry run

@@ -317,6 +317,8 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
   // writes haproxy.cfg whole, so a block that observability_extended.scala
   // appended would be removed by every re-run of this one. That playbook now
   // only checks that the endpoint answers and adds the scrape job.
+  // scalafmt gives up on this template ("Search state exploded", too many interpolated parts), so it is left as written.
+  // format: off
   private val haproxyPlan: ApplyPlan =
     import Resources.*
     val cfg = fileTemplate(
@@ -509,6 +511,7 @@ object prod_mariadb_haproxy_keepalived extends OrpheraClusterPlaybook:
     )
     val unit = service("haproxy")
     ApplyPlan.orFail("galera-haproxy", List(cfg.notifies(unit), unit))
+  // format: on
 
   // NOT symmetric, unlike the two scripts above — priority/state differ
   // per node, so this is three separate per-host stages below rather than
