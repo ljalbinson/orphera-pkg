@@ -191,14 +191,22 @@ object AccessPolicyCheck:
           .map(AccessPolicy.unlimited)
           .exists(w =>
             w.size == 2 &&
-              w.exists(_.startsWith("role a: apply-access with no limit for groups, usergroups")) &&
-              w.exists(_.startsWith("role a: apply-software with no limit for units"))
+              w.exists(
+                _.startsWith(
+                  "role a: apply-access with no limit for groups, usergroups"
+                )
+              ) &&
+              w.exists(
+                _.startsWith("role a: apply-software with no limit for units")
+              )
           )
       }
     )
     check(
       "limitsNames sees a limit line, and agents from 0.1.245 (Go and Scala) can read them",
-      AccessPolicy.limitsNames("default_role a\nrole a all\nlimit a users x\n") &&
+      AccessPolicy.limitsNames(
+        "default_role a\nrole a all\nlimit a users x\n"
+      ) &&
         !AccessPolicy.limitsNames("default_role a\nrole a all\n") &&
         AccessPolicy.agentCanLimitNames("0.1.245+go") &&
         AccessPolicy.agentCanLimitNames("0.1.245") &&
@@ -208,10 +216,21 @@ object AccessPolicyCheck:
     check(
       "the policy parser (common) reads limit lines and fails closed on a bad one",
       orphera.common.Policy
-        .parse("default_role a\nrole a facts\nlimit a users x,y*\nlimit a units u.service\n")
-        .exists(_.limits("a") == Map("users" -> List("x", "y*"), "units" -> List("u.service"))) &&
-        orphera.common.Policy.parse("default_role a\nlimit a users x\n").isLeft &&
-        orphera.common.Policy.parse("default_role a\nrole a facts\nlimit a users *\n").isLeft
+        .parse(
+          "default_role a\nrole a facts\nlimit a users x,y*\nlimit a units u.service\n"
+        )
+        .exists(
+          _.limits("a") == Map(
+            "users" -> List("x", "y*"),
+            "units" -> List("u.service")
+          )
+        ) &&
+        orphera.common.Policy
+          .parse("default_role a\nlimit a users x\n")
+          .isLeft &&
+        orphera.common.Policy
+          .parse("default_role a\nrole a facts\nlimit a users *\n")
+          .isLeft
     )
     check(
       "paths must be absolute",

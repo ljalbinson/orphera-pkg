@@ -2825,8 +2825,11 @@ object AgentTypedCheck:
     def pkg(n: String) = List("packages" -> n)
     check(
       "name limits: a listed package passes and an unlisted one is refused, in the agent's words",
-      limitRefusal(Some("deployer"), "ApplySoftware", pkg("ceph-common"))
-        .isEmpty &&
+      limitRefusal(
+        Some("deployer"),
+        "ApplySoftware",
+        pkg("ceph-common")
+      ).isEmpty &&
         limitRefusal(Some("deployer"), "ApplySoftware", pkg("openssh-server"))
           .contains(
             "role 'deployer' may install or remove only the packages ceph-*, chrony; " +
@@ -2889,10 +2892,16 @@ object AgentTypedCheck:
     )
     check(
       "name limits: a role that may not make the call does not make it unlimited, and a second role that may, with no limit, does",
-      limitRefusal(Some("deployer,other"), "ApplySoftware", pkg("telnetd"))
-        .isDefined &&
-        limitRefusal(Some("deployer,open"), "ApplySoftware", pkg("telnetd"))
-          .isEmpty
+      limitRefusal(
+        Some("deployer,other"),
+        "ApplySoftware",
+        pkg("telnetd")
+      ).isDefined &&
+        limitRefusal(
+          Some("deployer,open"),
+          "ApplySoftware",
+          pkg("telnetd")
+        ).isEmpty
     )
     def parseError(text: String): String =
       Policy.parse("default_role r\n" + text).left.getOrElse("")
@@ -2921,7 +2930,8 @@ object AgentTypedCheck:
         !Policy.limitMatches("chronyd.service", "chronyd") &&
         !Policy.limitMatches("ceph", "Ceph")
     )
-    def needsOf(a: AccessAction.Action) = NameLimits.accessNeeds(AccessAction(a))
+    def needsOf(a: AccessAction.Action) =
+      NameLimits.accessNeeds(AccessAction(a))
     check(
       "name limits: the names an access action acts on (a key counts as its user, a mount as nothing)",
       needsOf(

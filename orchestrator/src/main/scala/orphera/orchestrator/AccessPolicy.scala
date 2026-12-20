@@ -348,9 +348,9 @@ object AccessPolicy:
       limits <- limitsOf(name, obj("limits"), allow)
     yield Role(name, allow.toSet, nodes, paths, limits)
 
-  /** The operation each kind of `limits:` needs: a limit for a kind the role has
-    * no operation for is a mistake (a typo guard), as `paths` for a role with
-    * no file operation is.
+  /** The operation each kind of `limits:` needs: a limit for a kind the role
+    * has no operation for is a mistake (a typo guard), as `paths` for a role
+    * with no file operation is.
     */
   private val LimitOperation: Map[String, String] = Map(
     "users" -> "apply-access",
@@ -373,7 +373,8 @@ object AccessPolicy:
             s"role $name: limits: is a mapping from a kind (${Policy.LimitKinds.mkString(", ")}) to a list of names"
           )
           .flatMap { obj =>
-            val unknown = obj.keys.toList.filterNot(k => Policy.LimitKinds.contains(k))
+            val unknown =
+              obj.keys.toList.filterNot(k => Policy.LimitKinds.contains(k))
             if unknown.nonEmpty then
               Left(
                 s"role $name: limits: unknown kind(s) ${unknown.mkString(", ")} " +
@@ -386,7 +387,9 @@ object AccessPolicy:
                   for
                     names <- list.asArray
                       .flatMap(_.toList.traverse(_.asString))
-                      .filter(l => l.nonEmpty && l.forall(Policy.validLimitPattern))
+                      .filter(l =>
+                        l.nonEmpty && l.forall(Policy.validLimitPattern)
+                      )
                       .toRight(
                         s"role $name: limits: $kind: is a list of names, each a name or a name ending in * " +
                           "(not * alone), made of letters, digits and . _ @ : + ~ -"
