@@ -176,7 +176,9 @@ def project_id():
 def gather():
     # Everything as it is now; None where it is missing.
     pid = project_id()
-    s = {'project': pid, 'external': external_id(), 'quotas': quotas()}
+    exts = osc('extension', 'list', '--network', '-f', 'json') or []
+    s = {'project': pid, 'external': external_id(), 'quotas': quotas(),
+         'extensions': sorted(e.get('Alias', e.get('alias')) for e in exts if e.get('Alias', e.get('alias')))}
     s['flavors'] = {n: flavor(n) for n, _, _ in FLAVORS}
     s['images'] = {n: image(n) for n in IMAGES}
     net = network(NET)
@@ -249,8 +251,9 @@ def render(s):
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
-        '[network-feature-enabled]', 'ipv6 = false', 'ipv6_subnet_attributes = false', '',
-        '[volume]', 'build_timeout = 300', 'storage_protocol = ceph', '',
+        '[network-feature-enabled]', 'ipv6 = false', 'ipv6_subnet_attributes = false',
+        'api_extensions = %s' % ','.join(s['extensions']), '',
+        '[volume]', 'catalog_type = volumev3', 'build_timeout = 300', 'storage_protocol = ceph', '',
         '[validation]', 'run_validation = false', '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
