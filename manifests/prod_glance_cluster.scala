@@ -144,6 +144,10 @@ object prod_glance_cluster extends OrpheraApply:
       ("DEFAULT", "use_stderr", "true"),
       ("DEFAULT", "bind_host", ip),
       ("DEFAULT", "bind_port", port.toString),
+      // glance-direct stages the image data on the disk of the node that took the upload; the later import
+      // call can reach another node through the VIP. With this URL the other nodes pass the import on to the
+      // node that holds the staged file (otherwise: FileNotFoundError in os_glance_staging_store).
+      ("DEFAULT", "worker_self_reference_url", s"http://$ip:$port"),
       ("DEFAULT", "show_image_direct_url", "true"),
       ("DEFAULT", "enabled_backends", "ceph:rbd"),
       (
