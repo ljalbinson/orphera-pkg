@@ -378,7 +378,7 @@ if __name__ == '__main__':
        |# stestr needs a .stestr.conf here that points at the tests of the installed package (what `tempest init` writes).
        |if [ ! -f .stestr.conf ]; then
        |  top=$$($venv/bin/python -c 'import os, tempest; print(os.path.dirname(os.path.dirname(tempest.__file__)))') || exit 1
-       |  printf '[DEFAULT]\ntest_path=%s/tempest/test_discover\ntop_dir=%s\n' "$$top" "$$top" > .stestr.conf
+       |  printf '[DEFAULT]\\ntest_path=%s/tempest/test_discover\\ntop_dir=%s\\n' "$$top" "$$top" > .stestr.conf
        |fi
        |if [ "$$1" = smoke ]; then shift; set -- run --smoke --concurrency 1 "$$@"; fi
        |exec $venv/bin/tempest "$$@"
