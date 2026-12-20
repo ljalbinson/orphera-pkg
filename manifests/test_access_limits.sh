@@ -108,6 +108,11 @@ sleep 2
 out=$(as_admin facts --nodes "$NODE") || { log "FAIL: facts on $NODE as admin"; printf '%s\n' "$out"; exit 1; }
 agent=$(as_admin version --nodes "$NODE" | tr '\n' ' ')
 log "the agent: $agent"
+have=$(grep -o '\[[^]]*\] [0-9][0-9.]*' <<<"$agent" | head -1 | awk '{print $2}')
+if [ -z "$have" ] || [ "$(printf '%s\n0.1.244\n' "$have" | sort -V | head -1)" != "0.1.244" ]; then
+  log "FAIL: the agent on $NODE is '${have:-unknown}', not 0.1.244 or later: it has no refusals (orphera deploy-agent --nodes $NODE)"
+  exit 1
+fi
 cleanup_first=$(present limtest-ok)
 assert_equals "to start with, there is no limtest-ok user" "absent" "$cleanup_first"
 
