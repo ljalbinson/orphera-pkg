@@ -90,6 +90,7 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
     utils/prod-shutdown.sh                 # dry run
     utils/prod-shutdown.sh --yes           # stop the services, stage by stage
     utils/prod-shutdown.sh --yes --poweroff  # then power the VMs off (prod5 too)
+    utils/prod-shutdown.sh --yes --poweroff --ceph  # and the lab Ceph cluster too, last
 
 It refuses while a compute node runs guests (stop or shelve them first, or `--allow-instances` to kill them with
 the node). The order is the reverse of the build:
@@ -99,7 +100,7 @@ the node). The order is the reverse of the build:
 3. compute: nova-compute, then the Open vSwitch agent;
 4. Nova (api, novncproxy, scheduler, conductor);
 5. Neutron (server, then l3, dhcp, Open vSwitch agents);
-6. Cinder (volume goes before etcd, which holds its locks);
+6. Cinder (backup, then volume, before etcd, which holds their locks);
 7. Designate;
 8. Glance, Placement, Keystone;
 9. etcd, memcached, RabbitMQ;
