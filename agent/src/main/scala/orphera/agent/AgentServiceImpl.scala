@@ -149,6 +149,11 @@ class AgentServiceImpl(
   ): IO[ApplyReply] =
     val actions = request.actions.toList
     AccessLimits.check(ctx, actions) >>
+      NameLimits.check(
+        ctx,
+        "ApplyAccess",
+        actions.flatMap(NameLimits.accessNeeds)
+      ) >>
       IO.blocking(actions.flatMap(TypedAccess.paths))
         .flatMap(PathLimits.check(ctx, _)) >>
       IO.blocking(TypedAccess.apply(actions))
@@ -157,7 +162,12 @@ class AgentServiceImpl(
       request: ApplySoftwareRequest,
       ctx: Metadata
   ): IO[ApplyReply] =
-    IO.blocking(TypedSoftware.apply(request.actions.toList))
+    val actions = request.actions.toList
+    NameLimits.check(
+      ctx,
+      "ApplySoftware",
+      actions.flatMap(NameLimits.softwareNeeds)
+    ) >> IO.blocking(TypedSoftware.apply(actions))
 
   def applyDatabase(
       request: ApplyDatabaseRequest,

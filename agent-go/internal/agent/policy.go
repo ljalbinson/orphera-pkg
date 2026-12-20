@@ -29,6 +29,7 @@ import (
 //	role viewer facts,version     # operations, comma-separated
 //	role deployer copy,fetch
 //	paths deployer /etc/ceph/,/srv/   # the calls that name a file (copy, check-file, fetch, observe, apply-files, apply-access, apply-openstack, apply-certs, apply-fetch) only under these
+//	limit deployer packages ceph-*,chrony   # apply-access and apply-software only on these names (limits.go): kind is users, groups, usergroups, packages or units
 //	role admin all
 //	kerberos_realm LJALBINSON.COM     # tickets of this realm; with the two lines below (K2, docs/KERBEROS-AUTHZ-DESIGN.md)
 //	kerberos_mode accept              # off (default) | accept | required
@@ -81,6 +82,10 @@ type Policy struct {
 	// Paths limits a role's CopyFile, CheckFile and RemoteFetchFile to these
 	// prefixes. A role with no entry is not limited.
 	Paths map[string][]string
+	// Limits is, per role and kind (users, groups, usergroups, packages,
+	// units), the names that role's apply-access and apply-software calls may
+	// act on (limits.go). A role or kind with no entry is not limited.
+	Limits map[string]map[string][]string
 	// Kerberos (K2): the realm tickets must be from, the mode ("" or "off":
 	// tickets decide nothing; "accept": a call with a ticket takes its roles
 	// from the caller's groups, one without falls back to the certificate's
@@ -217,7 +222,7 @@ func pathDenied(ctx context.Context, path string) error {
 // ParsePolicy reads the file; an agent with a file it cannot parse refuses
 // every call rather than allowing them.
 func ParsePolicy(text string) (*Policy, error) {
-	p := &Policy{Roles: map[string]map[string]bool{}, Paths: map[string][]string{}, KrbGroups: map[string][]string{}}
+	p := &Policy{Roles: map[string]map[string]bool{}, Paths: map[string][]string{}, Limits: map[string]map[string][]string{}, KrbGroups: map[string][]string{}}
 	for _, raw := range strings.Split(text, "\n") {
 		line := raw
 		if i := strings.Index(line, "#"); i >= 0 {
@@ -268,6 +273,10 @@ func ParsePolicy(text string) (*Policy, error) {
 				return nil, fmt.Errorf("role %s has no paths", fields[1])
 			}
 			p.Paths[fields[1]] = prefixes
+		case len(fields) == 4 && fields[0] == "limit" && validName.MatchString(fields[1]):
+			if err := p.addLimit(fields[1], fields[2], fields[3]); err != nil {
+				return nil, err
+			}
 		case len(fields) == 2 && fields[0] == "kerberos_realm" && validRealm.MatchString(fields[1]):
 			p.KrbRealm = fields[1]
 		case len(fields) == 2 && fields[0] == "kerberos_mode" && (fields[1] == "off" || fields[1] == "accept" || fields[1] == "required"):

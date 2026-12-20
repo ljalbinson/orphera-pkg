@@ -116,6 +116,104 @@ object AccessPolicyCheck:
       }
     )
     check(
+      "limits: parsed, and emitted as limit lines after the role line, in the order of the kinds", {
+        val text =
+          "default_role: admin\nroles:\n  deployer:\n    allow: [apply-access, apply-software]\n" +
+            "    limits:\n      units: [ceph-*, chronyd.service]\n      packages: [ceph-*, chrony]\n      users: [ceph]\n" +
+            "  admin:\n    allow: all\n"
+        AccessPolicy
+          .parse(text)
+          .flatMap(s => AccessPolicy.policyFor(s, "tst0", groups, names))
+          .exists(p =>
+            p.linesIterator.toList.containsSlice(
+              List(
+                "role deployer apply-access,apply-software",
+                "limit deployer users ceph",
+                "limit deployer packages ceph-*,chrony",
+                "limit deployer units ceph-*,chronyd.service"
+              )
+            ) &&
+              orphera.common.Policy
+                .parse(p)
+                .exists(
+                  _.limits("deployer") == Map(
+                    "users" -> List("ceph"),
+                    "packages" -> List("ceph-*", "chrony"),
+                    "units" -> List("ceph-*", "chronyd.service")
+                  )
+                )
+          )
+      }
+    )
+    check(
+      "limits: a kind the role has no operation for, an unknown kind, * alone, an empty list and a bad name are refused",
+      rejects(
+        "roles:\n  d:\n    allow: [facts]\n    limits:\n      packages: [a]\n",
+        "limits the operation apply-software"
+      ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-access]\n    limits:\n      users: [a]\n      colours: [b]\n",
+          "unknown kind(s) colours"
+        ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-access]\n    limits:\n      users: ['*']\n",
+          "users: is a list of names"
+        ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-access]\n    limits:\n      users: []\n",
+          "users: is a list of names"
+        ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-access]\n    limits:\n      users: ['a b']\n",
+          "users: is a list of names"
+        ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-access]\n    limits: [users]\n",
+          "limits: is a mapping"
+        )
+    )
+    check(
+      "limits: a role with all may have them (they apply to it as paths do)",
+      AccessPolicy
+        .parse(
+          "default_role: d\nroles:\n  d:\n    allow: all\n    limits:\n      packages: [a]\n"
+        )
+        .isRight
+    )
+    check(
+      "unlimited: a role with apply-access or apply-software and no limit for a kind is warned about, a role with all or run is not", {
+        val text =
+          "default_role: admin\nroles:\n  a:\n    allow: [apply-access, apply-software]\n    limits:\n      users: [x]\n      packages: [y]\n" +
+            "  b:\n    allow: [apply-software]\n    limits:\n      units: [z]\n      packages: [y]\n" +
+            "  c:\n    allow: [facts]\n  r:\n    allow: [run, apply-access]\n  admin:\n    allow: all\n"
+        AccessPolicy
+          .parse(text)
+          .map(AccessPolicy.unlimited)
+          .exists(w =>
+            w.size == 2 &&
+              w.exists(_.startsWith("role a: apply-access with no limit for groups, usergroups")) &&
+              w.exists(_.startsWith("role a: apply-software with no limit for units"))
+          )
+      }
+    )
+    check(
+      "limitsNames sees a limit line, and agents from 0.1.245 (Go and Scala) can read them",
+      AccessPolicy.limitsNames("default_role a\nrole a all\nlimit a users x\n") &&
+        !AccessPolicy.limitsNames("default_role a\nrole a all\n") &&
+        AccessPolicy.agentCanLimitNames("0.1.245+go") &&
+        AccessPolicy.agentCanLimitNames("0.1.245") &&
+        !AccessPolicy.agentCanLimitNames("0.1.244+go") &&
+        !AccessPolicy.agentCanLimitNames("0.1.244")
+    )
+    check(
+      "the policy parser (common) reads limit lines and fails closed on a bad one",
+      orphera.common.Policy
+        .parse("default_role a\nrole a facts\nlimit a users x,y*\nlimit a units u.service\n")
+        .exists(_.limits("a") == Map("users" -> List("x", "y*"), "units" -> List("u.service"))) &&
+        orphera.common.Policy.parse("default_role a\nlimit a users x\n").isLeft &&
+        orphera.common.Policy.parse("default_role a\nrole a facts\nlimit a users *\n").isLeft
+    )
+    check(
       "paths must be absolute",
       rejects(
         "roles:\n  d:\n    allow: [copy]\n    paths: [etc/]\n",

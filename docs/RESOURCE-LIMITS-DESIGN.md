@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is written, not yet compiled (Scala) or run on the lab; L2 to L4 are not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are written together, since a limit that is parsed but not enforced would give a false sense of safety; they are not yet compiled or run on the lab (`manifests/test_name_limits.sh`). L4 is not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -57,10 +57,25 @@ at the end (`deploy-*`). Meaning:
 | `packages` | the package names `apply-software` may install or remove |
 | `units` | the systemd units it may enable, disable, start, stop or restart |
 
-As with `paths`, a role with no `limit` line for a kind is not limited for that kind, and a caller with several roles
-may do what any of them allows. A role that has `apply-access` or `apply-software` with no `limit` line for the kind is
-legitimate (the lab's `admin` is one), so the policy cannot refuse it, but `orphera issue-policy` prints a warning for it
-and `orphera policy-info` shows it. `access.yaml` gets a matching key:
+As with `paths`, a role with no `limit` line for a kind is not limited for that kind. What the agent does with several
+roles, and the other rules (decided while building L2 and L3, so these are the behaviour):
+
+- A caller with several roles may do what any role **that may make the call** allows. A role without the operation
+  (`apply-software` for an `ApplySoftware` call) has no say, so it cannot make the call unlimited by having no line.
+- The limits apply to every role that has them, `all` included (as `paths` does). The built-in refusals of L1 are the
+  ones a role with `all` is exempt from. A role that has `all` and a `limits:` is allowed by `issue-policy`.
+- `users` covers every action on the account: create, change, delete, and adding or removing an authorized key (a key is
+  a way to log in as that user). `usergroups` covers the primary `group` and the supplementary groups of a created or
+  changed user. Mount actions are not covered (`paths` limits them), nor `daemon-reload`.
+- A pattern is a name made of letters, digits and `_ . @ : + ~ -`, with `*` allowed once, at the end. `*` alone is
+  refused (it limits nothing), as are a second `*`, a `/`, a space, an empty list and a second line for the same role and
+  kind. A name must match exactly (case-sensitive): the pattern `chronyd.service` does not allow the unit `chronyd`.
+- `limit` for a kind the role has no operation for (`packages` with no `apply-software`, say) is an error in
+  `orphera issue-policy`, not in the agent's parser (which accepts what it is given).
+- `orphera issue-policy` prints a warning for each role without `all` or `run` that has `apply-access` or
+  `apply-software` and no limit for some kind of them, and `policy-info` shows the `limit` lines a node holds.
+
+`access.yaml` gets a matching key:
 
 ```yaml
 roles:
@@ -74,6 +89,15 @@ roles:
       usergroups: [ceph]
 ```
 
+which `issue-policy` writes as one line per kind after the role's line:
+
+```
+limit deployer users ceph
+limit deployer usergroups ceph
+limit deployer packages ceph-*,chrony
+limit deployer units ceph-*,chronyd.service
+```
+
 ## Where it is checked
 
 The agent, before any action of the call runs, as `ApplyAccess` already does for paths: every action is checked first,
@@ -81,8 +105,7 @@ and a refusal refuses the whole call, so a description is never half-applied for
 (`policy.go`, `applyaccess.go`, `applysoftware.go`) and the Scala agent (`Policy.scala`, its apply handlers) take the same
 rules from the shared case table, as for Kerberos.
 
-The refusal says the role, the name and the limit: `role 'deployer' may install only ceph-*, chrony; openssh-server is
-not one of them`. It is logged in the agent's journal as the path refusals are.
+The refusal says the role, the limit and the name, one wording per kind (the same in both agents): `role 'deployer' may install or remove only the packages ceph-*, chrony; openssh-server is not one of them`, `... may control only the units ...`, `... may change only the users ...`, `... may change only the groups ...`, `... may give a user only the groups ...`. When the caller has several roles that may make the call, each role's refusal is named, joined with `; `. It is logged in the agent's journal as the path refusals are.
 
 The orchestrator's early check (`AccessPolicy.earlyRefusal`) does not look inside a description today beyond naming the
 calls its kinds need, and this design does not change that: the agent's refusal is the one reported. Teaching the early
@@ -100,7 +123,7 @@ check to read the resources of a description is possible later, since the descri
    from use whether a limit on the names they act on (an image, a database, a user) is worth a kind of its own. Not
    planned until L1 to L3 are in use.
 
-Version gating follows `MinAgentForKerberos`: a policy with `limit` lines is placed only on agents that know them.
+Version gating follows `MinAgentForKerberos`: a policy with `limit` lines is placed only on agents that know them (`AccessPolicy.MinAgentForLimits`, 0.1.245 for Go and Scala). An older agent cannot parse the line and refuses every call, so `issue-policy` stops with a message before placing it.
 
 ## Tests
 

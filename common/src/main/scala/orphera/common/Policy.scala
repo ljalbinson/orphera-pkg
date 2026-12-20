@@ -18,6 +18,7 @@ import scala.jdk.CollectionConverters.*
   * role viewer facts,version     # operations, comma-separated
   * role deployer copy,fetch
   * paths deployer /etc/ceph/,/srv/   # limits the files that role's calls may name
+  * limit deployer packages ceph-*,chrony   # apply-access and apply-software only on these names
   * role admin all
   * }}}
   * `paths` limits a role's copy, check-file, fetch, observe and apply-* calls
@@ -34,7 +35,8 @@ final case class Policy(
     paths: Map[String, List[String]] = Map.empty,
     krbRealm: String = "",
     krbMode: String = "",
-    krbGroups: Map[String, List[String]] = Map.empty
+    krbGroups: Map[String, List[String]] = Map.empty,
+    limits: Map[String, Map[String, List[String]]] = Map.empty
 ):
 
   /** Whether tickets decide anything on this node (Kerberos mode `accept` or
@@ -84,6 +86,43 @@ final case class Policy(
       )
     }
 
+  /** Why `role` may not act on `name` for `kind` (users, groups, usergroups,
+    * packages, units), or None: the role has no `limit` for the kind, or `name`
+    * is one of its patterns or starts with one that ends in `*`.
+    */
+  def limitRefusal(role: String, kind: String, name: String): Option[String] =
+    limits
+      .get(role)
+      .flatMap(_.get(kind))
+      .filter(_.nonEmpty)
+      .flatMap { patterns =>
+        Option.unless(patterns.exists(Policy.limitMatches(_, name)))(
+          s"role '$role' ${Policy.LimitWords.getOrElse(kind, kind)} " +
+            s"${patterns.mkString(", ")}; $name is not one of them"
+        )
+      }
+
+  /** Why the call `method` may not act on the names in `needs` (kind and name),
+    * or None. Only the `roles` that may make the call count (a role without the
+    * operation has no say in it, and no `limit` line for it either, so it must
+    * not make the call unlimited); a name is allowed when any of them allows
+    * it. The first name refused decides. No roles that may make the call: None
+    * (the interceptor has refused such a caller already).
+    */
+  def limitRefusalAny(
+      roles: List[String],
+      method: String,
+      needs: List[(String, String)]
+  ): Option[String] =
+    val callers = roles.filter(r => refusal(r, method).isEmpty)
+    if callers.isEmpty then None
+    else
+      needs.view.flatMap { case (kind, name) =>
+        val reasons = callers.map(r => limitRefusal(r, kind, name))
+        if reasons.exists(_.isEmpty) then None
+        else Some(reasons.flatten.mkString("; "))
+      }.headOption
+
   /** Why `role` may not make the call `method` (its bare name, `Install`), or
     * None when it may.
     */
@@ -103,6 +142,62 @@ final case class Policy(
 object Policy:
 
   val All = "all"
+
+  /** The kinds a `limit` line may name (docs/RESOURCE-LIMITS-DESIGN.md, L2). */
+  val LimitKinds: List[String] =
+    List("users", "groups", "usergroups", "packages", "units")
+
+  /** What each kind limits, in a refusal; the same words as the Go agent. */
+  val LimitWords: Map[String, String] = Map(
+    "users" -> "may change only the users",
+    "groups" -> "may change only the groups",
+    "usergroups" -> "may give a user only the groups",
+    "packages" -> "may install or remove only the packages",
+    "units" -> "may control only the units"
+  )
+
+  /** A name as accounts, groups, packages and units are written, with `*`
+    * allowed at the end. A bare `*` limits nothing and is refused.
+    */
+  private val LimitPattern = "^[A-Za-z0-9_][A-Za-z0-9_.@:+~-]*\\*?$".r
+
+  /** Whether `p` is a pattern a `limit` line accepts. */
+  def validLimitPattern(p: String): Boolean = LimitPattern.matches(p)
+
+  /** Whether `name` is the pattern, or starts with it when it ends in `*`. */
+  def limitMatches(pattern: String, name: String): Boolean =
+    if pattern.endsWith("*") then name.startsWith(pattern.dropRight(1))
+    else pattern == name
+
+  private def addLimit(
+      p: Policy,
+      role: String,
+      kind: String,
+      list: String
+  ): Either[String, Policy] =
+    val patterns = list.split(",").toList.map(_.trim).filter(_.nonEmpty)
+    if !p.roles.contains(role) then
+      Left(s"limit for role $role, which is not defined above it")
+    else if !LimitKinds.contains(kind) then
+      Left(
+        s"role $role: unknown limit kind $kind (known: ${LimitKinds.mkString(", ")})"
+      )
+    else if p.limits.get(role).exists(_.contains(kind)) then
+      Left(s"role $role has two limit lines for $kind")
+    else if patterns.isEmpty then Left(s"role $role has no patterns for $kind")
+    else
+      patterns.find(pat => !LimitPattern.matches(pat)) match
+        case Some(bad) =>
+          Left(
+            s"role $role: $bad is not a usable limit pattern (a name, with * allowed at the end only, and not * alone)"
+          )
+        case None =>
+          Right(
+            p.copy(limits =
+              p.limits + (role -> (p.limits
+                .getOrElse(role, Map.empty) + (kind -> patterns)))
+            )
+          )
 
   /** The operations a policy may name, each a fixed set of agent calls (bare
     * method names). A call in no operation is allowed only by `all`, so a call
@@ -188,6 +283,9 @@ object Policy:
                     Left(s"role $name: the path $bad is not absolute")
                   case None =>
                     Right(p.copy(paths = p.paths + (name -> prefixes)))
+            case "limit" :: name :: kind :: list :: Nil
+                if Operator.validName(name) =>
+              addLimit(p, name, kind, list)
             case "kerberos_realm" :: realm :: Nil if validRealm(realm) =>
               Right(p.copy(krbRealm = realm))
             case "kerberos_mode" :: mode :: Nil

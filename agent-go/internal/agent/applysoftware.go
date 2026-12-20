@@ -19,8 +19,13 @@ import (
 // (at a version), remove one, enable, disable, start, stop or restart a unit,
 // reload systemd. It is its own policy operation, `apply-software`, since a
 // package's own scripts run as root. It stops at the first action that fails
-// and says how far it got.
+// and says how far it got. A role with `limit` lines for packages or units may act
+// only on the names they give, checked for every action before the first runs
+// (limits.go).
 func (s *Service) ApplySoftware(ctx context.Context, req *pb.ApplySoftwareRequest) (*pb.ApplyReply, error) {
+	if err := softwareLimitDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
 		if err := applyOneSoftware(a); err != nil {

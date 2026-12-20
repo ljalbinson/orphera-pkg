@@ -388,7 +388,10 @@ object Orchestrator:
         case Left(err) =>
           IO.println(s"Error: $err. Nothing was changed.").as(false)
         case Right(spec) =>
-          nodes
+          val warnings =
+            AccessPolicy.unlimited(spec).map(w => s"warning: $w")
+          (if warnings.isEmpty then IO.unit
+           else IO.println(warnings.mkString("\n"))) >> nodes
             .parTraverse { node =>
               report(node) {
                 for
@@ -426,6 +429,17 @@ object Orchestrator:
                               s"${AccessPolicy.MinScalaAgentForPaths} or later): " +
                               "orphera deploy-agent first, or take paths out of access.yaml for this node. " +
                               "Nothing was changed"
+                          )
+                        )
+                        _ <- IO.raiseUnless(
+                          !AccessPolicy.limitsNames(policy) ||
+                            AccessPolicy.agentCanLimitNames(version)
+                        )(
+                          new RuntimeException(
+                            s"its agent is $version, which cannot limit roles to names (agents " +
+                              s"${AccessPolicy.MinAgentForLimits} or later can) and would refuse every call " +
+                              "under this policy: orphera deploy-agent first, " +
+                              "or take limits out of access.yaml for this node. Nothing was changed"
                           )
                         )
                         _ <- IO.raiseUnless(

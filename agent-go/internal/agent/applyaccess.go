@@ -21,9 +21,13 @@ import (
 // first action that fails and says how far it got. A path the caller's role may
 // not reach (the role's `paths`) refuses the whole call before anything is
 // changed. A role without the operation `all` is also refused a root-equivalent
-// change, whatever its paths (accesslimits.go).
+// change, whatever its paths (accesslimits.go), and a role with `limit` lines only
+// the users and groups they name (limits.go).
 func (s *Service) ApplyAccess(ctx context.Context, req *pb.ApplyAccessRequest) (*pb.ApplyReply, error) {
 	if err := accessDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
+	if err := accessLimitDenied(ctx, req.Actions); err != nil {
 		return nil, err
 	}
 	for _, a := range req.Actions {

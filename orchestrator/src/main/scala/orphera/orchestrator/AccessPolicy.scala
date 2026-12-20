@@ -67,6 +67,13 @@ object AccessPolicy:
   val MinAgentForKerberos = "0.1.238"
   val MinScalaAgentForKerberos = "0.1.239"
 
+  /** The first agent (Go and Scala) that reads the `limit` lines of a policy
+    * and refuses names outside them (docs/RESOURCE-LIMITS-DESIGN.md, L2 and
+    * L3). An older agent refuses every call under such a policy, so one is not
+    * placed on it.
+    */
+  val MinAgentForLimits = "0.1.245"
+
   /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
     * the mode for nodes not named below, and the nodes that are on `accept` or
     * `required` instead.
@@ -85,7 +92,8 @@ object AccessPolicy:
       name: String,
       allow: Set[String],
       nodes: Option[List[String]],
-      paths: Option[List[String]] = None
+      paths: Option[List[String]] = None,
+      limits: List[(String, List[String])] = Nil
   )
 
   final case class Spec(
@@ -95,7 +103,7 @@ object AccessPolicy:
       kerberos: Option[KerberosSpec] = None
   )
 
-  private val RoleKeys = Set("allow", "nodes", "paths")
+  private val RoleKeys = Set("allow", "nodes", "paths", "limits")
 
   /** The policy in `text` (YAML), or what is wrong with it. */
   def parse(text: String): Either[String, Spec] =
@@ -337,7 +345,88 @@ object AccessPolicy:
         s"role $name: paths limits the calls that name a file (" +
           FileOperations.mkString(", ") + "), and this role allows none of them"
       )
-    yield Role(name, allow.toSet, nodes, paths)
+      limits <- limitsOf(name, obj("limits"), allow)
+    yield Role(name, allow.toSet, nodes, paths, limits)
+
+  /** The operation each kind of `limits:` needs: a limit for a kind the role has
+    * no operation for is a mistake (a typo guard), as `paths` for a role with
+    * no file operation is.
+    */
+  private val LimitOperation: Map[String, String] = Map(
+    "users" -> "apply-access",
+    "groups" -> "apply-access",
+    "usergroups" -> "apply-access",
+    "packages" -> "apply-software",
+    "units" -> "apply-software"
+  )
+
+  private def limitsOf(
+      name: String,
+      json: Option[Json],
+      allow: List[String]
+  ): Either[String, List[(String, List[String])]] =
+    json match
+      case None    => Right(Nil)
+      case Some(j) =>
+        j.asObject
+          .toRight(
+            s"role $name: limits: is a mapping from a kind (${Policy.LimitKinds.mkString(", ")}) to a list of names"
+          )
+          .flatMap { obj =>
+            val unknown = obj.keys.toList.filterNot(k => Policy.LimitKinds.contains(k))
+            if unknown.nonEmpty then
+              Left(
+                s"role $name: limits: unknown kind(s) ${unknown.mkString(", ")} " +
+                  s"(known: ${Policy.LimitKinds.mkString(", ")})"
+              )
+            else
+              Policy.LimitKinds
+                .flatMap(kind => obj(kind).map(kind -> _))
+                .traverse { case (kind, list) =>
+                  for
+                    names <- list.asArray
+                      .flatMap(_.toList.traverse(_.asString))
+                      .filter(l => l.nonEmpty && l.forall(Policy.validLimitPattern))
+                      .toRight(
+                        s"role $name: limits: $kind: is a list of names, each a name or a name ending in * " +
+                          "(not * alone), made of letters, digits and . _ @ : + ~ -"
+                      )
+                    needed = LimitOperation.getOrElse(kind, "")
+                    _ <- Either.cond(
+                      allow.contains(Policy.All) || allow.contains(needed),
+                      (),
+                      s"role $name: limits: $kind: limits the operation $needed, and this role does not allow it"
+                    )
+                  yield kind -> names
+                }
+          }
+
+  /** The operations that change what a `limit` line can limit, and the kinds of
+    * limit each needs, for the warning of `unlimited`.
+    */
+  private val LimitsOfOperation: List[(String, List[String])] = List(
+    "apply-access" -> List("users", "groups", "usergroups"),
+    "apply-software" -> List("packages", "units")
+  )
+
+  /** Warnings for roles that may apply users, groups, packages or units, and
+    * have no `limits:` for some kind of them, so can change any name of that
+    * kind (L1 still refuses the root-equivalent changes). A role with `all` or
+    * `run` is root anyway and is not listed.
+    */
+  def unlimited(spec: Spec): List[String] =
+    spec.roles
+      .filterNot(r => r.allow.contains(Policy.All) || r.allow.contains("run"))
+      .flatMap { r =>
+        LimitsOfOperation.flatMap { case (op, kinds) =>
+          val open = kinds.filterNot(k => r.limits.exists(_._1 == k))
+          Option
+            .when(r.allow.contains(op) && open.nonEmpty)(
+              s"role ${r.name}: $op with no limit for ${open.mkString(", ")}: it can change any of those names"
+            )
+            .toList
+        }
+      }
 
   /** The operations whose calls name a file, which a role's `paths` limit. */
   private val FileOperations: List[String] = List(
@@ -422,7 +511,10 @@ object AccessPolicy:
             if r.allow.contains(Policy.All) then Policy.All
             else r.allow.toList.sorted.mkString(",")
           s"role ${r.name} $ops" ::
-            r.paths.map(ps => s"paths ${r.name} ${ps.mkString(",")}").toList
+            r.paths.map(ps => s"paths ${r.name} ${ps.mkString(",")}").toList ++
+            r.limits.map { case (kind, names) =>
+              s"limit ${r.name} $kind ${names.mkString(",")}"
+            }
         }
         kerberosLines(spec, node, applying.map(_.name), groups, nodeNames)
           .map { krb =>
@@ -791,6 +883,16 @@ object AccessPolicy:
   /** Whether `policy` (a node's policy file) limits any role to paths. */
   def limitsPaths(policy: String): Boolean =
     policy.linesIterator.exists(_.startsWith("paths "))
+
+  /** Whether `policy` (a node's policy file) has `limit` lines in it. */
+  def limitsNames(policy: String): Boolean =
+    policy.linesIterator.exists(_.startsWith("limit "))
+
+  /** Whether this agent reads `limit` lines: Go and Scala alike, from
+    * `MinAgentForLimits`.
+    */
+  def agentCanLimitNames(agentVersion: String): Boolean =
+    atLeast(agentVersion, MinAgentForLimits)
 
   /** Whether `policy` (a node's policy file) has Kerberos lines in it. */
   def usesKerberos(policy: String): Boolean =

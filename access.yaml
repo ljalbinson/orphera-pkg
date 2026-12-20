@@ -76,6 +76,19 @@ roles:
     allow: [facts, version, observe, apply-files, check-file, fetch, copy]
     nodes: [tst39]
     paths: [/tmp/orphera-pathtest/]
+  # Limits on the names apply-access and apply-software may act on (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L3;
+  # agents 0.1.245), tried on tst39 with manifests/test_name_limits.sh. Each kind is a list of names, or names
+  # ending in * (users and groups: the accounts and groups it may change; usergroups: the groups it may give a
+  # user; packages; units). A kind with no list is not limited.
+  limitlab:
+    allow: [facts, version, observe, apply-access, apply-software]
+    nodes: [tst39]
+    limits:
+      users: [limlab-*]
+      groups: [limlab-*]
+      usergroups: [limlab-*]
+      packages: [curl]
+      units: [cron.service]
 
 # Serial numbers (hexadecimal) of operator certificates to refuse before they
 # expire: openssl x509 -noout -serial -in certs/operators/alice.crt, and Kerberos principals

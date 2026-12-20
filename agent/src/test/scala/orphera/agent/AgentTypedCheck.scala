@@ -2799,6 +2799,180 @@ object AgentTypedCheck:
         accessRefusal(Some("applier,applier"), riskyCall).isDefined
     )
 
+    // `limit` lines (L2/L3): the names a role may act on. The refusals are
+    // asserted here, not logged as errors in a passing run.
+    val limitPolicy = dir.resolve("limit-policy")
+    Files.write(
+      limitPolicy,
+      """default_role admin
+        |role deployer facts,observe,apply-access,apply-software
+        |limit deployer packages ceph-*,chrony
+        |limit deployer units ceph-*,chronyd.service
+        |limit deployer users ceph,svc-*
+        |limit deployer groups ceph
+        |limit deployer usergroups ceph,svc
+        |role other facts,observe
+        |role open facts,apply-access,apply-software
+        |role admin all
+        |""".stripMargin.getBytes(StandardCharsets.UTF_8)
+    )
+    def limitRefusal(
+        role: Option[String],
+        method: String,
+        needs: List[(String, String)]
+    ) =
+      NameLimits.refusal(headers(role), method, needs, limitPolicy, revoked)
+    def pkg(n: String) = List("packages" -> n)
+    check(
+      "name limits: a listed package passes and an unlisted one is refused, in the agent's words",
+      limitRefusal(Some("deployer"), "ApplySoftware", pkg("ceph-common"))
+        .isEmpty &&
+        limitRefusal(Some("deployer"), "ApplySoftware", pkg("openssh-server"))
+          .contains(
+            "role 'deployer' may install or remove only the packages ceph-*, chrony; " +
+              "openssh-server is not one of them"
+          ) &&
+        limitRefusal(Some("deployer"), "ApplySoftware", pkg("ceph")).isDefined
+    )
+    check(
+      "name limits: one unlisted name among several refuses the call",
+      limitRefusal(
+        Some("deployer"),
+        "ApplySoftware",
+        pkg("chrony") ++ pkg("telnetd")
+      ).exists(_.contains("telnetd is not one of them"))
+    )
+    check(
+      "name limits: units, users, groups and the groups of a user, each in its words",
+      limitRefusal(
+        Some("deployer"),
+        "ApplySoftware",
+        List("units" -> "ssh.service")
+      ).contains(
+        "role 'deployer' may control only the units ceph-*, chronyd.service; ssh.service is not one of them"
+      ) &&
+        limitRefusal(Some("deployer"), "ApplyAccess", List("users" -> "bob"))
+          .contains(
+            "role 'deployer' may change only the users ceph, svc-*; bob is not one of them"
+          ) &&
+        limitRefusal(Some("deployer"), "ApplyAccess", List("groups" -> "ops"))
+          .contains(
+            "role 'deployer' may change only the groups ceph; ops is not one of them"
+          ) &&
+        limitRefusal(
+          Some("deployer"),
+          "ApplyAccess",
+          List("usergroups" -> "ops")
+        ).contains(
+          "role 'deployer' may give a user only the groups ceph, svc; ops is not one of them"
+        ) &&
+        limitRefusal(
+          Some("deployer"),
+          "ApplyAccess",
+          List("users" -> "svc-web")
+        ).isEmpty
+    )
+    check(
+      "name limits: a role with no limit line for the kind, the default role, no role and no policy are not limited",
+      limitRefusal(Some("open"), "ApplySoftware", pkg("anything")).isEmpty &&
+        limitRefusal(Some("admin"), "ApplySoftware", pkg("anything")).isEmpty &&
+        limitRefusal(None, "ApplySoftware", pkg("anything")).isEmpty &&
+        NameLimits
+          .refusal(
+            headers(Some("deployer")),
+            "ApplySoftware",
+            pkg("anything"),
+            dir.resolve("no-policy"),
+            revoked
+          )
+          .isEmpty
+    )
+    check(
+      "name limits: a role that may not make the call does not make it unlimited, and a second role that may, with no limit, does",
+      limitRefusal(Some("deployer,other"), "ApplySoftware", pkg("telnetd"))
+        .isDefined &&
+        limitRefusal(Some("deployer,open"), "ApplySoftware", pkg("telnetd"))
+          .isEmpty
+    )
+    def parseError(text: String): String =
+      Policy.parse("default_role r\n" + text).left.getOrElse("")
+    check(
+      "name limits: the policy parser says what is wrong with a limit line",
+      parseError("limit nobody users a\n").contains("not defined above it") &&
+        parseError("role r facts\nlimit r colours red\n")
+          .contains("unknown limit kind colours") &&
+        parseError("role r facts\nlimit r users a\nlimit r users b\n")
+          .contains("two limit lines for users") &&
+        parseError("role r facts\nlimit r users *\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r users a*b\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r users ,\n")
+          .contains("no patterns for users") &&
+        parseError("role r facts\nlimit r users /etc/x\n")
+          .contains("not a usable limit pattern")
+    )
+    check(
+      "name limits: patterns match a whole name, or a prefix when they end in *",
+      Policy.limitMatches("ceph-*", "ceph-common") &&
+        Policy.limitMatches("ceph-*", "ceph-") &&
+        !Policy.limitMatches("ceph-*", "ceph") &&
+        !Policy.limitMatches("chrony", "chrony-extra") &&
+        !Policy.limitMatches("chronyd.service", "chronyd") &&
+        !Policy.limitMatches("ceph", "Ceph")
+    )
+    def needsOf(a: AccessAction.Action) = NameLimits.accessNeeds(AccessAction(a))
+    check(
+      "name limits: the names an access action acts on (a key counts as its user, a mount as nothing)",
+      needsOf(
+        AccessAction.Action.CreateUser(
+          CreateUser(name = "u", group = "g", groups = Seq("a", "b"))
+        )
+      ) == List(
+        "users" -> "u",
+        "usergroups" -> "g",
+        "usergroups" -> "a",
+        "usergroups" -> "b"
+      ) &&
+        needsOf(
+          AccessAction.Action.ModifyUser(
+            ModifyUser(name = "u", addGroups = Seq("a"))
+          )
+        ) == List("users" -> "u", "usergroups" -> "a") &&
+        needsOf(AccessAction.Action.DeleteUser(DeleteUser(name = "u"))) ==
+        List("users" -> "u") &&
+        needsOf(AccessAction.Action.ModifyGroup(ModifyGroup(name = "g"))) ==
+        List("groups" -> "g") &&
+        needsOf(
+          AccessAction.Action.AddAuthorizedKey(
+            AddAuthorizedKey(user = "u", key = "k")
+          )
+        ) == List("users" -> "u") &&
+        needsOf(
+          AccessAction.Action.RemoveAuthorizedKey(
+            RemoveAuthorizedKey(user = "u", keyId = "k")
+          )
+        ) == List("users" -> "u") &&
+        needsOf(AccessAction.Action.Unmount(Unmount(path = "/mnt"))) == Nil
+    )
+    def softNeedsOf(a: SoftwareAction.Action) =
+      NameLimits.softwareNeeds(SoftwareAction(a))
+    check(
+      "name limits: the names a software action acts on (a systemd reload acts on none)",
+      softNeedsOf(
+        SoftwareAction.Action.PackageInstall(PackageInstall(name = "p"))
+      ) == List("packages" -> "p") &&
+        softNeedsOf(
+          SoftwareAction.Action.PackageRemove(PackageRemove(name = "p"))
+        ) == List("packages" -> "p") &&
+        softNeedsOf(
+          SoftwareAction.Action.UnitControl(
+            UnitControl(unit = "u.service", verb = "start")
+          )
+        ) == List("units" -> "u.service") &&
+        softNeedsOf(SoftwareAction.Action.ReloadUnits(ReloadUnits())) == Nil
+    )
+
     // The interceptor puts the caller's role in the headers
     val decision: AuthInterceptor.Decision =
       AuthInterceptor.Decision.Allow("x", Some("deployer"))
