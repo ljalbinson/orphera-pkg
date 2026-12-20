@@ -116,14 +116,20 @@ if [ -z "$have" ] || [ "$(printf '%s\n0.1.245\n' "$have" | sort -V | head -1)" !
   exit 1
 fi
 assert_equals "to start with, there is no limlab-ok user" "absent" "$(user_state limlab-ok)"
-assert_equals "and telnet is not installed" "absent" "$(pkg_state telnet)"
+# a package that is not installed, so that the apply needs to install it (and the agent is called)
+PKG=""
+for c in telnet ftp tree cowsay nmap; do
+  if [ "$(pkg_state "$c")" = "absent" ]; then PKG="$c"; break; fi
+done
+[ -n "$PKG" ] || { log "FAIL: none of telnet, ftp, tree, cowsay or nmap is absent on $NODE; remove one"; exit 1; }
+log "the package that must be refused: $PKG"
 
 mk limlab_ok 'val g = group("limlab-grp")
     List(g, user("limlab-ok", groups = List("limlab-grp"), shell = "/usr/sbin/nologin").after(g))'
 mk limlab_user 'List(user("bob-limlab", shell = "/usr/sbin/nologin"))'
 mk limlab_group 'List(user("limlab-badgroup", groups = List("users"), shell = "/usr/sbin/nologin"))'
-mk limlab_pkg 'List(pkg("telnet"))'
-mk limlab_unit 'List(service("limlab-other.service"))'
+mk limlab_pkg "List(pkg(\"$PKG\"))"
+mk limlab_unit 'List(service("fstrim.service", enabled = None, running = Some(true)))'
 mk limlab_admin 'List(user("limlab-admin", shell = "/usr/sbin/nologin"))'
 
 # ---- allowed -----------------------------------------------------------------------------------------------------
@@ -153,12 +159,12 @@ assert_equals "the user is not there" "absent" "$(user_state limlab-badgroup)"
 
 log "a package that is not curl"
 out=$(as_limited apply manifests/zz_limlab_pkg.scala)
-assert_contains "refused, naming the role and the limit" "role 'limitlab' may install or remove only the packages curl; telnet is not one of them" "$out"
-assert_equals "telnet is not installed" "absent" "$(pkg_state telnet)"
+assert_contains "refused, naming the role and the limit" "role 'limitlab' may install or remove only the packages curl; $PKG is not one of them" "$out"
+assert_equals "$PKG is not installed" "absent" "$(pkg_state "$PKG")"
 
-log "a unit that is not cron.service"
+log "a unit that is not cron.service (fstrim.service, a one-shot that only trims the disks)"
 out=$(as_limited apply manifests/zz_limlab_unit.scala)
-assert_contains "refused, naming the role and the limit" "role 'limitlab' may control only the units cron.service; limlab-other.service is not one of them" "$out"
+assert_contains "refused, naming the role and the limit" "role 'limitlab' may control only the units cron.service; fstrim.service is not one of them" "$out"
 
 # ---- the administrator -------------------------------------------------------------------------------------------
 
