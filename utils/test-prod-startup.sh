@@ -95,7 +95,7 @@ d1=$(PROD_SITE="$nocapi" "$repo/utils/prod-startup.sh" 2>&1); d2=$(PROD_SITE="$n
 # --- shutdown --yes --poweroff against a stand-in `orphera` that records its calls: prod5 answering, and not answering
 cat > "$T/bin/orphera" <<'STUB'
 #!/usr/bin/env bash
-echo "$*" >> "$STUB_CALLS"
+echo "$*" | tr '\n' ' ' >> "$STUB_CALLS"; echo >> "$STUB_CALLS"   # one line per call, scripts included
 if [ "$1 $2 $3 $4" = "run true --nodes prod5" ] && [ -n "${STUB_CAPI_DOWN:-}" ]; then exit 1; fi
 exit 0
 STUB
@@ -108,5 +108,74 @@ order=$(grep "^shutdown" "$STUB_CALLS" | sed 's/.*--nodes \([a-z0-9]*\).*/\1/' |
 STUB_CALLS="$T/calls-down"; : > "$STUB_CALLS"
 out=$(STUB_CAPI_DOWN=1 PATH="$T/bin:$PATH" "$repo/utils/prod-shutdown.sh" --yes --poweroff 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [[ $out == *"prod5 does not answer: skipped"* ]] && ! grep -q "k3s-killall.sh" "$STUB_CALLS" && ! grep -q "^shutdown .*--nodes prod5" "$STUB_CALLS"; ok "shutdown: a prod5 that does not answer is skipped and not powered off" $? "$out"
+
+# --- Ceph in the shutdown (--ceph): the script it sends to the Ceph admin node, and the startup's undo of it, both
+# cut out of the scripts and run against a stand-in `cephadm` that records what it is asked to do. The refusals are
+# captured and asserted here, not left to show in the log.
+src=$(sed -n "/^CEPH_FLAGS='/,/^echo \"\$(hostname -s): Ceph flags set.*'\$/p" "$repo/utils/prod-shutdown.sh")
+[ -n "$src" ] || { echo "FAIL: the Ceph flags script was not found in utils/prod-shutdown.sh"; exit 1; }
+eval "$src"
+src=$(sed -n "/^CEPH_UNSET='/,/^echo \"CEPH-FLAGS cleared\"'\$/p" "$repo/utils/prod-startup.sh")
+[ -n "$src" ] || { echo "FAIL: the Ceph unset script was not found in utils/prod-startup.sh"; exit 1; }
+eval "$src"
+M="$T/ceph-marker"
+flags=${CEPH_FLAGS//@MARKER@/$M}; unset_flags=${CEPH_UNSET//@MARKER@/$M}
+mkdir -p "$T/cbin"
+cat > "$T/cbin/cephadm" <<'STUB'
+#!/usr/bin/env bash
+# cephadm shell -- ceph <args>; every call is recorded
+[ -z "${STUB_NO_ANSWER:-}" ] || exit 1
+echo "$*" >> "$CEPH_LOG"
+case "$4 $5" in
+  "pg stat") echo "${STUB_PGS:-139 pgs: 139 active+clean; 31 GiB data}" ;;
+  "fs ls") [ -z "${STUB_FS:-}" ] || echo "name: $STUB_FS, metadata pool: cephfs.meta, data pools: [cephfs.data ]" ;;
+esac
+exit 0
+STUB
+chmod +x "$T/cbin/cephadm"
+crun() { PATH="$T/cbin:$PATH" CEPH_LOG="$T/ceph-log" sh -c "$1" 2>&1; }
+
+rm -f "$M"; : > "$T/ceph-log"
+out=$(STUB_FS=cephfs crun "$flags"); rc=$?
+[ "$rc" -eq 0 ] && [[ $out == *"Ceph flags set"* ]]; ok "shutdown: a healthy cluster gets its flags set" $? "$out"
+sets=$(grep -c "ceph osd set " "$T/ceph-log"); [ "$sets" -eq 6 ] && grep -q "ceph osd set pause" "$T/ceph-log" && grep -q "ceph osd set noout" "$T/ceph-log"; ok "shutdown: all six flags are set, noout and pause among them" $? "$(cat "$T/ceph-log")"
+grep -q "ceph fs set cephfs down true" "$T/ceph-log"; ok "shutdown: a CephFS file system is set down" $? "$(cat "$T/ceph-log")"
+[ "$(cat "$M")" = "fs=cephfs " ]; ok "shutdown: the marker names the file system" $? "$(cat "$M" 2>&1)"
+
+rm -f "$M"; : > "$T/ceph-log"
+out=$(STUB_PGS="139 pgs: 100 active+clean, 39 peering; 31 GiB data" crun "$flags"); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"not active, so it is not stopped"* ]]; ok "shutdown: placement groups that are not active refuse the stop" $? "$out"
+! grep -q "ceph osd set" "$T/ceph-log" && [ ! -e "$M" ]; ok "shutdown: a refused stop sets no flag and leaves no marker" $? "$(cat "$T/ceph-log")"
+out=$(STUB_NO_ANSWER=1 crun "$flags"); rc=$?
+[ "$rc" -ne 0 ] && [[ $out == *"Ceph does not answer"* ]]; ok "shutdown: a cluster that does not answer is refused" $? "$out"
+
+printf 'fs=cephfs \n' > "$M"; : > "$T/ceph-log"
+out=$(crun "$unset_flags"); rc=$?
+[ "$rc" -eq 0 ] && [[ $out == *"CEPH-FLAGS cleared"* ]]; ok "startup: the flags are cleared when the marker is there" $? "$out"
+order=$(grep "ceph osd unset" "$T/ceph-log" | sed 's/.*unset //' | tr '\n' ' ')
+[ "$order" = "noout norecover norebalance nobackfill nodown pause " ]; ok "startup: the flags are unset in Ceph's documented order, pause last" $? "$order"
+grep -q "ceph fs set cephfs down false" "$T/ceph-log" && [ ! -e "$M" ]; ok "startup: the file system is brought up and the marker removed" $? "$(cat "$T/ceph-log")"
+: > "$T/ceph-log"
+out=$(crun "$unset_flags"); rc=$?
+[ "$rc" -eq 0 ] && [[ $out == *"CEPH-FLAGS none"* ]] && [ ! -s "$T/ceph-log" ]; ok "startup: with no marker nothing is unset (a flag set by hand stays)" $? "$out"
+[ "$(grep -h '^CEPH_MARKER=' "$repo/utils/prod-shutdown.sh")" = "$(grep -h '^CEPH_MARKER=' "$repo/utils/prod-startup.sh")" ]; ok "the shutdown and the startup name the same marker file" $?
+
+STUB_CALLS="$T/calls-ceph"; : > "$STUB_CALLS"
+out=$(PATH="$T/bin:$PATH" "$repo/utils/prod-shutdown.sh" --yes --poweroff --ceph 2>&1); rc=$?
+[ "$rc" -eq 0 ]; ok "shutdown --ceph --poweroff runs" $? "$out"
+flags_line=$(grep -n "Ceph flags set" "$STUB_CALLS" | head -1 | cut -d: -f1)
+t2=$(grep -n "ceph.target.*--nodes tst2" "$STUB_CALLS" | head -1 | cut -d: -f1)
+t1=$(grep -n "ceph.target.*--nodes tst1" "$STUB_CALLS" | head -1 | cut -d: -f1)
+t0=$(grep -n "ceph.target.*--nodes tst0" "$STUB_CALLS" | head -1 | cut -d: -f1)
+[ -n "$flags_line" ] && [ -n "$t2" ] && [ -n "$t1" ] && [ -n "$t0" ] && [ "$flags_line" -lt "$t2" ] && [ "$t2" -lt "$t1" ] && [ "$t1" -lt "$t0" ]; ok "shutdown --ceph: the flags first, then ceph.target on tst2, tst1 and the admin node tst0 last" $? "$flags_line $t2 $t1 $t0"
+mariadb_line=$(grep -n "mariadb.service" "$STUB_CALLS" | tail -1 | cut -d: -f1)
+[ -n "$mariadb_line" ] && [ "$mariadb_line" -lt "$flags_line" ]; ok "shutdown --ceph: Ceph is stopped after the prod services" $? "$mariadb_line $flags_line"
+order=$(grep "^shutdown" "$STUB_CALLS" | sed 's/.*--nodes \([a-z0-9]*\).*/\1/' | tr '\n' ' ')
+[ "$order" = "prod5 prod4 prod3 prod2 prod1 prod0 tst2 tst1 tst0 " ]; ok "shutdown --ceph --poweroff: the Ceph VMs are powered off after the prod VMs, the admin node last" $? "$order"
+STUB_CALLS="$T/calls-noceph"; : > "$STUB_CALLS"
+PATH="$T/bin:$PATH" "$repo/utils/prod-shutdown.sh" --yes --poweroff >/dev/null 2>&1
+! grep -q "ceph.target\|osd set\|--nodes tst" "$STUB_CALLS"; ok "shutdown without --ceph never touches the Ceph nodes" $? "$(grep 'ceph\|tst' "$STUB_CALLS")"
+dry=$("$repo/utils/prod-shutdown.sh" --ceph 2>&1); dry0=$("$repo/utils/prod-shutdown.sh" 2>&1)
+[[ $dry == *"stage: Ceph on tst0"* ]] && [[ $dry != *"stage: Ceph on tst2"*"stage: Ceph on tst0"*"stage: Ceph on tst1"* ]] && [[ $dry0 != *"Ceph on"* ]]; ok "the dry run lists the Ceph stages only with --ceph" $? "$dry"
 
 if [ "$fails" -eq 0 ]; then echo "test-prod-startup: all $passes checks passed"; else echo "test-prod-startup: $fails failed, $passes passed"; exit 1; fi

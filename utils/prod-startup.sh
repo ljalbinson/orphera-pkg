@@ -126,6 +126,20 @@ if echo "$states" | grep -qv active; then echo "CEPH-STATE $h pgs-not-active: $(
 echo "CEPH-STATE $h ok"'
 CEPH_SCRIPT=${CEPH_SCRIPT//@MONS@/$PROD_CEPH_MONS}
 
+# prod-shutdown.sh --ceph sets flags (noout, norecover, norebalance, nobackfill, nodown, pause) and sets any
+# CephFS file system down, and leaves a marker file naming them. They stay set across the power cycle: while
+# `pause` is set no client can read or write. Cleared here, once the cluster answers, and only when the marker
+# is there, so a noout that someone set by hand is not touched.
+CEPH_MARKER=/var/lib/orphera/prod-ceph-shutdown
+CEPH_UNSET='M=@MARKER@
+[ -f "$M" ] || { echo "CEPH-FLAGS none"; exit 0; }
+C="cephadm shell --"
+for f in noout norecover norebalance nobackfill nodown pause; do $C ceph osd unset $f || { echo "CEPH-FLAGS failed-unsetting-$f"; exit 1; }; done
+for f in $(sed -n "s/^fs=//p" "$M"); do $C ceph fs set $f down false || { echo "CEPH-FLAGS failed-on-file-system-$f"; exit 1; }; done
+rm -f "$M"
+echo "CEPH-FLAGS cleared"'
+CEPH_UNSET=${CEPH_UNSET//@MARKER@/$CEPH_MARKER}
+
 stage "Ceph ($PROD_CEPH_MONS: monitors in quorum, placement groups active)"
 if [ -n "$YES" ]; then
   orphera run true --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 30 >/dev/null 2>&1 \
@@ -140,6 +154,8 @@ if [ -n "$YES" ]; then
     [ "$SECONDS" -lt "$ceph_end" ] || die "Ceph is not ready after 15 minutes (last: $cur): Glance and Cinder cannot work without it. Look at it with: orphera run sh -c 'cephadm shell -- ceph -s' --nodes $PROD_CEPH_ADMIN_NODE"
     sleep 10
   done
+  out=$(orphera run sh -c "$CEPH_UNSET" --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 600 2>&1) || { printf '%s\n' "$out"; die "could not clear the Ceph flags that prod-shutdown.sh --ceph set (the marker $CEPH_MARKER on $PROD_CEPH_ADMIN_NODE is still there); no client can use Ceph while pause is set"; }
+  if grep -qE '^\[[a-z0-9]+\] CEPH-FLAGS cleared$' <<<"$out"; then log "Ceph: the flags set by prod-shutdown.sh --ceph are cleared"; fi
 fi
 
 # 3. Galera. The state script only looks; it never stops anything. One line per node:

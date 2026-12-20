@@ -107,8 +107,16 @@ the node). The order is the reverse of the build:
 11. Galera one node at a time: prod2, prod1, then prod0. prod0 stops last, holds the newest data, and its
     `grastate.dat` then says `safe_to_bootstrap: 1`; the script prints it.
 
-The lab, the Ceph pools and gs9 are not touched. With `--poweroff` the VMs stay defined on gs9 (compute first,
-then prod2, prod1, prod0).
+The lab, the Ceph pools and gs9 are not touched unless `--ceph` is given. With `--poweroff` the VMs stay defined on
+gs9 (compute first, then prod2, prod1, prod0).
+
+`--ceph` adds a last stage that stops the lab Ceph cluster (tst0, tst1, tst2) in the way Ceph's own documentation
+gives for a power-down. It is not the default, because that cluster serves the lab too (its Cinder and Glance, CephFS,
+the Kubernetes CSI); stop those first. The stage refuses unless every placement group is active, sets any CephFS file
+system down, sets the flags `noout`, `norecover`, `norebalance`, `nobackfill`, `nodown` and `pause`, writes a marker
+file (`/var/lib/orphera/prod-ceph-shutdown`) on the Ceph admin node, then stops `ceph.target` on tst2, tst1 and
+tst0 (the admin node last) and checks that no Ceph container is left. With `--poweroff` the three Ceph VMs are
+powered off after the prod VMs. A complete shutdown for a planned power-off is `--yes --poweroff --ceph`.
 
 ## Rotating a Galera secret
 
@@ -137,15 +145,17 @@ node, and the Designate zone that is not loaded). After a shutdown (or a power l
     utils/prod-startup.sh                                        # dry run
     utils/prod-startup.sh --yes [--start-vms] [--bootstrap <node>]
 
-The prod volumes and images are pools of the lab Ceph cluster (tst0, tst1, tst2), which `prod-shutdown.sh`
-does not stop, so it is normally still running. After a power loss, or when the lab was stopped too, it has to
+The prod volumes, images and backups are pools of the lab Ceph cluster (tst0, tst1, tst2), which `prod-shutdown.sh`
+stops only with `--ceph`, so it is normally still running. After a power loss, or when the lab was stopped too, it has to
 be up before Glance and Cinder can work. `--start-vms` does the first command for you (prod5 included), starts the Ceph VMs
 first, and waits for the agents. The stages, stopping at the first that fails:
 
 1. VMs started and the agent answering on each.
 2. **Ceph.** Waits up to 15 minutes until all three monitors are in quorum and every placement group is active
    (`HEALTH_WARN` is accepted). Without `--start-vms` it stops at once, naming the Ceph nodes, when the Ceph
-   admin node does not answer.
+   admin node does not answer. If `prod-shutdown.sh --ceph` stopped the cluster (its marker file is on the admin
+   node), the flags it set are cleared now, and the CephFS file systems brought up again; a flag you set by hand is
+   left alone, because without the marker nothing is unset.
 3. **Galera.** The bootstrap node is the one whose `grastate.dat` says `safe_to_bootstrap: 1` (prod0 after
    `prod-shutdown.sh`). The script refuses to guess when no node or several say so: then choose with
    `--bootstrap <node>`, the node with the newest data (highest `seqno`). A node that is up but in no cluster is
