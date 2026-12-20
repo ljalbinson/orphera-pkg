@@ -382,13 +382,34 @@ if __name__ == '__main__':
   def describe(target: Node): List[ApplyResource] =
     val python = pkg("python3-venv", updateCache = true)
     val etc = directory(etcDir, mode = "0750", owner = "root", group = "root")
-    val ca = file(caPath, caText, mode = "0644", owner = "root", group = "root").after(etc)
-    val env = secretFile(envPath, Secret(envText), mode = "0600", owner = "root", group = "root").after(etc)
+    val ca = file(caPath, caText, mode = "0644", owner = "root", group = "root")
+      .after(etc)
+    val env = secretFile(
+      envPath,
+      Secret(envText),
+      mode = "0600",
+      owner = "root",
+      group = "root"
+    ).after(etc)
     val baseDir = directory(base, mode = "0755", owner = "root", group = "root")
-    val stateDir = directory(state, mode = "0750", owner = "root", group = "root")
-    val workDir = directory(workspace, mode = "0750", owner = "root", group = "root").after(stateDir)
-    val confDir = directory(s"$workspace/etc", mode = "0750", owner = "root", group = "root").after(workDir)
-    val logDir = directory(s"$workspace/logs", mode = "0750", owner = "root", group = "root").after(workDir)
+    val stateDir =
+      directory(state, mode = "0750", owner = "root", group = "root")
+    val workDir =
+      directory(workspace, mode = "0750", owner = "root", group = "root").after(
+        stateDir
+      )
+    val confDir = directory(
+      s"$workspace/etc",
+      mode = "0750",
+      owner = "root",
+      group = "root"
+    ).after(workDir)
+    val logDir = directory(
+      s"$workspace/logs",
+      mode = "0750",
+      owner = "root",
+      group = "root"
+    ).after(workDir)
 
     val venvMade = command(
       s"the Python virtualenv $venv exists on ${target.name}",
@@ -412,8 +433,20 @@ if __name__ == '__main__':
       timeout = 900
     ).after(venvMade, constraintsFile)
 
-    val fixturesFile = file(fixturesPath, fixturesPython, mode = "0700", owner = "root", group = "root")
-    val wrapper = file(wrapperPath, wrapperText, mode = "0755", owner = "root", group = "root")
+    val fixturesFile = file(
+      fixturesPath,
+      fixturesPython,
+      mode = "0700",
+      owner = "root",
+      group = "root"
+    )
+    val wrapper = file(
+      wrapperPath,
+      wrapperText,
+      mode = "0755",
+      owner = "root",
+      group = "root"
+    )
     val fixtures = command(
       s"the quotas, flavors, images, network and configuration Tempest needs exist on ${target.name}",
       s"$fixturesPath ensure",
@@ -421,5 +454,20 @@ if __name__ == '__main__':
       timeout = 900
     ).after(installed, fixturesFile, env, ca, confDir, logDir)
 
-    List(python, etc, ca, env, baseDir, stateDir, workDir, confDir, logDir, venvMade, constraintsFile, installed, fixturesFile,
-      wrapper, fixtures)
+    List(
+      python,
+      etc,
+      ca,
+      env,
+      baseDir,
+      stateDir,
+      workDir,
+      confDir,
+      logDir,
+      venvMade,
+      constraintsFile,
+      installed,
+      fixturesFile,
+      wrapper,
+      fixtures
+    )
