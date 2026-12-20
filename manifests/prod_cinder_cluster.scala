@@ -196,6 +196,10 @@ object prod_cinder_cluster extends OrpheraApply:
       ("keystone_authtoken", "password", cinderPassword.reveal),
       ("keystone_authtoken", "cafile", "/etc/cinder/ssl/ca.crt"),
       ("keystone_authtoken", "memcached_servers", memcachedServers),
+      // cinder-api asks Nova (with the caller's token, through Keystone over https) before it deletes
+      // the attachment of an in-use volume. Without a CA here that call failed with CERTIFICATE_VERIFY_FAILED,
+      // cinder-api answered 500, and no volume could be detached (Tempest, 2026-12-20).
+      ("nova", "cafile", "/etc/cinder/ssl/ca.crt"),
       ("oslo_concurrency", "lock_path", "/var/lib/cinder/tmp"),
       ("oslo_messaging_rabbit", "rabbit_quorum_queue", "true"),
       (
