@@ -284,7 +284,7 @@ step_secrets() {
     log "Designate secrets: $dfound of 3 exist$([ "$dfound" -lt 3 ] && echo " (would run utils/prod-designate-secrets.sh)")"
     log "Octavia certificates: $ofound of 6 exist$([ "$ofound" -eq 0 ] && echo " (would run utils/prod-octavia-secrets.sh)")"
     log "object store certificate: $rfound of 2 exist$([ "$rfound" -eq 0 ] && echo " (would run utils/prod-rgw-secrets.sh)")"
-    for k in cinder glance; do have "prod/$k/ceph-key" && log "prod/$k/ceph-key exists" || log "would make prod/$k/ceph-key"; done
+    for k in cinder/ceph-key glance/ceph-key cinder/backup-ceph-key; do have "prod/$k" && log "prod/$k exists" || log "would make prod/$k"; done
     return 0
   fi
   for n in "${random[@]}"; do orphera secrets generate "$n" >/dev/null || die "could not make $n"; done
@@ -305,8 +305,8 @@ step_secrets() {
   elif [ "$rfound" -ne 2 ]; then
     die "only $rfound of the 2 prod/rgw certificate secrets exist: remove them both (orphera secrets rm prod/rgw/<name>) to make them again"
   fi
-  for k in cinder glance; do
-    have "prod/$k/ceph-key" || cephx_key | orphera secrets set "prod/$k/ceph-key" >/dev/null || die "could not make prod/$k/ceph-key"
+  for k in cinder/ceph-key glance/ceph-key cinder/backup-ceph-key; do
+    have "prod/$k" || cephx_key | orphera secrets set "prod/$k" >/dev/null || die "could not make prod/$k"
   done
   log "secrets: all present"
 }
@@ -314,12 +314,12 @@ step_secrets() {
 pools_exist() {
   local out
   out=$(orphera run sh -c "sudo cephadm shell -- ceph osd pool ls" --nodes "$PROD_CEPH_ADMIN_NODE" --timeout 120 2>&1)
-  contains "$PROD_CEPH_VOLUMES_POOL" "$out" && contains "$PROD_CEPH_IMAGES_POOL" "$out"
+  contains "$PROD_CEPH_VOLUMES_POOL" "$out" && contains "$PROD_CEPH_IMAGES_POOL" "$out" && contains "$PROD_CEPH_BACKUPS_POOL" "$out"
 }
 step_ceph() {
   apply prod_cinder_ceph.scala
   apply prod_glance_ceph.scala
-  check "the Ceph pools $PROD_CEPH_VOLUMES_POOL and $PROD_CEPH_IMAGES_POOL exist" pools_exist
+  check "the Ceph pools $PROD_CEPH_VOLUMES_POOL, $PROD_CEPH_IMAGES_POOL and $PROD_CEPH_BACKUPS_POOL exist" pools_exist
 }
 
 galera_full() {

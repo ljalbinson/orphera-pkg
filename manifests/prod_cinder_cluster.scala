@@ -14,6 +14,7 @@ import orphera.orchestrator.conf.*
 //   orphera secrets generate prod/cinder/service
 //   # a cephx key must be a valid key, not a random string:
 //   python3 -c 'import base64, os, struct, time; print(base64.b64encode(struct.pack("<HIIH", 1, int(time.time()), 0, 16) + os.urandom(16)).decode())' | orphera secrets set prod/cinder/ceph-key
+//   (the same, into prod/cinder/backup-ceph-key, for the backup user)
 //   orphera apply manifests/prod_cinder_database.scala     # the database and user (prod0)
 //   orphera apply manifests/prod_cinder_ceph.scala         # pool prod-volumes, client.prod-cinder (tst0)
 //   orphera apply manifests/prod_mariadb_haproxy_keepalived.scala    # the VIP's ports 8776 and 2379
@@ -24,7 +25,7 @@ import orphera.orchestrator.conf.*
 // prod Keystone, the lab Ceph cluster healthy, and the prod nodes able to reach the Ceph monitors.
 //
 // What differs from the single node:
-//   - cinder-api, cinder-scheduler and cinder-volume run on all three nodes. cinder-api's Apache
+//   - cinder-api, cinder-scheduler, cinder-volume and cinder-backup run on all three nodes. cinder-api's Apache
 //     listens on the node's own address, port 8776, so that haproxy can hold the VIP's port 8776
 //     on the same node.
 //   - cinder-volume runs active/active: the three services share the cluster name `prod` and take
@@ -36,6 +37,10 @@ import orphera.orchestrator.conf.*
 //     from the secret store; the messages go through the three RabbitMQ nodes (quorum queues).
 //   - The Ceph pool is `prod-volumes` and the cephx user `client.prod-cinder`, so the lab's own
 //     Cinder and this one cannot touch each other's volumes.
+//   - cinder-backup uses the Ceph driver: the backups go to the pool `prod-backups` as the cephx user
+//     `client.prod-cinder-backup` (prod_cinder_ceph.scala makes both). It reads and restores the volumes
+//     through the volume's own connection, so its container holds both keyrings. Like cinder-volume it
+//     runs active/active in the cluster `prod`, with its locks in etcd.
 object prod_cinder_cluster extends OrpheraApply:
   /** The prod cloud's names, addresses and ports: config/prod-site.env, which
     * utils/prod-*.sh read too.
@@ -49,6 +54,8 @@ object prod_cinder_cluster extends OrpheraApply:
     def rabbitUser: String = site.str("PROD_RABBIT_USER")
     def cephVolumesPool: String = site.str("PROD_CEPH_VOLUMES_POOL")
     def cephCinderUser: String = site.str("PROD_CEPH_CINDER_USER")
+    def cephBackupsPool: String = site.str("PROD_CEPH_BACKUPS_POOL")
+    def cephBackupUser: String = site.str("PROD_CEPH_BACKUP_USER")
     def rbdSecretUuid: String = site.str("PROD_RBD_SECRET_UUID")
     def cephMons: List[String] = site.words("PROD_CEPH_MONS")
     def mysqlPort: Int = port("PROD_PORT_MYSQL")
@@ -98,6 +105,7 @@ object prod_cinder_cluster extends OrpheraApply:
 
   // Keep in step with prod_cinder_ceph.scala.
   private val cephKey = Secrets.secret("prod/cinder/ceph-key")
+  private val backupKey = Secrets.secret("prod/cinder/backup-ceph-key")
   private val cephPool = ProdSite.cephVolumesPool
   private val cephMons = ProdSite.cephMons
   // The UUID of the libvirt secret that will hold this key on the prod compute nodes. Cinder
@@ -121,8 +129,8 @@ object prod_cinder_cluster extends OrpheraApply:
     )
     Secret(text)
 
-  // The containers as data (orchestrator/.../kolla/Container.scala). cinder-volume gets three
-  // extra capabilities for its privsep helper (see cinder_single_node.scala).
+  // The containers as data (orchestrator/.../kolla/Container.scala). cinder-volume and cinder-backup
+  // get three extra capabilities for their privsep helper (see cinder_single_node.scala).
   private def cinderContainer(
       service: String,
       capabilities: List[String] = Nil
@@ -142,12 +150,12 @@ object prod_cinder_cluster extends OrpheraApply:
       after = List("orphera-rabbitmq.service", "orphera-etcd.service")
     )
   private val serviceNames =
-    List("cinder-api", "cinder-scheduler", "cinder-volume")
+    List("cinder-api", "cinder-scheduler", "cinder-volume", "cinder-backup")
   private val cinderServices: List[Container] =
     serviceNames.map(n =>
       cinderContainer(
         n,
-        if n == "cinder-volume" then
+        if n == "cinder-volume" || n == "cinder-backup" then
           List("SYS_ADMIN", "NET_ADMIN", "DAC_READ_SEARCH")
         else Nil
       )
@@ -181,6 +189,16 @@ object prod_cinder_cluster extends OrpheraApply:
       ("DEFAULT", "transport_url", transportUrl),
       ("DEFAULT", "enabled_backends", "ceph"),
       ("DEFAULT", "cluster", clusterName),
+      // The backup service (cinder-backup, which is the only one that reads these): the Ceph driver,
+      // writing to its own pool as its own cephx user.
+      ("DEFAULT", "backup_driver", "cinder.backup.drivers.ceph.CephBackupDriver"),
+      ("DEFAULT", "backup_ceph_conf", "/etc/ceph/ceph.conf"),
+      ("DEFAULT", "backup_ceph_user", ProdSite.cephBackupUser),
+      ("DEFAULT", "backup_ceph_pool", ProdSite.cephBackupsPool),
+      ("DEFAULT", "backup_ceph_chunk_size", "134217728"),
+      ("DEFAULT", "backup_ceph_stripe_unit", "0"),
+      ("DEFAULT", "backup_ceph_stripe_count", "0"),
+      ("DEFAULT", "restore_discard_excess_bytes", "true"),
       (
         "database",
         "connection",
@@ -236,6 +254,11 @@ object prod_cinder_cluster extends OrpheraApply:
        |    key = ${cephKey.reveal}
        |""".stripMargin
 
+  private val backupKeyring =
+    s"""[client.${ProdSite.cephBackupUser}]
+       |    key = ${backupKey.reveal}
+       |""".stripMargin
+
   private val registryMirror =
     s"""[[registry]]
        |prefix = "quay.io"
@@ -256,6 +279,12 @@ object prod_cinder_cluster extends OrpheraApply:
        |""".stripMargin
   private val volumeConfigJson =
     s"""{"command": "cinder-volume --config-file /etc/cinder/cinder.conf", "config_files": [$commonFiles, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "cinder", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.${ProdSite.cephCinderUser}.keyring", "dest": "/etc/ceph/ceph.client.${ProdSite.cephCinderUser}.keyring", "owner": "cinder", "perm": "0600"}], $permissions}
+       |""".stripMargin
+
+  // The backup service holds both keyrings: its own, for the backups pool, and the volume user's, because
+  // it reads and restores the volumes through their RBD connection.
+  private val backupConfigJson =
+    s"""{"command": "cinder-backup --config-file /etc/cinder/cinder.conf", "config_files": [$commonFiles, {"source": "/var/lib/kolla/config_files/ceph.conf", "dest": "/etc/ceph/ceph.conf", "owner": "cinder", "perm": "0644"}, {"source": "/var/lib/kolla/config_files/ceph.client.${ProdSite.cephCinderUser}.keyring", "dest": "/etc/ceph/ceph.client.${ProdSite.cephCinderUser}.keyring", "owner": "cinder", "perm": "0600"}, {"source": "/var/lib/kolla/config_files/ceph.client.${ProdSite.cephBackupUser}.keyring", "dest": "/etc/ceph/ceph.client.${ProdSite.cephBackupUser}.keyring", "owner": "cinder", "perm": "0600"}], $permissions}
        |""".stripMargin
 
   // The API runs behind Apache + mod_wsgi; the WSGI script path and the Apache flavour are read
@@ -338,8 +367,8 @@ object prod_cinder_cluster extends OrpheraApply:
 
   // A short shell script, like orphera-glance-api: a token for admin from Keystone, then calls
   // to this node's Cinder API.
-  //   services        the Cinder services and their state; fails unless every scheduler and
-  //                   volume service of the three nodes is up
+  //   services        the Cinder services and their state; fails unless every scheduler,
+  //                   volume and backup service of the three nodes is up
   //   create          makes a 1 GB volume, waits until it is available, prints its id
   //   delete <id>     deletes it and waits until it is gone
   private def helper(ip: String): String =
@@ -360,7 +389,7 @@ object prod_cinder_cluster extends OrpheraApply:
        |    BODY=$$(get os-services) || { echo "os-services failed" >&2; exit 1; }
        |    LIST=$$(printf '%s' "$$BODY" | tr '{' '\\n' | grep '"binary"' | while read -r L; do echo "$$(val "$$L" binary) on $$(val "$$L" host): $$(val "$$L" state)"; done)
        |    echo "$$LIST"
-       |    [ "$$(echo "$$LIST" | grep -c 'cinder-scheduler.*: up')" -ge ${members.size} ] && [ "$$(echo "$$LIST" | grep -c 'cinder-volume.*: up')" -ge ${members.size} ]
+       |    [ "$$(echo "$$LIST" | grep -c 'cinder-scheduler.*: up')" -ge ${members.size} ] && [ "$$(echo "$$LIST" | grep -c 'cinder-volume.*: up')" -ge ${members.size} ] && [ "$$(echo "$$LIST" | grep -c 'cinder-backup.*: up')" -ge ${members.size} ]
        |    ;;
        |  create)
        |    R=$$(curl -sf -H "X-Auth-Token: $$TOKEN" -H 'Content-Type: application/json' -d '{"volume":{"size":1,"name":"orphera-prod-test"}}' "$$API/$$PID/volumes") || { echo "volume create failed" >&2; exit 1; }
@@ -394,7 +423,7 @@ object prod_cinder_cluster extends OrpheraApply:
   private val servicesUp = s"$helperPath services >/dev/null 2>&1"
   private val waitServicesUp =
     s"""for i in $$(seq 1 18); do $helperPath services && exit 0; sleep 5; done
-       |echo "a cinder-scheduler or cinder-volume never reported up - see 'journalctl -xeu orphera-cinder-volume' (RBD, etcd and ceph errors show there)" >&2
+       |echo "a cinder-scheduler, cinder-volume or cinder-backup never reported up - see 'journalctl -xeu orphera-cinder-volume' or orphera-cinder-backup (RBD, etcd and ceph errors show there)" >&2
        |exit 1""".stripMargin
 
   // One service: its resources (written before it starts), the ones that decide when it
@@ -464,6 +493,14 @@ object prod_cinder_cluster extends OrpheraApply:
             owner = "root",
             group = "root"
           ).after(dirRes).notifies(unitService)
+        case "cinder-backup" =>
+          file(
+            s"$dir/config.json",
+            backupConfigJson,
+            mode = "0644",
+            owner = "root",
+            group = "root"
+          ).after(dirRes).notifies(unitService)
         case _ =>
           file(
             s"$dir/config.json",
@@ -472,9 +509,10 @@ object prod_cinder_cluster extends OrpheraApply:
             owner = "root",
             group = "root"
           ).after(dirRes).notifies(unitService)
-      // The volume service also gets the Ceph client config and its keyring.
+      // The volume service also gets the Ceph client config and its keyring; the backup service
+      // those and the keyring of the backup user.
       val ceph: List[ApplyResource] =
-        if name == "cinder-volume" then
+        if name == "cinder-volume" || name == "cinder-backup" then
           List(
             file(
               s"$dir/ceph.conf",
@@ -490,6 +528,18 @@ object prod_cinder_cluster extends OrpheraApply:
               owner = "root",
               group = "root"
             ).after(dirRes).notifies(unitService)
+          ) ++ (
+            if name == "cinder-backup" then
+              List(
+                secretFile(
+                  s"$dir/ceph.client.${ProdSite.cephBackupUser}.keyring",
+                  Secret(backupKeyring), // the backup user's cephx key
+                  mode = "0640",
+                  owner = "root",
+                  group = "root"
+                ).after(dirRes).notifies(unitService)
+              )
+            else Nil
           )
         else Nil
       val unitFile = file(
@@ -554,7 +604,7 @@ object prod_cinder_cluster extends OrpheraApply:
       if target.name == initNode then
         List(
           command(
-            "the scheduler and volume services of all nodes report up through the API",
+            "the scheduler, volume and backup services of all nodes report up through the API",
             waitServicesUp,
             unless = servicesUp,
             timeout = 180

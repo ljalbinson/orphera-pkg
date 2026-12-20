@@ -68,7 +68,7 @@ case "$1" in
     case "$script" in
       *"virsh dominfo"*) vm=$(sed -n 's/.*dominfo \([a-z0-9]*\).*/\1/p' <<<"$script"); echo "[$node] Running: sh -c $script"; if grep -qx "$vm" "$STATE/defined"; then echo "[$node] ORPHERA-DEFINED"; else echo "[$node] ORPHERA-ABSENT"; fi ;;
       *wsrep_cluster_size*) echo "[$node] wsrep_cluster_size	3" ;;
-      *"ceph osd pool ls"*) printf '[%s] prod-volumes\n[%s] prod-images\n' "$node" "$node" ;;
+      *"ceph osd pool ls"*) printf '[%s] prod-volumes\n[%s] prod-images\n[%s] prod-backups\n' "$node" "$node" "$node" ;;
       *orphera-prod-rgw-api*) kind=${script##* }; if [ -n "${RGW_FAIL:-}" ]; then echo "[$node] exit=1 success=false"; else echo "[$node] ${kind%-cycle} cycle ok"; echo "[$node] exit=0 success=true"; fi ;;
       *) echo "[$node] exit=0 success=true" ;;
     esac ;;
