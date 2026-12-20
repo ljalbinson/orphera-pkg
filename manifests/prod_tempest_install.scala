@@ -144,8 +144,11 @@ def first(items, name):
 
 
 def quotas():
+    # The client names three of them differently from the table of the older client (secgroups, secgroup-rules).
+    alias = {'secgroups': 'security_groups', 'secgroup_rules': 'security_group_rules'}
     rows = osc('quota', 'show', PROJECT, '-f', 'json')
-    return {r['Resource']: r['Limit'] for r in rows}
+    names = [(r['Resource'].replace('-', '_'), r['Limit']) for r in rows]
+    return {alias.get(k, k): v for k, v in names}
 
 
 def flavor(name):
