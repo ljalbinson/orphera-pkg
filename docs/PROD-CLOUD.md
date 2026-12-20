@@ -83,6 +83,7 @@ a check can fail because its nodes do not exist; that is reported and the dry ru
   (`admin-openrc.sh`) sets the same variables: source one or the other, not both in the same shell.
 - Object storage (S3 and Swift): `https://prod.ljalbinson.com:8080`; how to use it is in
   [PROD-OBJECT-STORAGE.md](PROD-OBJECT-STORAGE.md).
+- Tempest (the OpenStack test suite) is on prod0: [PROD-TEMPEST.md](PROD-TEMPEST.md).
 
 ## Stopping the cloud
 

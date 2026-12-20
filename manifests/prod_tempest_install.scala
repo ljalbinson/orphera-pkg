@@ -17,13 +17,14 @@ import orphera.orchestrator.*
 //     the external network `provider`, and writes /var/lib/orphera-tempest/workspace/etc/tempest.conf and accounts.yaml from
 //     their ids. It is the only thing here that uses admin; Tempest itself runs as the user tempest.
 //   - /usr/local/sbin/orphera-tempest: runs the venv's `tempest` in the workspace; `smoke` is `tempest run --smoke
-//     --concurrency 1`, anything else goes to `tempest` as given (`orphera-tempest run --regex tempest.api.compute.servers`).
+//     --concurrency 1`, `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
+//     previous run; anything else goes to `tempest` as given (`orphera-tempest run --regex tempest.api.compute.servers`).
 //
 // A second run changes nothing. The script holds no password; they are in /etc/orphera-tempest/env (0600, root): the
 // admin password (secret prod/keystone/admin) and the tempest user's (prod/tempest/password).
 //
 // Not done here: validation over SSH (run_validation is false: it needs floating addresses reachable from prod0), the
-// Octavia, Designate, Magnum and Trove plugins, a way to run it on a schedule. Not compiled or run where this was written;
+// Octavia, Designate, Magnum and Trove plugins, a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
 // the fixtures script was run against a stand-in for the openstack client only.
 object prod_tempest_install extends OrpheraApply:
   /** The prod cloud's names, addresses and ports: config/prod-site.env. */
@@ -383,7 +384,12 @@ if __name__ == '__main__':
        |  top=$$($venv/bin/python -c 'import os, tempest; print(os.path.dirname(os.path.dirname(tempest.__file__)))') || exit 1
        |  printf '[DEFAULT]\\ntest_path=%s/tempest/test_discover\\ntop_dir=%s\\n' "$$top" "$$top" > .stestr.conf
        |fi
-       |if [ "$$1" = smoke ]; then shift; set -- run --smoke --concurrency 1 "$$@"; fi
+       |case "$$1" in
+       |  smoke) shift; set -- run --smoke --concurrency 1 "$$@" ;;
+       |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
+       |  last) exec $venv/bin/stestr last ;;
+       |  failing) exec $venv/bin/stestr failing --list ;;
+       |esac
        |exec $venv/bin/tempest "$$@"
        |""".stripMargin
 
