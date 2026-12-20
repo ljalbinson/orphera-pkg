@@ -187,25 +187,45 @@ def gather():
     return s
 
 
-def router_ok(s):
-    r = s['router']
-    if not r or not s['subnet']:
-        return False
-    gw = r.get('external_gateway_info')
-    if isinstance(gw, str):
-        gw = json.loads(gw) if gw else None
-    ports = r.get('interfaces_info') or []
-    if isinstance(ports, str):
-        ports = json.loads(ports) if ports else []
-    return bool(gw) and any(p.get('subnet_id') == ident(s['subnet']) for p in ports)
+def json_or_none(v):
+    if isinstance(v, str):
+        v = v.strip()
+        if not v or v == 'null' or v == 'None':
+            return None
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v
 
 
-def complete(s):
-    if any(s['quotas'].get(k) != v for k, v in QUOTAS.items()):
-        return False
-    if any(v is None for v in s['flavors'].values()) or any(v is None for v in s['images'].values()):
-        return False
-    return bool(s['net']) and bool(s['subnet']) and router_ok(s)
+def router_ports(sub_id):
+    rows = osc('port', 'list', '--router', ROUTER, '-f', 'json')
+    return any(sub_id in json.dumps(r.get('Fixed IP Addresses')) for r in rows or [])
+
+
+def router_gateway(s):
+    return bool(json_or_none(s['router'].get('external_gateway_info')))
+
+
+def missing(s):
+    # What is not as wanted, by name; empty when everything is there.
+    out = [k for k, v in QUOTAS.items() if s['quotas'].get(k) != v]
+    out = ['quota ' + k + ' is ' + str(s['quotas'].get(k)) for k in out]
+    out += ['flavor ' + n for n, v in s['flavors'].items() if v is None]
+    out += ['image ' + n for n, v in s['images'].items() if v is None]
+    if not s['net']:
+        out.append('network ' + NET)
+    if not s['subnet']:
+        out.append('subnet ' + SUBNET)
+    if not s['router']:
+        out.append('router ' + ROUTER)
+    else:
+        if not router_gateway(s):
+            out.append('the gateway of router ' + ROUTER)
+        if s['subnet'] and not router_ports(ident(s['subnet'])):
+            out.append('the interface of router ' + ROUTER + ' on ' + SUBNET)
+    return out
 
 
 def ident(o):
@@ -254,7 +274,7 @@ def write(path, text, mode):
 
 def check():
     s = gather()
-    if not complete(s):
+    if missing(s):
         sys.exit(1)
     conf, accounts = render(s)
     ok = read(CONF_DIR + '/tempest.conf') == conf and read(CONF_DIR + '/accounts.yaml') == accounts
@@ -298,10 +318,10 @@ def ensure():
         if s['flavors'][name] is None:
             osc('flavor', 'create', '--vcpus', '1', '--ram', str(ram), '--disk', str(disk), '--public', name, '-f', 'json')
             changed.append('flavor ' + name)
-    missing = [n for n in IMAGES if s['images'][n] is None]
-    if missing:
+    no_images = [n for n in IMAGES if s['images'][n] is None]
+    if no_images:
         path = download_cirros()
-        for n in missing:
+        for n in no_images:
             osc('image', 'create', '--file', path, '--disk-format', 'qcow2', '--container-format', 'bare',
                 '--public', n, '-f', 'json')
             changed.append('image ' + n)
@@ -315,19 +335,16 @@ def ensure():
         osc('router', 'create', '--project', PROJECT, ROUTER, '-f', 'json')
         changed.append('router ' + ROUTER)
     s = gather()
-    if not router_ok(s):
+    if s['router'] and not router_gateway(s):
         osc('router', 'set', '--external-gateway', EXTERNAL, ROUTER)
-        sub = ident(s['subnet'])
-        r = s['router']
-        ports = r.get('interfaces_info') or []
-        if isinstance(ports, str):
-            ports = json.loads(ports) if ports else []
-        if not any(p.get('subnet_id') == sub for p in ports):
-            osc('router', 'add', 'subnet', ROUTER, SUBNET)
-        changed.append('router connections')
+        changed.append('router gateway')
+    if s['router'] and s['subnet'] and not router_ports(ident(s['subnet'])):
+        osc('router', 'add', 'subnet', ROUTER, SUBNET)
+        changed.append('router interface')
     s = gather()
-    if not complete(s):
-        sys.stderr.write('something is still missing after making it\n')
+    left = missing(s)
+    if left:
+        sys.stderr.write('still missing after making it: %s\n' % '; '.join(left))
         sys.exit(1)
     conf, accounts = render(s)
     if read(CONF_DIR + '/tempest.conf') != conf:
