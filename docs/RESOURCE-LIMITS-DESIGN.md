@@ -125,6 +125,34 @@ check to read the resources of a description is possible later, since the descri
 
 Version gating follows `MinAgentForKerberos`: a policy with `limit` lines is placed only on agents that know them (`AccessPolicy.MinAgentForLimits`, 0.1.245 for Go and Scala). An older agent cannot parse the line and refuses every call, so `issue-policy` stops with a message before placing it.
 
+## L4 survey: the other apply kinds (proposal, not built)
+
+What each remaining kind can act on, what that reaches, and what I would add. "Built-in" means a refusal for any role
+without `all`, as L1 does for users; "limit" means a new kind of `limits:` list, as L3 does for packages.
+
+| Operation | Acts on | What a role can reach today | Proposal |
+|---|---|---|---|
+| `apply-database` | databases, the user of a database, global-privilege SQL users | `EnsureDatabases` gives the named user all privileges on each database named, and `DropDatabases` drops any: `mysql` is a name it accepts. `EnsureSqlUser` sets a password for any user at any host: `root` at `localhost` is a name it accepts. Either is root on the database server, and with it every service's data. | Built-in: refuse the system databases (`mysql`, `sys`, `performance_schema`, `information_schema`) and the users `root`, `mariadb.sys` and `mysql`. Limit: `databases`, `sqlusers`. |
+| `apply-containers` | containers to remove, images to remove or pull | `PullImage` takes any reference on any registry, and an image the node pulls runs as root when a container uses it; `RemoveContainer` removes any container, `mariadb` and `rabbitmq` included. | Limit: `containers` (names), `images` (references; a trailing `*` makes a registry or repository prefix, `quay.io/openstack.kolla/*`). No built-in. |
+| `apply-rabbit` | a vhost and its user | Makes any vhost and any user with full permissions on it, with a password the caller gives; the broker's `guest` is a name it accepts. | Limit: `vhosts`, `rabbitusers`. Built-in: refuse the user `guest`. |
+| `apply-keystone` | a service user, its project, roles, services and endpoints, a domain | `Ensure` sets the password of the named user again each time and gives it the admin role in its project: with the name `admin` that is the cloud's administrator. `Remove` deletes a user, services, or a whole domain. The request carries the Keystone admin password, so the caller must hold it. | Built-in: refuse the user `admin` and the project `admin`. Limit: `keystoneusers`, `services` (service types). |
+| `apply-openstack` | flavors, key pairs, networks, security groups, images | Any flavor id and name, any network or group; images only from files under the role's `paths`. Needs the Keystone admin password in the request. | Limit: `flavors`, `networks`, `securitygroups`, `images` (names). Lower value: what each does is fixed and cloud-level. |
+| `apply-ironic` | nodes of a standalone Ironic | Any node name; `deploy` takes any `image_url` and any `configdrive` (code that runs as root on the deployed machine). | Limit: `ironicnodes`, `imageurls` (prefixes). Lower value, and the Go agent only. |
+
+What I would build first, in order, each its own branch, version bump and lab test, as L1 and L2/L3 were:
+
+1. **Database** (built-in refusals and the two limits): the only kind where one name, `mysql` or `root`, gives root on the
+   server, and the cheapest to protect.
+2. **Containers** (`containers` and `images`): stops a role pulling an arbitrary image and removing the database or
+   broker container.
+3. **RabbitMQ** (`vhosts`, `rabbitusers`, no `guest`).
+4. **Keystone, OpenStack, Ironic**: only when a role that holds those operations without `all` exists. Today none does,
+   and each needs the cloud's admin password in the request, which is a barrier of its own.
+
+Open points for L4: whether limits on `keystoneusers` and the OpenStack names are worth their parser and test cost before such a
+role exists (I would leave them out), and whether the built-in database and Keystone lists belong in the agent as for
+groups in L1 (I would put them there: they are the same in both agents and no site will want a role to touch `mysql`).
+
 ## Tests
 
 - Go and Scala, one shared case table: the built-in list, uid 0 in each of its spellings (`0`, `00`), a group list with
