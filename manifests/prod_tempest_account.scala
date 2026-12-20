@@ -178,7 +178,8 @@ if __name__ == '__main__':
       .replace("@@ROLE@@", pyString(roleName))
 
   def describe(target: Node): List[ApplyResource] =
-    val configDir = directory(dir, mode = "0750", owner = "root", group = "root")
+    val configDir =
+      directory(dir, mode = "0750", owner = "root", group = "root")
     val ca = file(caPath, caText, mode = "0644", owner = "root", group = "root")
       .after(configDir)
     val helperFile = secretFile(

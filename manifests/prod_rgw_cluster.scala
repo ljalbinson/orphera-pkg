@@ -146,7 +146,8 @@ object prod_rgw_cluster extends OrpheraApply:
   private val stateDir = "/var/lib/orphera"
   private val helperPath = "/usr/local/sbin/orphera-prod-rgw-api"
 
-  private val hostPackages = List("openssl", "curl", "ca-certificates", "python3")
+  private val hostPackages =
+    List("openssl", "curl", "ca-certificates", "python3")
 
   // ---- the realm, zonegroup and zone ----
 
@@ -224,7 +225,9 @@ object prod_rgw_cluster extends OrpheraApply:
        |for h in $$LIST; do
        |  cephadm shell -- ceph orch host label add "$$h" $label
        |done
-       |echo "label $label on ${rgwNodes.map(_._1).mkString(", ")}"""".stripMargin
+       |echo "label $label on ${rgwNodes
+        .map(_._1)
+        .mkString(", ")}"""".stripMargin
 
   // ---- the certificate ----
 
