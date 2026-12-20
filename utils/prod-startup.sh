@@ -26,7 +26,7 @@
 #   4. haproxy and keepalived (the VIP 10.10.1.10)
 #   5. etcd, memcached, RabbitMQ (all three nodes together: each waits for the others)
 #   6. Keystone, Placement, Glance
-#   7. Cinder: api, scheduler, volume
+#   7. Cinder: api, scheduler, volume, backup
 #   8. Neutron: server, then the Open vSwitch, dhcp and l3 agents
 #   9. Nova: conductor, scheduler, api, novncproxy
 #  10. compute: the Open vSwitch agent, then nova-compute (prod3, prod4)
@@ -227,7 +227,7 @@ fi
 start_units "$CONTROL" "haproxy and keepalived" haproxy.service keepalived.service
 start_units "$CONTROL" "etcd, memcached, RabbitMQ" orphera-etcd.service orphera-memcached.service orphera-rabbitmq.service
 start_units "$CONTROL" "Keystone, Placement, Glance" orphera-keystone.service orphera-placement-api.service orphera-glance-api.service
-start_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-scheduler.service orphera-cinder-volume.service
+start_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-scheduler.service orphera-cinder-volume.service orphera-cinder-backup.service
 start_units "$CONTROL" "Neutron" orphera-neutron-server.service orphera-neutron-openvswitch-agent.service orphera-neutron-dhcp-agent.service orphera-neutron-l3-agent.service
 start_units "$CONTROL" "Nova" orphera-nova-conductor.service orphera-nova-scheduler.service orphera-nova-api.service orphera-nova-novncproxy.service
 start_units "$CONTROL" "Designate" orphera-designate-backend-bind9.service orphera-designate-central.service orphera-designate-mdns.service orphera-designate-api.service orphera-designate-producer.service orphera-designate-worker.service

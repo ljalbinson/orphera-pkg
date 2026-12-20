@@ -154,7 +154,7 @@ first, and waits for the agents. The stages, stopping at the first that fails:
 4. haproxy and keepalived (the VIP).
 5. etcd, memcached, RabbitMQ (all three together; each waits for the others).
 6. Keystone, Placement, Glance.
-7. Cinder (api, scheduler, volume).
+7. Cinder (api, scheduler, volume, backup).
 8. Neutron (server, then the Open vSwitch, dhcp and l3 agents).
 9. Nova (conductor, scheduler, api, novncproxy).
 10. Designate.

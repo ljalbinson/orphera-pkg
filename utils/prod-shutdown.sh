@@ -22,7 +22,8 @@
 #   2. compute: nova-compute, then the Neutron Open vSwitch agent (prod3, prod4)
 #   3. Nova: api, novncproxy, scheduler, conductor (prod0-prod2)
 #   4. Neutron: server, then the l3, dhcp and Open vSwitch agents
-#   5. Cinder: api, scheduler, volume (volume still needs etcd for its locks, so it goes before etcd)
+#   5. Cinder: api, scheduler, backup, volume (backup before volume, which it reads through; both still need etcd
+#      for their locks, so they go before etcd)
 #   6. Glance, Placement, Keystone
 #   7. etcd, memcached, RabbitMQ
 #   8. haproxy and keepalived, so the VIP (10.10.1.10) is gone before the database is
@@ -131,7 +132,7 @@ stop_units "$CONTROL" "Horizon, Skyline" orphera-skyline.service orphera-horizon
 stop_units "$COMPUTE" "compute services" orphera-nova-compute.service orphera-neutron-openvswitch-agent.service
 stop_units "$CONTROL" "Nova" orphera-nova-api.service orphera-nova-novncproxy.service orphera-nova-scheduler.service orphera-nova-conductor.service
 stop_units "$CONTROL" "Neutron" orphera-neutron-server.service orphera-neutron-l3-agent.service orphera-neutron-dhcp-agent.service orphera-neutron-openvswitch-agent.service
-stop_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-scheduler.service orphera-cinder-volume.service
+stop_units "$CONTROL" "Cinder" orphera-cinder-api.service orphera-cinder-scheduler.service orphera-cinder-backup.service orphera-cinder-volume.service
 stop_units "$CONTROL" "Designate" orphera-designate-worker.service orphera-designate-producer.service orphera-designate-api.service orphera-designate-mdns.service orphera-designate-central.service orphera-designate-backend-bind9.service
 stop_units "$CONTROL" "Glance, Placement, Keystone" orphera-glance-api.service orphera-placement-api.service orphera-keystone.service
 stop_units "$CONTROL" "etcd, memcached, RabbitMQ" orphera-etcd.service orphera-memcached.service orphera-rabbitmq.service
