@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are written together, since a limit that is parsed but not enforced would give a false sense of safety; they are not yet compiled or run on the lab (`manifests/test_name_limits.sh`). L4 is not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
