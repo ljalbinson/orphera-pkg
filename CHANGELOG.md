@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `utils/ilo.py`: `cert` (shows the iLO's HTTPS certificate), `csr` (the iLO makes a key and a signing request, written to `<name>.csr`) and `install-cert --cert FILE` (imports the signed certificate; the iLO restarts its management processor, the server is not touched); Redfish and the older HP REST API; `ILO_CACERT` as the environment form of `--cacert`. Tests in `utils/test-ilo.py` against the mock iLO.
-- `utils/ilo-cert.sh ILO-NAME`: gives an iLO a certificate signed by the FreeIPA CA in one run (request, signing on ipa0 with `ipa cert-request --principal host/<name>`, install, check against the CA certificate). Tests in `utils/test-ilo-cert.sh` (in `make check-ilo`).
+- `utils/ilo-cert.sh ILO-NAME`: gives an iLO a certificate signed by the FreeIPA CA in one run (request, signing on ipa0 with `ipa cert-request --principal host/<name>`, install, check against the CA certificate). Tests in `utils/test-ilo-cert.sh` (in `make check-ilo`). The final check is retried for two minutes: right after the import the iLO still serves its old certificate for a short while.
 
 ### Documentation
 - `docs/ILO-CERTIFICATES.md`: iLO certificates from FreeIPA: what has to exist first (DNS name, secret), the one-command run, the steps by hand, renewal, and what to do when a step fails.

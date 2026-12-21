@@ -117,5 +117,13 @@ log "3/4 installing it in $NAME; the iLO restarts its management processor"
 python3 "$ILO_PY" install-cert "$NAME" ${USER_OPT[@]+"${USER_OPT[@]}"} --cert "$PEM" --insecure ${YES:+"$YES"} || die "the certificate was not installed (it is in $PEM)"
 
 log "4/4 checking that $NAME answers with a certificate the FreeIPA CA signed"
-python3 "$ILO_PY" status "$NAME" ${USER_OPT[@]+"${USER_OPT[@]}"} --cacert "$CA" || die "the iLO does not verify against $CA; wait a minute and run: python3 $ILO_PY status $NAME --cacert $CA"
+# The iLO's API shows the new certificate a little before its web server serves it, and the old one has a short
+# key that OpenSSL refuses first ("key too weak"): try for up to two minutes.
+verified=""
+for _ in $(seq 1 "${ILO_CERT_TRIES:-12}"); do
+  if res=$(python3 "$ILO_PY" status "$NAME" ${USER_OPT[@]+"${USER_OPT[@]}"} --cacert "$CA" 2>&1); then verified=1; echo "$res"; break; fi
+  sleep "${ILO_CERT_SLEEP:-10}"
+done
+[ -n "$verified" ] || die "the iLO does not verify against $CA after two minutes: $res
+ilo-cert: to look at what it serves: openssl s_client -connect $NAME:443 -CAfile $CA -verify_return_error </dev/null"
 log "done. Use the CA certificate from now on: ILO_CACERT=$CA, or --cacert $CA, instead of --insecure"

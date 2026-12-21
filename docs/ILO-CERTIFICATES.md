@@ -72,7 +72,7 @@ already has the host entry and just signs again.
 | `no certificate request after N s` | The iLO is still generating the key. Run `ilo.py cert` and try again with `--timeout 600`. |
 | `FreeIPA refused: cert-request: ... Insufficient access` | The CN of the request is not the host's name, or the host has a CA ACL that excludes the profile. Check `ipa host-show <name>` and `ipa caacl-find`. |
 | `FreeIPA refused: kinit admin was refused` | The secret `ipa/admin` does not hold the administrator's current password. |
-| `the iLO does not verify against ipa-ca.crt` | The iLO is still restarting (wait a minute and run the `status` command printed), or the name used does not resolve to this iLO. |
+| `the iLO does not verify against ipa-ca.crt` | The script already tried for two minutes. `certificate is not trusted (EE certificate key too weak)` means the iLO still serves its old self-signed certificate (1024-bit key); wait and run `ilo.py status <name> --cacert ilo-certs/ipa-ca.crt`. Otherwise the name does not resolve to this iLO, or `openssl s_client -connect <name>:443 -CAfile ilo-certs/ipa-ca.crt` shows where verification stops. |
 
 Not tested on a real iLO yet: the tests run against a mock of the `HttpsCert` resource written from HPE's API description.
 Run `utils/ilo-cert.sh <name> --dry-run` first, then the real run on one iLO that is not in use.

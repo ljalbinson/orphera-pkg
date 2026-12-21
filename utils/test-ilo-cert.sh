@@ -16,6 +16,7 @@ fails=0 passes=0
 ok() { if [ "$2" -eq 0 ]; then passes=$((passes + 1)); [ -z "${CHECK_VERBOSE:-}" ] || echo "PASS: $1"; else fails=$((fails + 1)); echo "FAIL: $1 ${3:-}"; fi; }
 
 mkdir -p "$T/bin" "$T/cfg"
+export ILO_CERT_SLEEP=0 ILO_CERT_TRIES=4
 export CALLS="$T/calls" ORPHERA_CONFIG_DIR="$T/cfg" IPA_SITE="$T/cfg/none.env"
 
 # stand-in for utils/ilo.py: csr writes a request, the others log
@@ -32,6 +33,13 @@ if a[0] == "csr":
 if a[0] == "install-cert":
     print(a[1] + ": certificate sent")
 if a[0] == "status":
+    n = os.environ.get("STATUS_FAILS")
+    if n:
+        f = os.environ["CALLS"] + ".n"
+        k = int(open(f).read()) if os.path.exists(f) else 0
+        open(f, "w").write(str(k + 1))
+        if k < int(n):
+            sys.stderr.write("FAIL  stand-in: EE certificate key too weak\n"); sys.exit(1)
     print(a[1] + ": On")
 STUB
 # stand-in for orphera: secrets get, and run (the script it is given is kept and its markers are played back)
@@ -50,7 +58,7 @@ esac
 STUB
 chmod +x "$T/bin/orphera" "$T/ilo.py"
 export SCRIPT_SEEN="$T/script"
-run() { : > "$CALLS"; rm -rf "$T/out"; PATH="$T/bin:$PATH" ILO_CERT_ILO="$T/ilo.py" "$repo/utils/ilo-cert.sh" "$@" 2>&1; }
+run() { : > "$CALLS"; rm -f "$CALLS.n"; rm -rf "$T/out"; PATH="$T/bin:$PATH" ILO_CERT_ILO="$T/ilo.py" "$repo/utils/ilo-cert.sh" "$@" 2>&1; }
 
 out=$(run ilo-gs1.example.com --dry-run --out-dir "$T/out"); rc=$?
 [ "$rc" -eq 0 ] && [ ! -s "$CALLS" ] && [ ! -e "$T/out" ]; ok "--dry-run lists the steps and does nothing" $? "$out"
@@ -76,6 +84,11 @@ out=$(run ilo-gs1.example.com --out-dir "$T/out"); rc=$?
 grep -q "^ilo.py install-cert .*--insecure$" "$CALLS"; ok "without --yes install-cert is called without it (the iLO script asks)" $? "$(cat "$CALLS")"
 out=$(run ilo-gs1.example.com --yes --user admin2 --out-dir "$T/out")
 grep -q "^ilo.py csr ilo-gs1.example.com --user admin2 " "$CALLS" && grep -q "^ilo.py install-cert ilo-gs1.example.com --user admin2 " "$CALLS"; ok "--user goes to every ilo.py call" $? "$(cat "$CALLS")"
+
+out=$(STATUS_FAILS=2 run ilo-gs1.example.com --yes --out-dir "$T/out"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(grep -c '^ilo.py status' "$CALLS")" -eq 3 ]; ok "the check is retried while the iLO still serves its old certificate (two failures, then ok)" $? "$out"
+out=$(STATUS_FAILS=99 run ilo-gs1.example.com --yes --out-dir "$T/out"); rc=$?
+[ "$rc" -eq 1 ] && [ "$(grep -c '^ilo.py status' "$CALLS")" -eq 4 ] && [[ $out == *"does not verify"*"key too weak"*"s_client"* ]]; ok "a check that never passes fails after the tries, with the last message and the s_client command" $? "$out"
 
 # failures: each stops before the iLO is touched, and says why
 out=$(run ilo-gs1 --yes --out-dir "$T/out"); rc=$?
