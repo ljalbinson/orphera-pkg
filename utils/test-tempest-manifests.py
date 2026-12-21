@@ -37,7 +37,8 @@ def embedded(path, name):
 
 # ---------------------------------------------------------------- the Keystone helper
 src = embedded("prod_tempest_account.scala", "helperPython")
-accounts = re.search(r"\.replace\(\s*\"@@ACCOUNTS@@\",\s*accounts\.map", open(root + "/manifests/prod_tempest_account.scala").read())
+scala = open(root + "/manifests/prod_tempest_account.scala").read()
+accounts = re.search(r"\.replace\(\s*\"@@ACCOUNTS@@\",\s*accounts\s*\.map", scala)  # whatever layout scalafmt gives it
 check("the Scala fills @@ACCOUNTS@@ from its list of accounts", accounts is not None)
 for k, v in {"@@KS@@": "'https://ks/v3'", "@@CA@@": "'/nonexistent'", "@@ADMINPW@@": "'adminpw'", "@@USERPW@@": "'userpw'",
              "@@ROLE@@": "'member'", "@@ACCOUNTS@@": "[('tempest', 'tempest'), ('tempest-alt', 'tempest-alt')]"}.items():
