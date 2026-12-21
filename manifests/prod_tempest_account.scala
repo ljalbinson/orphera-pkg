@@ -55,7 +55,8 @@ object prod_tempest_account extends OrpheraApply:
   private val present = s"$helperPath check >/dev/null 2>&1"
 
   // (project, user): one pair each, the user named like its project
-  private val accounts = List("tempest" -> "tempest", "tempest-alt" -> "tempest-alt")
+  private val accounts =
+    List("tempest" -> "tempest", "tempest-alt" -> "tempest-alt")
   private val projectList = accounts.map(_._1).mkString(", ")
   private val roleName = "member"
 
@@ -185,7 +186,9 @@ if __name__ == '__main__':
       .replace("@@ADMINPW@@", pyString(adminPassword.reveal))
       .replace(
         "@@ACCOUNTS@@",
-        accounts.map((p, u) => s"(${pyString(p)}, ${pyString(u)})").mkString("[", ", ", "]")
+        accounts
+          .map((p, u) => s"(${pyString(p)}, ${pyString(u)})")
+          .mkString("[", ", ", "]")
       )
       .replace("@@USERPW@@", pyString(tempestPassword.reveal))
       .replace("@@ROLE@@", pyString(roleName))
