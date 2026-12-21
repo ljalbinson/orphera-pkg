@@ -5,8 +5,15 @@ servers, networks, volumes and images and deleting them again. This page says wh
 cloud, how to run it, how to read the result, and what each skipped test means. The core services (Keystone, Glance,
 Nova, Neutron, Cinder) are covered; the Octavia, Designate, Magnum and Trove plugins are not set up yet.
 
-What was run: on 2026-12-20, `orphera-tempest smoke` on prod0 passed (81 tests, 57 passed, 24 skipped, 0 failed, about
-5 minutes). The `full` run, `last` and `failing` described below had not been run when this was written.
+What was run on prod0:
+
+- 2026-12-20, `smoke`: 81 tests, 57 passed, 24 skipped, 0 failed, about 5 minutes.
+- 2026-12-20, `full`: 679 tests in 10,755 s (about three hours): 425 passed, 209 skipped, 45 failed. The failures were
+  the cloud's, not the tests': see *What the first full run found*.
+- 2026-12-20, a re-run of the failed groups after the first fixes: 310 tests, 215 passed, 81 skipped, 14 failed. The
+  14 were the backup service that did not exist, a Glance import fault and two test-setup limits; those are fixed
+  or explained below.
+- The result of a `full` run after all of these fixes is not in this page yet.
 
 ## What is where
 
@@ -71,13 +78,41 @@ so that it survives a closed terminal, and look at it later:
         /usr/local/sbin/orphera-tempest full
     orphera run --nodes prod0 -- sh -c 'systemctl is-active orphera-tempest-full; tail -n 3 /var/lib/orphera-tempest/full.log'
 
-It makes load on the cloud (servers, volumes and networks are created and deleted), so run it when nobody else
-needs the cloud. Anything else goes to `tempest` as it is given, for example one group of tests:
+The log is opened in append mode: give each run a log of its own (`full2.log`, ...), or the Totals of an earlier run
+stay in the file. It makes load on the cloud (servers, volumes and networks are created and deleted), so run it when
+nobody else needs the cloud. Anything else goes to `tempest` as it is given, for example one group of tests:
 
     orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest run --concurrency 1 \
         --regex tempest.api.compute.servers.test_create_server
 
 `orphera-tempest run --help` shows the other options.
+
+## Before a full run
+
+A run that starts on a cloud with a broken service, or with the last run's leftovers, fails for reasons that have
+nothing to do with the tests: a project that still holds ten volumes gives `OverLimit` on the first volume test. So
+look first (read-only; `orphera run` stops after 60 s unless `--timeout` says otherwise):
+
+    orphera run --nodes prod0 --timeout 120 -- sh -c 'set -a; . /etc/orphera-tempest/env; set +a; \
+      O=/opt/orphera-tempest/venv/bin/openstack; \
+      systemctl is-active orphera-tempest-full orphera-tempest-rerun; \
+      $O compute service list -c Binary -c Host -c Status -c State; \
+      $O volume service list -c Binary -c Host -c Status -c State; \
+      $O network agent list -c Binary -c Host -c Alive -c State; \
+      $O server list --project tempest -c ID -c Status; $O volume list --project tempest -c ID -c Status; \
+      $O volume snapshot list --project tempest -c ID -c Status; $O volume backup list -c ID -c Status; \
+      $O image list -c Name -c Status'
+
+Go on only if:
+
+- both units say `inactive` (a second run at the same time shares the one account and breaks both);
+- every service and agent is `up` (`:-)` for the network agents): three `nova-scheduler` and `nova-conductor`, `nova-compute`
+  on prod3 and prod4, three `cinder-scheduler`, three `cinder-volume`, three `cinder-backup`, and the Neutron agents;
+- the lists for the project `tempest` (servers, volumes, snapshots, backups) are empty;
+- no image named `tempest-test-...` is left in `queued` status. A failed import test leaves one; delete it with
+  `openstack image delete <name>`.
+
+If the project is not empty, see *Resources left behind* below.
 
 ## Reading the result
 
@@ -106,6 +141,38 @@ A skip is not a failure; each says why in its line (`SKIPPED: ...`). The 24 in t
 | `... skipped as swift is not available` | `swift = false` in the configuration. The object store (`PROD-OBJECT-STORAGE.md`) is tested by `manifests/test_rgw.sh`. |
 | `Horizon support is required` | `horizon = false`. |
 
+## What the first full run found
+
+The first `full` run (2026-12-20) failed 45 tests. They were 36 volume tests and a handful of others, and nearly all
+had a cause in the cloud. In the order they were found:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Volume tests fail with `OverLimit`; `openstack volume list --project tempest` shows ten volumes, most in `detaching`, and a server still `ACTIVE` | Detaching a volume from a running server never finished, so every volume test leaked a volume until the quota of 10 was used | the next two rows |
+| Nova's log: `DELETE /v3/attachments/<id>` to Cinder returns HTTP 500; the Cinder API log: `SSLError ... CERTIFICATE_VERIFY_FAILED: self-signed` calling `https://prod.ljalbinson.com:5000` | Before it deletes the attachment of an in-use volume, cinder-api asks Nova, with the caller's token and through Keystone, which is on https with the cloud's own CA. `cinder.conf` had no `[nova]` section and no CA | `[nova] cafile = /etc/cinder/ssl/ca.crt` in `manifests/prod_cinder_cluster.scala` (merged) |
+| After that, the volume still stays in `detaching`; the Cinder API log: `ConflictNovaUsingAttachment: Detach volume from instance ... using the Compute API` (HTTP 409) | When the attachment belongs to a server, Cinder lets only Nova remove it, and recognises Nova by a service token whose user has the role `service`. Nova sent the token (`[service_user] send_service_user_token = true`), but the Keystone user `nova` had only `admin` in the project `service` | the user `nova` needs the role `service` in the project `service`; see the warning below |
+| `InvalidCredentials: No credentials matching role: reader, scope: project specified in the accounts file` (`ServersTestJSON` setUpClass) | Tempest picks the account by role, and `accounts.yaml` listed none | `roles: member, reader` for the account in `manifests/prod_tempest_install.scala` (merged) |
+| The five backup tests fail: `backup ... failed to build and is in ERROR status`, `Service cinder-backup could not be found` | the cloud had no backup service | `cinder-backup` (Ceph driver, pool `prod-backups`, cephx user `client.prod-cinder-backup`) on prod0 to prod2, in `manifests/prod_cinder_cluster.scala` and `manifests/prod_cinder_ceph.scala` (merged and applied). The pool and user are made on the Ceph node, from the secret `prod/cinder/backup-ceph-key` |
+| Snapshot tests fail: `Invalid snapshot: Snapshot status must be available or error` and a 500 with `'NoneType' object has no attribute 'startswith'` in `_create_snapshot_in_db_validate` | fallout of the failed backups: a snapshot stuck in `backing-up` and a volume whose status was null (`openstack volume list` shows `None`) | see *Resources left behind*; not a separate fault |
+| `test_image_glance_direct_import`: `Image ... failed to import on stores: ceph`; Glance log: `FileNotFoundError: ... /var/lib/glance/os_glance_staging_store/<id>` | `glance-direct` stages the image on the disk of the node that took the upload; the import call came through the VIP to another node, which had no file | `worker_self_reference_url = http://<node ip>:9292` in `manifests/prod_glance_cluster.scala` (merged), so the nodes pass the import on to the node that holds the file |
+
+**Warning: the role `service` for the user `nova` is not in the manifests.** It was granted by hand on the live cloud:
+
+    openstack role add --user nova --user-domain Default --project service --project-domain Default service
+
+The Nova registration in `manifests/prod_nova_cluster.scala` creates the user with `admin` only, so a cloud built
+again from the manifests has the detach fault again until this is run. The fix belongs in the Keystone registration
+(`keystoneEntries` and the Keystone agent: a role that is listed there is created, but not yet granted to the user).
+
+Failures that are expected on this cloud and are not faults:
+
+- `QuotasTestJSON.test_compare_tenant_quotas_with_default_quotas`: it compares the project's quotas with the cloud's
+  defaults, and the fixtures script sets quotas of its own.
+- `ServerActionsTestJSON.test_rebuild_server`: `KeyError: 'floating_ip'` inside Tempest. With `run_validation = false` it
+  creates no validation resources, and this test uses them anyway. It needs the validation setup (*Not covered yet*).
+- `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url`: Glance answers 400 `URI for web-download does
+  not pass filtering` where the test expects the import to be accepted and fail later. Not investigated further.
+
 ## When something fails
 
 - **`EndpointNotFound ... No matching service found in the catalog`**: Tempest looks for a service type that the
@@ -115,9 +182,16 @@ A skip is not a failure; each says why in its line (`SKIPPED: ...`). The 24 in t
   must say the cloud does not have it. The fixtures script already sets `api_extensions` from what Neutron reports.
 - **Quota errors** (`... exceeded`): raise the number in `QUOTAS` at the top of the script in
   `manifests/prod_tempest_install.scala`, and apply again.
-- **Resources left behind** by a run that was interrupted: they belong to the project `tempest`, so `openstack server
-  list --project tempest`, `openstack volume list --project tempest` and the same for networks, as admin
-  (`utils/prod-openrc.sh`), show them. Delete them with the matching `delete` command.
+- **Resources left behind** by a run that was interrupted or that failed: they belong to the project `tempest`, so
+  `openstack server list --project tempest`, `openstack volume list --project tempest` and the same for snapshots and
+  networks, as admin (`utils/prod-openrc.sh`, or the `/etc/orphera-tempest/env` file as in the commands above), show
+  them. Delete the servers first (`openstack server delete --wait <id>`). A volume stuck in `detaching` or `in-use`
+  with no server behind it: `openstack volume set --state available --detached <id>`, then `openstack volume delete
+  --force <id>` (this client has no `--attach-status`). A snapshot stuck in `backing-up`: `openstack volume snapshot
+  set --state error <id>`, `openstack volume snapshot delete <id>`, then the volume. A backup in `error`:
+  `openstack volume backup delete <id>`, which needs a working `cinder-backup` service; `--force` is refused for
+  backups (HTTP 405). Resources of other projects (the `admin` and `service` projects) are not Tempest's: look
+  before you delete (`openstack volume list --all-projects`).
 - **The cloud was changed** (an image or flavor deleted, the network renamed): apply `prod_tempest_install.scala`
   again; `orphera-tempest-fixtures check` says nothing and exits 1 when something differs, and `ensure` says what it
   made.
