@@ -18,7 +18,10 @@ What was run on prod0:
   passed, 209 skipped, 4 failed. Three are expected (see *The failures that remain*); the fourth, a `setUpClass` error
   of `ServersTestJSON`, was a missing second account, which is now made (see *What the second full run found*). The
   volume, snapshot and backup tests all pass.
-- The result of a `full` run with the second account is not in this page yet.
+- 2026-12-21, `ServersTestJSON` and the other classes of `test_servers`, after the second account was made: 12 tests,
+  7 passed, 5 skipped (microversions the cloud is not configured for), 0 failed, 187 s. These 7 had not run before.
+- The result of a `full` run with the second account is not in this page yet; it should show the three expected
+  failures only.
 
 ## What is where
 
@@ -92,6 +95,10 @@ nobody else needs the cloud. Anything else goes to `tempest` as it is given, for
 
     orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest run --concurrency 1 \
         --regex tempest.api.compute.servers.test_create_server
+
+Always give `--concurrency 1` to `run`. Without it Tempest starts one worker per CPU, each worker takes accounts from
+`accounts.yaml` for itself, and the two accounts are used up at once: the other workers fail in `setUpClass` with
+`Insufficient number of users provided` (`smoke` and `full` set it themselves). It is not a fault of the cloud.
 
 `orphera-tempest run --help` shows the other options.
 
