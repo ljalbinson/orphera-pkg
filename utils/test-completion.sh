@@ -112,12 +112,16 @@ printf 'ALL_STEPS=(one two three)\n' > "$tmp/prod-build.sh"
 eq "prod-build.sh: steps read from the script that was typed" "$(p "$tmp/prod-build.sh --from t")" "two three"
 eq "prod-build.sh: not found: the built-in steps" "$(cd "$tmp" && PATH=/usr/bin:/bin p 'nonesuch/prod-build.sh --only e')" "e2e"
 has "prod-startup.sh: the options" "$(p 'utils/prod-startup.sh --')" --yes --start-vms --bootstrap
-has "prod-shutdown.sh: the options" "$(p 'utils/prod-shutdown.sh --')" --yes --poweroff --allow-instances
+has "prod-shutdown.sh: the options" "$(p 'utils/prod-shutdown.sh --')" --yes --poweroff --ceph --allow-instances
 has "lab-shutdown.sh: the options" "$(p 'utils/lab-shutdown.sh --')" --yes --poweroff --stacks --allow-jobs
 has "lab-startup.sh: the options" "$(p 'utils/lab-startup.sh --')" --yes --start-vms --stacks
 eq "lab-shutdown.sh --stacks: the stacks" "$(p 'utils/lab-shutdown.sh --stacks ')" "slurm kafka lustre postgres ipa openbao"
 eq "lab-startup.sh --stacks: by prefix" "$(p 'utils/lab-startup.sh --stacks ku')" ""
 eq "lab-startup.sh --stacks: a second stack, the first not offered again" "$(p 'utils/lab-startup.sh --stacks lustre,')" "lustre,slurm lustre,kafka lustre,postgres lustre,ipa lustre,openbao"
+eq "shutdown-all.sh: the options" "$(p 'utils/shutdown-all.sh --')" "--yes --keep-ceph --allow-instances --allow-jobs --wait --help"
+eq "shutdown-all.sh: by prefix" "$(p 'utils/shutdown-all.sh --a')" "--allow-instances --allow-jobs"
+eq "shutdown-all.sh --wait takes a number" "$(p 'utils/shutdown-all.sh --wait ')" ""
+eq "shutdown-all.sh is registered" "$(complete -p ./utils/shutdown-all.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
 has "prod-cloud-test.sh: the options" "$(p 'utils/prod-cloud-test.sh --')" --image --network --keep
 has "sync-never-reboot.sh: the options" "$(p 'utils/sync-never-reboot.sh -')" --apply --prune -I
 has "fping-nodes.sh: the options" "$(p 'utils/fping-nodes.sh --')" --nodes --node-groups --exclude-nodes --count --alive --unreachable --cluster-ip
