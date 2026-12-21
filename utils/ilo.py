@@ -8,6 +8,10 @@
   utils/ilo.py shutdown    ilo-tst50                # graceful power off: the OS is asked to shut down (ACPI)
   utils/ilo.py reset       ilo-tst50                # hard reset: the server restarts at once, as if reset were pressed
   utils/ilo.py soft-reset  ilo-tst50                # soft reset: the OS shuts down, then the server is powered on again
+  utils/ilo.py cert        ilo-tst50                # show the iLO's HTTPS certificate: subject, issuer, dates
+  utils/ilo.py csr         ilo-tst50.example.com    # the iLO makes a key and a certificate signing request (PEM file)
+  utils/ilo.py install-cert ilo-tst50.example.com --cert FILE   # import the signed certificate; the iLO restarts its
+                                                    # management processor (the server is not touched)
 
 The iLO is named by its address or DNS name; `http://host:port` or `https://host:port` gives a full URL.
 Several iLOs can be named: they are handled one after the other, and the exit code is 1 if any failed.
@@ -24,7 +28,8 @@ service must be on (it is by default); IPMI over LAN is not needed.
             for all the iLOs named). With none of these and no such secret, a terminal gets a prompt. The
             password is never taken from the command line.
   TLS       an iLO has a self-signed certificate until a real one is installed: --insecure (or ILO_INSECURE=1)
-            skips the check, --cacert FILE checks against that certificate.
+            skips the check, --cacert FILE (or ILO_CACERT=FILE) checks against that certificate, or against the CA that
+            signed the certificate installed with csr and install-cert (docs/ILO-CERTIFICATES.md; FreeIPA is the CA).
   Safety    off, shutdown, reset and soft-reset ask for confirmation (type yes); --yes skips it, and is
             required when there is no terminal. --dry-run shows what would be sent and sends nothing.
   Waiting   each command waits until the server has reached the state it asked for (--timeout SECONDS, default
@@ -151,6 +156,33 @@ class Ilo:
         self.call("POST", path, body)
         return True
 
+    # ---- the HTTPS certificate ----
+    def https_cert(self):
+        """(path, document) of the iLO's HttpsCert resource: Redfish first, then the HP REST API."""
+        for p in CERT_PATHS:
+            try:
+                return p, self.call("GET", p)[1]
+            except IloError as e:
+                if "HTTP 404" not in str(e):
+                    raise
+        raise IloError("%s: this iLO has no HttpsCert resource, so it cannot make a certificate request over the API; use its "
+                       "web page (Administration, Security, SSL Certificate, Customize Certificate)" % self.name)
+
+    def cert_action(self, path, doc, name, body):
+        """Sends an HttpsCert action (GenerateCSR, ImportCertificate); returns False when --dry-run kept it from being sent."""
+        if path.startswith("/rest/"):
+            target, payload = path, dict(body, Action=name)
+        else:
+            act = (doc.get("Actions") or {}).get("#HpeHttpsCert.%s" % name) or {}
+            target = act.get("target") or "%sActions/HpeHttpsCert.%s/" % (path, name)
+            payload = body
+        if self.dry_run:
+            shown = {k: ("<%d characters>" % len(v) if k == "Certificate" else v) for k, v in payload.items()}
+            self.log("%s: would send POST %s %s" % (self.name, target, json.dumps(shown)))
+            return False
+        self.call("POST", target, payload)
+        return True
+
     # ---- waiting ----
     def wait_for(self, want, timeout):
         deadline = time.monotonic() + timeout
@@ -165,6 +197,14 @@ class Ilo:
             if time.monotonic() >= deadline:
                 raise IloError("%s: still %s after %d s, wanted %s" % (self.name, last, timeout, want))
             time.sleep(POLL_SECONDS)
+
+
+CERT_PATHS = ("/redfish/v1/Managers/1/SecurityService/HttpsCert/", "/rest/v1/Managers/1/SecurityService/HttpsCert")
+
+
+def _cert_info(doc):
+    """The certificate details an HttpsCert resource shows (Redfish or HP REST API), as a dict; empty if none."""
+    return doc.get("X509CertificateInformation") or {}
 
 
 def _detail(doc):
@@ -262,6 +302,83 @@ def op_soft_reset(ilo, a):
     ilo.log("%s: soft reset (shut down, then powered on)" % ilo.name)
 
 
+PEM_BEGIN = "-----BEGIN CERTIFICATE-----"
+PEM_END = "-----END CERTIFICATE-----"
+
+
+def op_cert(ilo, a):
+    _, doc = ilo.https_cert()
+    info = _cert_info(doc)
+    if not info:
+        return ilo.log("%s: the iLO shows no details of its certificate" % ilo.name)
+    ilo.log("%s: subject %s; issuer %s; valid %s to %s; serial %s" % (
+        ilo.name, info.get("Subject", "?"), info.get("Issuer", "?"), info.get("ValidNotBefore", "?"),
+        info.get("ValidNotAfter", "?"), info.get("SerialNumber", "?")))
+
+
+def op_csr(ilo, a):
+    host = ilo.name.split(":")[0]
+    cn = a.cn or host
+    if "." not in cn or cn.replace(".", "").isdigit():
+        raise IloError("%s: the request needs the iLO's full DNS name as its common name (--cn ilo-tst50.example.com), "
+                       "not '%s'" % (ilo.name, cn))
+    out = os.path.join(a.out_dir, cn + ".csr")
+    if os.path.exists(out) and not a.yes and not a.dry_run:
+        raise IloError("%s: %s exists; --yes replaces it" % (ilo.name, out))
+    path, doc = ilo.https_cert()
+    old = (doc.get("CertificateSigningRequest") or "").strip()
+    body = {"Country": a.country, "State": a.state, "City": a.city, "OrgName": a.org, "OrgUnit": a.unit, "CommonName": cn}
+    if not ilo.cert_action(path, doc, "GenerateCSR", body):
+        return
+    ilo.log("%s: the iLO is making a key and the request (a few minutes at most)" % ilo.name)
+    deadline = time.monotonic() + a.timeout
+    while True:
+        _, doc = ilo.call("GET", path)
+        csr = (doc.get("CertificateSigningRequest") or "").strip()
+        if csr.startswith("-----BEGIN") and csr != old:
+            with open(out, "w") as f:
+                f.write(csr + "\n")
+            return ilo.log("%s: certificate request for %s written to %s" % (ilo.name, cn, out))
+        if time.monotonic() >= deadline:
+            raise IloError("%s: no certificate request after %d s (--timeout); try `ilo.py cert %s` and the iLO's web page"
+                           % (ilo.name, a.timeout, ilo.name))
+        time.sleep(POLL_SECONDS)
+
+
+def op_install_cert(ilo, a):
+    if not a.cert:
+        raise IloError("%s: install-cert needs --cert FILE, the signed certificate in PEM form" % ilo.name)
+    try:
+        with open(a.cert) as f:
+            text = f.read()
+    except OSError as e:
+        raise IloError("cannot read %s: %s" % (a.cert, e))
+    if PEM_BEGIN not in text or PEM_END not in text:
+        raise IloError("%s: %s holds no PEM certificate (no '%s' line)" % (ilo.name, a.cert, PEM_BEGIN))
+    pem = text[text.index(PEM_BEGIN):text.index(PEM_END) + len(PEM_END)] + "\n"  # the first one: the iLO's own
+    path, doc = ilo.https_cert()
+    before = _cert_info(doc).get("SerialNumber")
+    if not ilo.cert_action(path, doc, "ImportCertificate", {"Certificate": pem}):
+        return
+    ilo.log("%s: certificate sent; the iLO restarts its management processor (the server is not touched)" % ilo.name)
+    if not a.wait:
+        return
+    deadline = time.monotonic() + a.timeout
+    while True:
+        time.sleep(POLL_SECONDS)
+        try:
+            _, doc = ilo.call("GET", path)
+            info = _cert_info(doc)
+            if info.get("SerialNumber") != before or (not info and before is None):
+                return ilo.log("%s: now answering with the new certificate (subject %s, valid until %s)"
+                               % (ilo.name, info.get("Subject", "?"), info.get("ValidNotAfter", "?")))
+        except IloError:
+            pass  # restarting
+        if time.monotonic() >= deadline:
+            raise IloError("%s: the new certificate is not in use after %d s (--timeout); look at `ilo.py cert %s`"
+                           % (ilo.name, a.timeout, ilo.name))
+
+
 OPS = {
     "status": (op_status, False, "show the power state"),
     "on": (op_on, False, "power on"),
@@ -269,6 +386,9 @@ OPS = {
     "shutdown": (op_shutdown, True, "graceful power off"),
     "reset": (op_reset, True, "hard reset"),
     "soft-reset": (op_soft_reset, True, "soft reset: graceful shutdown, then power on"),
+    "cert": (op_cert, False, "show the HTTPS certificate"),
+    "csr": (op_csr, False, "make a certificate signing request (written to <name>.csr)"),
+    "install-cert": (op_install_cert, True, "import a signed certificate; the iLO restarts its management processor"),
 }
 
 
@@ -323,11 +443,20 @@ def parser():
     p.add_argument("--secret", metavar="NAME", help="use this Orphera secret for every iLO named (default: a secret named after each iLO)")
     p.add_argument("-k", "--insecure", action="store_true", default=os.environ.get("ILO_INSECURE") == "1",
                    help="do not check the iLO's certificate (self-signed)")
-    p.add_argument("--cacert", metavar="FILE", help="check the iLO's certificate against this file")
+    p.add_argument("--cacert", metavar="FILE", default=os.environ.get("ILO_CACERT") or None,
+                   help="check the iLO's certificate against this file, e.g. the CA certificate (or ILO_CACERT)")
     p.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
     p.add_argument("-n", "--dry-run", action="store_true", help="show what would be sent, send nothing")
     p.add_argument("--no-wait", dest="wait", action="store_false", help="return once the request is accepted")
     p.add_argument("--timeout", type=int, default=300, metavar="SECONDS", help="how long to wait (default 300)")
+    c = p.add_argument_group("certificates (csr, install-cert)")
+    c.add_argument("--cn", metavar="NAME", help="csr: the common name, the iLO's full DNS name (default: the name given, which "
+                                                "must then be one)")
+    c.add_argument("--out-dir", default=".", metavar="DIR", help="csr: where <name>.csr is written (default .)")
+    c.add_argument("--cert", metavar="FILE", help="install-cert: the signed certificate, PEM")
+    for opt, default in (("country", "GB"), ("state", "England"), ("city", "London"), ("org", "Orphera lab"), ("unit", "iLO")):
+        c.add_argument("--" + opt, default=default, help="csr: the request's %s (default %s; FreeIPA keeps only the CN "
+                                                         "and sets the rest itself)" % (opt, default))
     return p
 
 
@@ -353,6 +482,10 @@ def confirm(a):
 
 def main(argv=None):
     a = parser().parse_args(argv)
+    if a.action in ("csr", "install-cert") and len(a.ilo) > 1 and (a.cn or a.cert):
+        sys.exit("ilo.py: --cn and --cert are for one iLO; %s was given %d" % (a.action, len(a.ilo)))
+    if a.action == "install-cert" and len(a.ilo) > 1:
+        sys.exit("ilo.py: install-cert takes one iLO: a certificate is for one name")
     confirm(a)
     ctx = tls_context(a)
     failed = 0

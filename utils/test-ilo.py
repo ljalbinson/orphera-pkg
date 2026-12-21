@@ -40,10 +40,26 @@ class Mock:
     """One mock iLO: its state, what it accepts, and every POST it received."""
 
     def __init__(self, legacy=False, power="On", allowed=("On", "ForceOff", "ForceRestart", "PushPowerButton", "Nmi"),
-                 shutdown_works=True, tls=None):
+                 shutdown_works=True, tls=None, https_cert=True):
         self.legacy, self.power, self.allowed, self.shutdown_works = legacy, power, list(allowed), shutdown_works
         self.posts, self.requests = [], 0
+        # the HTTPS certificate: the details shown, the request once made (after csr_delay reads), what was imported
+        self.https_cert, self.csr_delay, self.reads_after_csr = https_cert, 1, None
+        self.cert_serial, self.csr, self.imported = "01AA", "", None
         mock = self
+
+        def cert_doc():
+            if mock.reads_after_csr is not None:
+                mock.reads_after_csr += 1
+                if mock.reads_after_csr > mock.csr_delay and not mock.csr:
+                    mock.csr = "-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----"
+            doc = {"CertificateSigningRequest": mock.csr, "X509CertificateInformation": {
+                "Subject": "CN=ilo-mock.example.com", "Issuer": "CN=iLO self signed", "SerialNumber": mock.cert_serial,
+                "ValidNotBefore": "Jan 1 00:00:00 2026 GMT", "ValidNotAfter": "Jan 1 00:00:00 2036 GMT"},
+                "Actions": {"#HpeHttpsCert.GenerateCSR": {"target": "/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/HpeHttpsCert.GenerateCSR/"},
+                            "#HpeHttpsCert.ImportCertificate": {"target": "/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/HpeHttpsCert.ImportCertificate/"}}}
+            return doc
+        self.cert_doc = cert_doc
 
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -69,6 +85,9 @@ class Mock:
                 if not self.authed():
                     return
                 p = self.path
+                cert_path = "/rest/v1/Managers/1/SecurityService/HttpsCert" if mock.legacy else "/redfish/v1/Managers/1/SecurityService/HttpsCert/"
+                if p == cert_path and mock.https_cert:
+                    return self.reply(200, mock.cert_doc())
                 if p == "/redfish/v1/Systems/":
                     return self.reply(404, {}) if mock.legacy else self.reply(200, {"Members": [{"@odata.id": "/redfish/v1/Systems/1/"}]})
                 if p == "/rest/v1/Systems":
@@ -85,6 +104,15 @@ class Mock:
                 if not self.authed():
                     return
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                name = ("GenerateCSR" if "GenerateCSR" in self.path else "ImportCertificate" if "ImportCertificate" in self.path
+                        else body.get("Action") if self.path.startswith("/rest/v1/Managers/") else None)
+                if name in ("GenerateCSR", "ImportCertificate"):
+                    mock.posts.append((self.path, body))
+                    if name == "GenerateCSR":
+                        mock.csr, mock.reads_after_csr = "", 0
+                    else:
+                        mock.imported, mock.cert_serial = body.get("Certificate"), "02BB"
+                    return self.reply(200, {})
                 rt = body.get("ResetType")
                 mock.posts.append((self.path, body))
                 if rt == "On" and mock.power == "On":
@@ -209,9 +237,65 @@ if shutil.which("openssl"):
     check("--insecure accepts it", c == 0 and "On" in o, o + e)
     c, o, e = run("status", m.url, "--cacert", cert)
     check("--cacert FILE accepts it when it is that certificate", c == 0 and "On" in o, o + e)
+    os.environ["ILO_CACERT"] = cert
+    c, o, e = run("status", m.url)
+    check("ILO_CACERT does the same as --cacert", c == 0 and "On" in o, o + e)
+    os.environ["ILO_CACERT"] = d + "/missing.pem"
+    c, o, e = run("status", m.url, "--cacert", cert)
+    check("--cacert wins over ILO_CACERT", c == 0 and "On" in o, o + e)
+    del os.environ["ILO_CACERT"]
     shutil.rmtree(d)
 else:
     print("  skip  openssl is not installed")
+
+print("HTTPS certificate (cert, csr, install-cert)")
+import tempfile as _tf
+cd = _tf.mkdtemp()
+m = Mock(); c, o, e = run("cert", m.url)
+check("cert shows subject, issuer, dates and serial", c == 0 and "CN=ilo-mock.example.com" in o and "iLO self signed" in o
+      and "2036" in o and "01AA" in o, o + e)
+m = Mock(legacy=True); c, o, e = run("cert", m.url)
+check("cert works through the older HP REST API too", c == 0 and "01AA" in o, o + e)
+m = Mock(https_cert=False); c, o, e = run("cert", m.url)
+check("an iLO with no HttpsCert resource says so and names the web page", c == 1 and "HttpsCert" in e and "web page" in e, e)
+m = Mock(); c, o, e = run("csr", m.url, "--out-dir", cd, "--timeout", "5")
+check("csr on a bare address is refused before anything is sent: a name is needed", c == 1 and "common name" in e and m.posts == [], e + str(m.posts))
+m = Mock(); c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd, "--timeout", "5")
+sent = m.posts[0][1] if m.posts else {}
+check("csr sends GenerateCSR with the common name to the action target", c == 0 and len(m.posts) == 1
+      and m.posts[0][0].endswith("HpeHttpsCert.GenerateCSR/") and sent.get("CommonName") == "ilo-mock.example.com", e + str(m.posts))
+text = open(cd + "/ilo-mock.example.com.csr").read() if os.path.exists(cd + "/ilo-mock.example.com.csr") else ""
+check("csr waits for the iLO and writes <name>.csr in PEM", text.startswith("-----BEGIN CERTIFICATE REQUEST-----") and "written to" in o, o + text)
+m = Mock(); c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd)
+check("csr will not replace an existing file without --yes, and sends nothing", c == 1 and "--yes" in e and m.posts == [], e)
+m = Mock(); c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd, "--yes", "--timeout", "5")
+check("csr --yes replaces it", c == 0 and len(m.posts) == 1, o + e)
+m = Mock(); c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd, "--dry-run")
+check("csr --dry-run sends nothing", c == 0 and m.posts == [] and "would send POST" in o, o + e)
+m = Mock(); m.csr_delay = 10 ** 6; c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd, "--yes", "--timeout", "1")
+check("csr that never arrives fails after the timeout and says where to look", c == 1 and "no certificate request" in e, o + e)
+m = Mock(legacy=True); c, o, e = run("csr", m.url, "--cn", "ilo-mock.example.com", "--out-dir", cd, "--yes", "--timeout", "5")
+check("csr through the older HP REST API: Action in the body", c == 0 and m.posts and m.posts[0][1].get("Action") == "GenerateCSR", e + str(m.posts))
+signed = cd + "/signed.pem"
+open(signed, "w").write("-----BEGIN CERTIFICATE-----\nMIIBsigned\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBca\n-----END CERTIFICATE-----\n")
+m = Mock(); c, o, e = run("install-cert", m.url, "--cert", signed, "--yes", "--timeout", "5")
+check("install-cert imports only the first certificate in the file (the iLO's own, not the CA)", c == 0
+      and m.imported and "MIIBsigned" in m.imported and "MIIBca" not in m.imported, o + e + str(m.imported))
+check("install-cert waits until the iLO answers with the new certificate", "now answering with the new certificate" in o, o)
+m = Mock(); c, o, e = run("install-cert", m.url, "--yes")
+check("install-cert without --cert says what it needs", c == 1 and "--cert FILE" in e and m.posts == [], e)
+bad_file = cd + "/bad.pem"; open(bad_file, "w").write("not a certificate\n")
+m = Mock(); c, o, e = run("install-cert", m.url, "--cert", bad_file, "--yes")
+check("install-cert refuses a file with no PEM certificate and sends nothing", c == 1 and "no PEM certificate" in e and m.posts == [], e)
+m = Mock(); c, o, e = run("install-cert", m.url, "--cert", signed, "--dry-run")
+check("install-cert --dry-run sends nothing and does not print the certificate", c == 0 and m.posts == [] and "would send POST" in o
+      and "MIIB" not in o, o + e)
+m = Mock(); c, o, e = run("install-cert", m.url, "--cert", signed)
+check("install-cert with no terminal and no --yes is refused", c != 0 and m.posts == [], e)
+a_, b_ = Mock(), Mock(); c, o, e = run("install-cert", a_.url, b_.url, "--cert", signed, "--yes")
+check("install-cert takes one iLO only", c != 0 and a_.posts == [] and b_.posts == [] and "one iLO" in e, e)
+import shutil as _sh
+_sh.rmtree(cd)
 
 print("Password from the secret store")
 d2 = tempfile.mkdtemp()

@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `utils/ilo.py`: `cert` (shows the iLO's HTTPS certificate), `csr` (the iLO makes a key and a signing request, written to `<name>.csr`) and `install-cert --cert FILE` (imports the signed certificate; the iLO restarts its management processor, the server is not touched); Redfish and the older HP REST API; `ILO_CACERT` as the environment form of `--cacert`. Tests in `utils/test-ilo.py` against the mock iLO.
+- `utils/ilo-cert.sh ILO-NAME`: gives an iLO a certificate signed by the FreeIPA CA in one run (request, signing on ipa0 with `ipa cert-request --principal host/<name>`, install, check against the CA certificate). Tests in `utils/test-ilo-cert.sh` (in `make check-ilo`).
+
 ### Documentation
+- `docs/ILO-CERTIFICATES.md`: iLO certificates from FreeIPA: what has to exist first (DNS name, secret), the one-command run, the steps by hand, renewal, and what to do when a step fails.
 - `docs/PROD-TEMPEST.md`: Tempest on the prod cloud: what the two descriptions make and where, who it runs as, running the smoke and the fuller API run (detached with `systemd-run`), reading a result, what each skipped test means, what to do when a test fails, and what is not covered yet. `orphera-tempest` gains `full` (the Nova, Glance, Neutron and Cinder API tests, one at a time), `last` and `failing`.
 - `docs/PROD-COLD-START-INCIDENT.md`: what failed when the prod cloud was started after an unclean full shutdown and how it was fixed: Galera with `safe_to_bootstrap: 0` on every node (bootstrap by `--wsrep-recover` positions), and the Nova API answering 503 because the Designate BIND9 servers had not loaded the zone `prod.ljalbinson.com` (`rndc retransfer`). Linked from `docs/PROD-CLOUD.md`.
 - `docs/PROD-OBJECT-STORAGE.md`: the prod object store (S3 and Swift on `https://prod.ljalbinson.com:8080`): what it is made of, setting up a shell (the AWS CLI in a virtualenv, EC2 credentials from the prod Keystone, the prod CA, path-style addressing), S3 commands (buckets, objects, multipart, presigned URLs), Swift with the `openstack` client, looking at it from the Ceph side, cleaning up, building and renewing the certificate, and what to look at when it does not work (the certificate config-key, refused specs, the default realm, Keystone, haproxy, the lab VMs). Linked from `docs/PROD-CLOUD.md`.

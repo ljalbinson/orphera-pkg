@@ -162,6 +162,7 @@ check-manifests-test:
 # Tests utils/ilo.py against a mock iLO on localhost (no iLO and no lab needed).
 check-ilo:
 	python3 utils/test-ilo.py
+	utils/test-ilo-cert.sh
 
 # Tests utils/os10.py against a mock Dell OS10 RESTCONF server on localhost (no switch and no lab needed).
 check-os10:
