@@ -13,7 +13,12 @@ What was run on prod0:
 - 2026-12-20, a re-run of the failed groups after the first fixes: 310 tests, 215 passed, 81 skipped, 14 failed. The
   14 were the backup service that did not exist, a Glance import fault and two test-setup limits; those are fixed
   or explained below.
-- The result of a `full` run after all of these fixes is not in this page yet.
+- 2026-12-21, `full`, after the fixes above (Cinder CA, the role `service` for `nova`, the `reader` role in
+  `accounts.yaml`, the backup service, Glance's `worker_self_reference_url`): 751 tests in 3,572 s (about an hour): 538
+  passed, 209 skipped, 4 failed. Three are expected (see *The failures that remain*); the fourth, a `setUpClass` error
+  of `ServersTestJSON`, was a missing second account, which is now made (see *What the second full run found*). The
+  volume, snapshot and backup tests all pass.
+- The result of a `full` run with the second account is not in this page yet.
 
 ## What is where
 
@@ -31,7 +36,7 @@ Everything is on the first control node (prod0).
 
 It is made by two descriptions, applied in this order:
 
-    orphera apply manifests/prod_tempest_account.scala     # the Keystone project and user `tempest` (role member)
+    orphera apply manifests/prod_tempest_account.scala     # the Keystone projects and users `tempest` and `tempest-alt` (role member)
     orphera apply manifests/prod_tempest_install.scala     # the install, the fixtures and the configuration
 
 Both are safe to run again; a second run changes nothing. The install description needs the secret
@@ -41,24 +46,27 @@ releases.openstack.org and download.cirros-cloud.net from prod0.
 ## Who Tempest runs as
 
 Tempest creates and deletes real resources, so it never runs as `admin`. It runs as the user `tempest` (role `member`)
-in the project `tempest`, which has its own quotas. The only thing that uses admin is the fixtures script, once, when
-it is applied.
+in the project `tempest`, which has its own quotas, and, for the test classes that ask for a second set of credentials,
+as the user `tempest-alt` in the project `tempest-alt`, which is set up the same way. Both users have the one password,
+the secret `prod/tempest/password`. The only thing that uses admin is the fixtures script, once, when it is applied.
 
 The fixtures script makes, and the next apply puts back if anyone deletes them:
 
-- quotas for the project `tempest`: 10 instances, 10 cores, 16 GB of RAM, 10 volumes (100 GB), 10 snapshots, 10
+- quotas for each of the two projects: 10 instances, 10 cores, 16 GB of RAM, 10 volumes (100 GB), 10 snapshots, 10
   backups, 10 floating IPs, 20 networks and subnets, 100 ports, 5 routers, 50 security groups, 500 security group
   rules. They keep a runaway test from using up the cloud.
 - two public flavors, `tempest.nano` (1 vCPU, 256 MB, 1 GB) and `tempest.micro` (1 vCPU, 384 MB, 2 GB);
 - two public copies of the cirros 0.6.3 image (`cirros-0.6.3-tempest` and `-alt`), downloaded once and checked against
   the MD5SUMS the cirros site publishes;
-- in the project, the network `tempest-net` (10.99.0.0/24) with the router `tempest-router` to the external network
-  `provider`;
+- in each project, the network `tempest-net` (10.99.0.0/24) with the router `tempest-router` to the external network
+  `provider` (the two projects have separate networks and routers of the same names);
 - `tempest.conf` and `accounts.yaml`, made from the ids of all of the above, the Neutron extensions the cloud really has,
   and the volume service's catalog type (`volumev3`).
 
-Tempest uses one pre-provisioned account (`accounts.yaml`) instead of making users and projects itself, so it can
-only run one test class at a time: every run is `--concurrency 1`.
+Tempest uses the two pre-provisioned accounts in `accounts.yaml` instead of making users and projects itself. A test
+class takes one account for each set of credentials it asks for (`ServersTestJSON` asks for two: the primary user and
+a project reader), so a class needs as many accounts as it asks for, and a second class cannot run at the same time:
+every run is `--concurrency 1`.
 
 ## Running it
 
@@ -99,8 +107,9 @@ look first (read-only; `orphera run` stops after 60 s unless `--timeout` says ot
       $O compute service list -c Binary -c Host -c Status -c State; \
       $O volume service list -c Binary -c Host -c Status -c State; \
       $O network agent list -c Binary -c Host -c Alive -c State; \
-      $O server list --project tempest -c ID -c Status; $O volume list --project tempest -c ID -c Status; \
-      $O volume snapshot list --project tempest -c ID -c Status; $O volume backup list -c ID -c Status; \
+      for p in tempest tempest-alt; do echo "== $p"; $O server list --project $p -c ID -c Status; \
+      $O volume list --project $p -c ID -c Status; $O volume snapshot list --project $p -c ID -c Status; done; \
+      $O volume backup list --all-projects -c ID -c Status; \
       $O image list -c Name -c Status'
 
 Go on only if:
@@ -108,7 +117,7 @@ Go on only if:
 - both units say `inactive` (a second run at the same time shares the one account and breaks both);
 - every service and agent is `up` (`:-)` for the network agents): three `nova-scheduler` and `nova-conductor`, `nova-compute`
   on prod3 and prod4, three `cinder-scheduler`, three `cinder-volume`, three `cinder-backup`, and the Neutron agents;
-- the lists for the project `tempest` (servers, volumes, snapshots, backups) are empty;
+- the lists for the projects `tempest` and `tempest-alt` (servers, volumes, snapshots) and the backup list are empty;
 - no image named `tempest-test-...` is left in `queued` status. A failed import test leaves one; delete it with
   `openstack image delete <name>`.
 
@@ -173,6 +182,24 @@ Failures that are expected on this cloud and are not faults:
 - `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url`: Glance answers 400 `URI for web-download does
   not pass filtering` where the test expects the import to be accepted and fail later. Not investigated further.
 
+## The failures that remain
+
+Three failures of the 2026-12-21 run are expected on this cloud and are not faults:
+
+- `ServerActionsTestJSON.test_rebuild_server`: `KeyError: 'floating_ip'`. The test reads the floating IP that only
+  exists when `run_validation = true`.
+- `QuotasTestJSON.test_compare_tenant_quotas_with_default_quotas`: it compares the project's quotas with the cloud's
+  defaults, and the project has its own (above).
+- `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url`: Glance answers HTTP 400 `URI for web-download
+  does not pass filtering` at the import request, where the test expects the import to be accepted and the task to
+  fail later. Glance's `web-download` URL filter is on; this has not been looked into further.
+
+## What the second full run found
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `setUpClass (tempest.api.compute.servers.test_servers.ServersTestJSON)`: `InvalidCredentials ... Insufficient number of users provided. ServersTestJSON have allocated all the credentials for this allocation request` | The class asks Tempest for two sets of credentials, the primary user and a project reader. Tempest gives out one pre-provisioned account for each request, and there was one account. The class failed in setup, so none of its tests ran | The second account `tempest-alt` (project and user, role `member`, which includes `reader`, with its own quotas, network and router). Apply `prod_tempest_account.scala`, then `prod_tempest_install.scala` |
+
 ## When something fails
 
 - **`EndpointNotFound ... No matching service found in the catalog`**: Tempest looks for a service type that the
@@ -182,8 +209,8 @@ Failures that are expected on this cloud and are not faults:
   must say the cloud does not have it. The fixtures script already sets `api_extensions` from what Neutron reports.
 - **Quota errors** (`... exceeded`): raise the number in `QUOTAS` at the top of the script in
   `manifests/prod_tempest_install.scala`, and apply again.
-- **Resources left behind** by a run that was interrupted or that failed: they belong to the project `tempest`, so
-  `openstack server list --project tempest`, `openstack volume list --project tempest` and the same for snapshots and
+- **Resources left behind** by a run that was interrupted or that failed: they belong to the project `tempest` (or
+  `tempest-alt`), so `openstack server list --project tempest`, `openstack volume list --project tempest` and the same for snapshots and
   networks, as admin (`utils/prod-openrc.sh`, or the `/etc/orphera-tempest/env` file as in the commands above), show
   them. Delete the servers first (`openstack server delete --wait <id>`). A volume stuck in `detaching` or `in-use`
   with no server behind it: `openstack volume set --state available --detached <id>`, then `openstack volume delete
@@ -207,7 +234,7 @@ Failures that are expected on this cloud and are not faults:
 
 ## Removing it
 
-The project and user stay until you remove them as admin (`openstack user delete tempest`, `openstack project delete
-tempest` after its resources are gone). The flavors, images, network and router the fixtures made are named
+The project and user stay until you remove them as admin (`openstack user delete tempest tempest-alt`, `openstack project
+delete tempest tempest-alt` after their resources are gone). The flavors, images, network and router the fixtures made are named
 `tempest.*`, `cirros-0.6.3-tempest*` and `tempest-*`. `/opt/orphera-tempest`, `/var/lib/orphera-tempest`,
 `/etc/orphera-tempest` and the two scripts in `/usr/local/sbin` can be deleted on prod0.

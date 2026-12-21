@@ -4,8 +4,11 @@ import orphera.orchestrator.*
 
 // The Keystone project and user that Tempest runs as on the prod cloud, as a declarative description (OrpheraApply).
 // Tempest creates and deletes real servers, networks, volumes and images, so on the prod cloud it runs in a project of
-// its own, as a user that is not an administrator, never as `admin`. This makes that project (`tempest`) and that user
-// (`tempest`, role `member`) and nothing else; quotas for the project and the Tempest installation come next.
+// its own, as a user that is not an administrator, never as `admin`. This makes two projects and two users, each user
+// with the role `member` in the project of the same name, and nothing else: `tempest`, which Tempest uses, and
+// `tempest-alt`, the second account some test classes ask for (a project reader next to the primary user: Tempest
+// hands out one pre-provisioned account per request). Both users have the one password prod/tempest/password. Quotas
+// for the projects and the Tempest installation come next.
 //
 //   orphera secrets generate prod/tempest/password
 //   orphera apply manifests/prod_tempest_account.scala --check
@@ -16,8 +19,8 @@ import orphera.orchestrator.*
 // prod descriptions, with the prod CA from the secret store (prod/keystone/ca-crt).
 //
 // It does not remove the project or the user, and it does not touch any other project. To remove them, use the
-// OpenStack client as admin: `openstack user delete tempest` and `openstack project delete tempest`, after the resources
-// the project owns have been deleted.
+// OpenStack client as admin: `openstack user delete tempest tempest-alt` and `openstack project delete tempest
+// tempest-alt`, after the resources the projects own have been deleted.
 //
 // Prerequisites, not checked here: the prod Keystone (prod_keystone_cluster.scala, secrets from
 // utils/prod-keystone-secrets.sh). Not compiled or run where this was written.
@@ -51,8 +54,9 @@ object prod_tempest_account extends OrpheraApply:
   private val helperPath = "/usr/local/sbin/orphera-tempest-account"
   private val present = s"$helperPath check >/dev/null 2>&1"
 
-  private val projectName = "tempest"
-  private val userName = "tempest"
+  // (project, user): one pair each, the user named like its project
+  private val accounts = List("tempest" -> "tempest", "tempest-alt" -> "tempest-alt")
+  private val projectList = accounts.map(_._1).mkString(", ")
   private val roleName = "member"
 
   private def pyString(s: String): String =
@@ -61,15 +65,14 @@ object prod_tempest_account extends OrpheraApply:
   private val helperPython: String =
     """#!/usr/bin/python3
 # Makes and checks the Keystone project and user Tempest runs as (written by Orphera).
-#   check   exit 0 when the user can get a token scoped to the project, else 1, quietly
-#   ensure  make the project, the user (with its password) and the role assignment
+#   check   exit 0 when every user can get a token scoped to its project, else 1, quietly
+#   ensure  make the projects, the users (with their password) and the role assignments
 import json, ssl, sys, urllib.error, urllib.request
 
 KS = @@KS@@
 CA = @@CA@@
 ADMIN_PW = @@ADMINPW@@
-PROJECT = @@PROJECT@@
-USER = @@USER@@
+ACCOUNTS = @@ACCOUNTS@@  # (project, user) pairs
 USER_PW = @@USERPW@@
 ROLE = @@ROLE@@
 CTX = ssl.create_default_context(cafile=CA)
@@ -119,14 +122,22 @@ def first(token, path, key):
 
 
 def check():
-    token, _, _ = token_for(USER, USER_PW, PROJECT)
-    sys.exit(0 if token else 1)
+    for project, user in ACCOUNTS:
+        token, _, _ = token_for(user, USER_PW, project)
+        if not token:
+            sys.exit(1)
+    sys.exit(0)
 
 
 def ensure():
     token, status, parsed = token_for('admin', ADMIN_PW, 'admin')
     if token is None:
         die('admin token failed: HTTP %s %s' % (status, parsed))
+    for project, user in ACCOUNTS:
+        ensure_account(token, project, user)
+
+
+def ensure_account(token, PROJECT, USER):
     project = first(token, '/projects?name=' + PROJECT + '&domain_id=default', 'projects')
     if project is None:
         s, p, _ = call('POST', '/projects', {'project': {'name': PROJECT, 'domain_id': 'default',
@@ -172,8 +183,10 @@ if __name__ == '__main__':
       .replace("@@KS@@", pyString(ProdSite.keystoneUrl + "/v3"))
       .replace("@@CA@@", pyString(caPath))
       .replace("@@ADMINPW@@", pyString(adminPassword.reveal))
-      .replace("@@PROJECT@@", pyString(projectName))
-      .replace("@@USER@@", pyString(userName))
+      .replace(
+        "@@ACCOUNTS@@",
+        accounts.map((p, u) => s"(${pyString(p)}, ${pyString(u)})").mkString("[", ", ", "]")
+      )
       .replace("@@USERPW@@", pyString(tempestPassword.reveal))
       .replace("@@ROLE@@", pyString(roleName))
 
@@ -190,7 +203,7 @@ if __name__ == '__main__':
       group = "root"
     ).after(ca)
     val account = command(
-      s"the project $projectName and its user $userName exist on ${target.name}, and the user can sign in to it",
+      s"the projects $projectList and their users exist on ${target.name}, and the users can sign in",
       s"$helperPath ensure",
       unless = present,
       timeout = 120

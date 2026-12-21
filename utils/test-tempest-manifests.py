@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Tests the two programs embedded in manifests/prod_tempest_account.scala (the Keystone projects and users) and
+manifests/prod_tempest_install.scala (quotas, network, router and configuration per project) against fakes of Keystone
+and of the openstack client: both accounts are made, a second run changes nothing, what is already there is left
+alone, and the two projects' same-named networks and routers are never addressed by name. The Scala around them is not
+compiled here (make check-manifests does that). Run from the repository root: make check-tempest"""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+here = os.path.dirname(os.path.abspath(__file__))
+root = os.path.dirname(here)
+fail = 0
+
+
+def check(msg, cond, detail=""):
+    global fail
+    if cond:
+        print("  ok    " + msg)
+    else:
+        fail += 1
+        print("  FAIL  %s %s" % (msg, detail))
+
+
+def embedded(path, name):
+    text = open(os.path.join(root, "manifests", path)).read()
+    m = re.search(r"private val %s: String =\s+\"\"\"(.*?)\"\"\"" % name, text, re.S)
+    assert m, "%s not found in %s" % (name, path)
+    return m.group(1)
+
+
+# ---------------------------------------------------------------- the Keystone helper
+src = embedded("prod_tempest_account.scala", "helperPython")
+accounts = re.search(r"\.replace\(\s*\"@@ACCOUNTS@@\",\s*accounts\.map", open(root + "/manifests/prod_tempest_account.scala").read())
+check("the Scala fills @@ACCOUNTS@@ from its list of accounts", accounts is not None)
+for k, v in {"@@KS@@": "'https://ks/v3'", "@@CA@@": "'/nonexistent'", "@@ADMINPW@@": "'adminpw'", "@@USERPW@@": "'userpw'",
+             "@@ROLE@@": "'member'", "@@ACCOUNTS@@": "[('tempest', 'tempest'), ('tempest-alt', 'tempest-alt')]"}.items():
+    src = src.replace(k, v)
+check("no placeholder is left unfilled in the Keystone helper", "@@" not in src, re.findall(r"@@\w+@@", src))
+src = src.replace("CTX = ssl.create_default_context(cafile=CA)", "CTX = None")
+d = tempfile.mkdtemp()
+open(d + "/helper.py", "w").write(src)
+spec = importlib.util.spec_from_file_location("helper", d + "/helper.py")
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+
+
+class Keystone:
+    def __init__(self):
+        self.projects, self.users, self.roles, self.grants, self.calls = {}, {}, {"member": "r-member"}, set(), []
+        self.n = 0
+
+    def new(self, kind):
+        self.n += 1
+        return "%s%d" % (kind, self.n)
+
+    def __call__(self, method, path, body=None, token=None):
+        self.calls.append((method, path))
+        if method == "POST" and path == "/auth/tokens":
+            u = body["auth"]["identity"]["password"]["user"]
+            proj = body["auth"]["scope"]["project"]["name"]
+            if u["name"] == "admin" and u["password"] == "adminpw":
+                return 201, {}, {"X-Subject-Token": "admin-token"}
+            rec = self.users.get(u["name"])
+            pid = self.projects.get(proj)
+            if rec and rec["password"] == u["password"] and pid and (pid, rec["id"]) in self.grants:
+                return 201, {}, {"X-Subject-Token": "t-" + u["name"]}
+            return 401, {}, {}
+        m = re.match(r"/(projects|users|roles)\?name=([\w-]+)", path)
+        if method == "GET" and m:
+            kind, name = m.groups()
+            if kind == "projects":
+                items = [{"id": self.projects[name], "name": name}] if name in self.projects else []
+            elif kind == "users":
+                items = [{"id": self.users[name]["id"], "name": name}] if name in self.users else []
+            else:
+                items = [{"id": self.roles[name], "name": name}] if name in self.roles else []
+            return 200, {kind: items}, {}
+        if method == "POST" and path == "/projects":
+            pid = self.new("p")
+            self.projects[body["project"]["name"]] = pid
+            return 201, {"project": {"id": pid}}, {}
+        if method == "POST" and path == "/users":
+            uid = self.new("u")
+            self.users[body["user"]["name"]] = {"id": uid, "password": body["user"]["password"]}
+            return 201, {"user": {"id": uid}}, {}
+        m = re.match(r"/users/(\w+)$", path)
+        if method == "PATCH" and m:
+            for rec in self.users.values():
+                if rec["id"] == m.group(1):
+                    rec["password"] = body["user"]["password"]
+            return 200, {}, {}
+        m = re.match(r"/projects/(\w+)/users/(\w+)/roles/(.+)$", path)
+        if method == "PUT" and m:
+            self.grants.add((m.group(1), m.group(2)))
+            return 204, {}, {}
+        return 404, {"error": path}, {}
+
+
+def run_helper(ks, cmd):
+    import contextlib, io
+    helper.call = ks
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            helper.check() if cmd == "check" else helper.ensure()
+    except SystemExit as e:
+        return e.code
+    return 0
+
+
+print("Keystone projects and users")
+ks = Keystone()
+check("with nothing made, check says no", run_helper(ks, "check") == 1)
+check("ensure makes both", run_helper(ks, "ensure") == 0 and set(ks.projects) == {"tempest", "tempest-alt"}
+      and set(ks.users) == {"tempest", "tempest-alt"})
+check("each user has the role member in its own project and in no other",
+      ks.grants == {(ks.projects["tempest"], ks.users["tempest"]["id"]), (ks.projects["tempest-alt"], ks.users["tempest-alt"]["id"])}, ks.grants)
+check("both users have the one password", {u["password"] for u in ks.users.values()} == {"userpw"})
+check("after that, check says yes", run_helper(ks, "check") == 0)
+n = len(ks.projects) + len(ks.users)
+run_helper(ks, "ensure")
+check("a second ensure makes nothing more", len(ks.projects) + len(ks.users) == n and len(ks.grants) == 2)
+ks2 = Keystone()
+run_helper(ks2, "ensure")
+ks2.projects.pop("tempest-alt"); ks2.users.pop("tempest-alt"); ks2.grants = {g for g in ks2.grants if g[0] == ks2.projects["tempest"]}
+check("with only the second account missing, check says no", run_helper(ks2, "check") == 1)
+run_helper(ks2, "ensure")
+check("ensure then makes just that account", run_helper(ks2, "check") == 0 and len(ks2.projects) == 2)
+shutil.rmtree(d)
+
+# ---------------------------------------------------------------- the fixtures script
+print("Fixtures (quotas, network, router, configuration)")
+FIX = embedded("prod_tempest_install.scala", "fixturesPython")
+T = tempfile.mkdtemp()
+for old, new in (("/opt/orphera-tempest", T + "/opt"), ("/var/lib/orphera-tempest", T + "/var"), ("/etc/orphera-tempest/env", T + "/env")):
+    FIX = FIX.replace(old, new)
+os.makedirs(T + "/opt/venv/bin"); os.makedirs(T + "/var/workspace/etc")
+open(T + "/env", "w").write("OS_AUTH_URL=https://ks:5000/v3\nTEMPEST_PASSWORD=it's-a-pw\n")
+open(T + "/fix.py", "w").write(FIX)
+open(T + "/var/cirros-0.6.3-x86_64-disk.img", "w").write("x")
+FAKE = r'''#!/usr/bin/env python3
+import json, os, sys
+st_path = os.environ["FAKE_STATE"]
+st = json.load(open(st_path))
+a = sys.argv[1:]
+log = open(os.environ["FAKE_LOG"], "a"); log.write(" ".join(a) + "\n"); log.close()
+def save():
+    json.dump(st, open(st_path, "w"))
+def out(x):
+    print(json.dumps(x)); save(); sys.exit(0)
+def err(m):
+    sys.stderr.write(m + "\n"); sys.exit(1)
+def project_of(args):
+    return args[args.index("--project") + 1]
+def count(kind, name):
+    return [o for o in st[kind] if o["name"] == name]
+def new(kind, **kw):
+    st["n"] += 1
+    o = dict(id="%s-%d" % (kind, st["n"]), **kw)
+    st[kind].append(o)
+    return o
+cmd = a[0]
+if cmd == "project":
+    if a[2] not in st["projects"]: err("No project with a name or ID of '%s' exists." % a[2])
+    out({"id": "proj-" + a[2]})
+if cmd == "extension": out([{"Alias": "router"}, {"Alias": "security-group"}])
+if cmd == "quota":
+    if a[1] == "show":
+        q = st["quotas"].setdefault(a[2], {"instances": 10, "cores": 20, "ram": 51200, "volumes": 10, "gigabytes": 1000, "snapshots": 10, "backups": 10,
+            "floating-ips": 50, "networks": 100, "subnets": 100, "ports": 500, "routers": 10, "secgroups": 10, "secgroup-rules": 100})
+        out([{"Resource": k, "Limit": v} for k, v in q.items()])
+    q = st["quotas"].setdefault(a[-1], {})
+    i = 2
+    while i < len(a) - 1:
+        q[a[i].lstrip("-")] = int(a[i + 1]); i += 2
+    save(); sys.exit(0)
+if cmd in ("flavor", "image"):
+    if a[1] == "show":
+        o = [x for x in st[cmd] if x == a[2]]
+        if not o: err("not found")
+        out({"id": cmd + "-" + a[2]})
+    st[cmd].append(a[-3] if a[-2] == "-f" else a[-1]); out({"id": "x"})
+if cmd == "network" and a[1] == "show": out({"id": "ext-1"})
+if cmd in ("network", "subnet", "router") and a[1] == "list":
+    p = project_of(a)
+    out([{"ID": o["id"], "Name": o["name"]} for o in st[cmd] if o["project"] == p])
+if cmd == "network" and a[1] == "create":
+    out(new("network", name=a[-3], project=project_of(a)))
+if cmd == "subnet" and a[1] == "create":
+    net = a[a.index("--network") + 1]
+    if not [n for n in st["network"] if n["id"] == net]: err("network %s: not found by id (names are ambiguous here)" % net)
+    out(new("subnet", name=a[-3], project=project_of(a), network=net))
+if cmd == "router":
+    if a[1] == "create": out(new("router", name=a[-3], project=project_of(a), gw=None, ports=[]))
+    if a[1] == "show":
+        r = [x for x in st["router"] if x["id"] == a[2]]
+        if not r:
+            if len(count("router", a[2])) > 1: err("More than one router exists with the name '%s'." % a[2])
+            err("router not found")
+        out({"id": r[0]["id"], "name": r[0]["name"], "external_gateway_info": json.dumps({"network_id": "ext-1"}) if r[0]["gw"] else None})
+    if a[1] == "set":
+        r = [x for x in st["router"] if x["id"] == a[-1]]
+        if not r: err("router %s: not found by id" % a[-1])
+        r[0]["gw"] = a[3]; save(); sys.exit(0)
+    if a[1] == "add":
+        r = [x for x in st["router"] if x["id"] == a[3]]
+        if not r or not [s for s in st["subnet"] if s["id"] == a[4]]: err("router or subnet not found by id")
+        r[0]["ports"].append(a[4]); save(); sys.exit(0)
+if cmd == "port":
+    r = [x for x in st["router"] if x["id"] == a[a.index("--router") + 1]]
+    if not r: err("router not found by id")
+    out([{"Fixed IP Addresses": "ip_address='10.99.0.1', subnet_id='%s'" % s} for s in r[0]["ports"]])
+err("fake openstack: unhandled " + " ".join(a))
+'''
+open(T + "/opt/venv/bin/openstack", "w").write(FAKE)
+os.chmod(T + "/opt/venv/bin/openstack", 0o755)
+
+
+def fresh(projects, prepared=()):
+    st = {"n": 0, "projects": list(projects), "quotas": {}, "flavor": [], "image": [], "network": [], "subnet": [], "router": []}
+    json.dump(st, open(T + "/state.json", "w"))
+
+
+def fix(cmd):
+    env = dict(os.environ, FAKE_STATE=T + "/state.json", FAKE_LOG=T + "/log")
+    p = subprocess.run([sys.executable, T + "/fix.py", cmd], capture_output=True, text=True, env=env)
+    return p.returncode, p.stdout, p.stderr
+
+
+def state():
+    return json.load(open(T + "/state.json"))
+
+
+fresh(["tempest", "tempest-alt"])
+c, o, e = fix("check")
+check("check on an empty cloud says no, quietly", c == 1 and o == "" and e == "", o + e)
+c, o, e = fix("ensure")
+st = state()
+check("ensure succeeds on an empty cloud", c == 0, o + e)
+check("each project has its own network, subnet and router of the same names",
+      {(n["project"], n["name"]) for n in st["network"]} == {("tempest", "tempest-net"), ("tempest-alt", "tempest-net")}
+      and {(n["project"], n["name"]) for n in st["subnet"]} == {("tempest", "tempest-subnet"), ("tempest-alt", "tempest-subnet")}
+      and {(n["project"], n["name"]) for n in st["router"]} == {("tempest", "tempest-router"), ("tempest-alt", "tempest-router")}, st)
+check("both routers have the gateway and the interface on their own subnet",
+      all(r["gw"] and len(r["ports"]) == 1 and [s for s in st["subnet"] if s["id"] == r["ports"][0]][0]["project"] == r["project"] for r in st["router"]), st["router"])
+check("both projects got the quotas", all(st["quotas"][p]["volumes"] == 10 and st["quotas"][p]["backups"] == 10 and st["quotas"][p]["secgroup-rules"] == 500
+                                           for p in ("tempest", "tempest-alt")), st["quotas"])
+acc = open(T + "/var/workspace/etc/accounts.yaml").read()
+check("accounts.yaml lists both accounts with the roles member and reader",
+      acc.count("- username: tempest\n") == 1 and acc.count("- username: tempest-alt\n") == 1 and acc.count("  - member\n  - reader\n") == 2
+      and "project_name: tempest-alt" in acc and acc.count("password: 'it''s-a-pw'") == 2, acc)
+check("tempest.conf is there and names the shared network", "fixed_network_name = tempest-net" in open(T + "/var/workspace/etc/tempest.conf").read())
+check("after that, check says yes", fix("check")[0] == 0)
+open(T + "/log", "w").close()
+c, o, e = fix("ensure")
+log = open(T + "/log").read()
+check("a second ensure makes nothing", c == 0 and "made: nothing" in o, o + e)
+check("a second ensure creates and sets nothing", not re.search(r" (create|set|add) ", log.replace("quota show", "")), log)
+check("no router, network or subnet is addressed by its name, which two projects share",
+      not re.search(r"router (show|set|add subnet) tempest-router|--network tempest-net|port list --router tempest-router", log), log)
+
+# the state the cloud is in today: only the first project is set up, the second exists and is empty
+fresh(["tempest", "tempest-alt"])
+fix("ensure")
+st = state()
+st["network"] = [n for n in st["network"] if n["project"] == "tempest"]
+st["subnet"] = [n for n in st["subnet"] if n["project"] == "tempest"]
+st["router"] = [n for n in st["router"] if n["project"] == "tempest"]
+st["quotas"].pop("tempest-alt")
+json.dump(st, open(T + "/state.json", "w"))
+os.remove(T + "/var/workspace/etc/accounts.yaml")
+before = json.dumps([st["network"], st["subnet"], st["router"]])
+check("with the second project not set up, check says no", fix("check")[0] == 1)
+open(T + "/log", "w").close()
+c, o, e = fix("ensure")
+st = state()
+check("ensure sets up the second project and says so", c == 0 and "tempest-alt: network tempest-net" in o and "tempest-alt: router tempest-router" in o
+      and "tempest-alt: quotas" in o and "accounts.yaml" in o, o + e)
+check("it leaves the first project's network, subnet and router alone", [x for x in json.loads(before)[0]] == [n for n in st["network"] if n["project"] == "tempest"]
+      and "tempest: network" not in o and "tempest: router" not in o and "tempest: quotas" not in o, o)
+check("then check says yes", fix("check")[0] == 0)
+
+# a project that does not exist: the failure is provoked, captured and asserted
+fresh(["tempest"])
+for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempest.conf"):
+    os.path.exists(f) and os.remove(f)
+c, o, e = fix("ensure")
+check("a missing second project fails with the client's message, and writes no accounts.yaml",
+      c == 1 and "tempest-alt" in e and not os.path.exists(T + "/var/workspace/etc/accounts.yaml"), o + e)
+shutil.rmtree(T)
+
+print("all passed" if not fail else "%d FAILED" % fail)
+sys.exit(1 if fail else 0)

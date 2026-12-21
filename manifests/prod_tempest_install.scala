@@ -92,7 +92,9 @@ STATE = '/var/lib/orphera-tempest'
 CONF_DIR = STATE + '/workspace/etc'
 ENV_FILE = '/etc/orphera-tempest/env'
 OPENSTACK = BASE + '/venv/bin/openstack'
-PROJECT = 'tempest'
+# Two projects: the one Tempest normally uses, and a second account for the test classes that ask for a second set of
+# credentials (a project reader next to the primary user). Each has its own quotas, network, subnet and router.
+PROJECTS = ['tempest', 'tempest-alt']
 EXTERNAL = 'provider'
 NET, SUBNET, ROUTER = 'tempest-net', 'tempest-subnet', 'tempest-router'
 CIDR = '10.99.0.0/24'
@@ -144,10 +146,10 @@ def first(items, name):
     return None
 
 
-def quotas():
+def quotas(project):
     # The client names three of them differently from the table of the older client (secgroups, secgroup-rules).
     alias = {'secgroups': 'security_groups', 'secgroup_rules': 'security_group_rules'}
-    rows = osc('quota', 'show', PROJECT, '-f', 'json')
+    rows = osc('quota', 'show', project, '-f', 'json')
     names = [(r['Resource'].replace('-', '_'), r['Limit']) for r in rows]
     return {alias.get(k, k): v for k, v in names}
 
@@ -160,36 +162,38 @@ def image(name):
     return osc('image', 'show', name, '-f', 'json', check=False)
 
 
-def network(name):
-    rows = osc('network', 'list', '--project', PROJECT, '-f', 'json')
-    return first(rows, name)
-
-
 def external_id():
     n = osc('network', 'show', EXTERNAL, '-f', 'json')
     return n['id']
 
 
-def project_id():
-    return osc('project', 'show', PROJECT, '-f', 'json')['id']
+def ident(o):
+    return o.get('id', o.get('ID'))
+
+
+def listed(kind, project, name):
+    # The network, subnet or router of that name in that project, or None. Both projects have one of each name, so
+    # everything after this goes by id.
+    return first(osc(kind, 'list', '--project', project, '-f', 'json'), name)
+
+
+def gather_project(project):
+    r = {'id': osc('project', 'show', project, '-f', 'json')['id'], 'quotas': quotas(project),
+         'net': listed('network', project, NET), 'subnet': listed('subnet', project, SUBNET), 'router': None}
+    router = listed('router', project, ROUTER)
+    if router:
+        r['router'] = osc('router', 'show', ident(router), '-f', 'json')
+    return r
 
 
 def gather():
     # Everything as it is now; None where it is missing.
-    pid = project_id()
     exts = osc('extension', 'list', '--network', '-f', 'json') or []
-    s = {'project': pid, 'external': external_id(), 'quotas': quotas(),
-         'extensions': sorted(e.get('Alias', e.get('alias')) for e in exts if e.get('Alias', e.get('alias')))}
+    s = {'external': external_id(),
+         'extensions': sorted(e.get('Alias', e.get('alias')) for e in exts if e.get('Alias', e.get('alias'))),
+         'projects': {p: gather_project(p) for p in PROJECTS}}
     s['flavors'] = {n: flavor(n) for n, _, _ in FLAVORS}
     s['images'] = {n: image(n) for n in IMAGES}
-    net = network(NET)
-    s['net'] = net
-    sub = first(osc('subnet', 'list', '--project', PROJECT, '-f', 'json'), SUBNET)
-    s['subnet'] = sub
-    s['router'] = None
-    router = first(osc('router', 'list', '--project', PROJECT, '-f', 'json'), ROUTER)
-    if router:
-        s['router'] = osc('router', 'show', ROUTER, '-f', 'json')
     return s
 
 
@@ -205,37 +209,33 @@ def json_or_none(v):
     return v
 
 
-def router_ports(sub_id):
-    rows = osc('port', 'list', '--router', ROUTER, '-f', 'json')
+def router_ports(router, sub_id):
+    rows = osc('port', 'list', '--router', ident(router), '-f', 'json')
     return any(sub_id in json.dumps(r.get('Fixed IP Addresses')) for r in rows or [])
 
 
-def router_gateway(s):
-    return bool(json_or_none(s['router'].get('external_gateway_info')))
+def router_gateway(r):
+    return bool(json_or_none(r['router'].get('external_gateway_info')))
 
 
 def missing(s):
     # What is not as wanted, by name; empty when everything is there.
-    out = [k for k, v in QUOTAS.items() if s['quotas'].get(k) != v]
-    out = ['quota ' + k + ' is ' + str(s['quotas'].get(k)) for k in out]
-    out += ['flavor ' + n for n, v in s['flavors'].items() if v is None]
+    out = ['flavor ' + n for n, v in s['flavors'].items() if v is None]
     out += ['image ' + n for n, v in s['images'].items() if v is None]
-    if not s['net']:
-        out.append('network ' + NET)
-    if not s['subnet']:
-        out.append('subnet ' + SUBNET)
-    if not s['router']:
-        out.append('router ' + ROUTER)
-    else:
-        if not router_gateway(s):
-            out.append('the gateway of router ' + ROUTER)
-        if s['subnet'] and not router_ports(ident(s['subnet'])):
-            out.append('the interface of router ' + ROUTER + ' on ' + SUBNET)
+    for p, r in s['projects'].items():
+        out += ['%s: quota %s is %s' % (p, k, r['quotas'].get(k)) for k, v in QUOTAS.items() if r['quotas'].get(k) != v]
+        if not r['net']:
+            out.append('%s: network %s' % (p, NET))
+        if not r['subnet']:
+            out.append('%s: subnet %s' % (p, SUBNET))
+        if not r['router']:
+            out.append('%s: router %s' % (p, ROUTER))
+        else:
+            if not router_gateway(r):
+                out.append('%s: the gateway of router %s' % (p, ROUTER))
+            if r['subnet'] and not router_ports(r['router'], ident(r['subnet'])):
+                out.append('%s: the interface of router %s on %s' % (p, ROUTER, SUBNET))
     return out
-
-
-def ident(o):
-    return o.get('id', o.get('ID'))
 
 
 def render(s):
@@ -258,8 +258,11 @@ def render(s):
         '[validation]', 'run_validation = false', '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
-    accounts = '\n'.join(['- username: ' + PROJECT, '  project_name: ' + PROJECT, "  password: '" + password + "'",
-                          '  roles:', '  - member', '  - reader', ''])
+    rows = []
+    for p in PROJECTS:  # the user is named like its project
+        rows += ['- username: ' + p, '  project_name: ' + p, "  password: '" + password + "'",
+                 '  roles:', '  - member', '  - reader']
+    accounts = '\n'.join(rows + [''])
     return conf, accounts
 
 
@@ -314,14 +317,7 @@ def download_cirros():
 
 def ensure():
     s = gather()
-    pid = s['project']
     changed = []
-    if any(s['quotas'].get(k) != v for k, v in QUOTAS.items()):
-        args = ['quota', 'set']
-        for k, v in QUOTAS.items():
-            args += [QUOTA_FLAGS.get(k, '--' + k.replace('_', '-')), str(v)]
-        osc(*(args + [PROJECT]))
-        changed.append('quotas')
     for name, ram, disk in FLAVORS:
         if s['flavors'][name] is None:
             osc('flavor', 'create', '--vcpus', '1', '--ram', str(ram), '--disk', str(disk), '--public', name, '-f', 'json')
@@ -333,22 +329,32 @@ def ensure():
             osc('image', 'create', '--file', path, '--disk-format', 'qcow2', '--container-format', 'bare',
                 '--public', n, '-f', 'json')
             changed.append('image ' + n)
-    if not s['net']:
-        osc('network', 'create', '--project', PROJECT, NET, '-f', 'json')
-        changed.append('network ' + NET)
-    if not s['subnet']:
-        osc('subnet', 'create', '--project', PROJECT, '--network', NET, '--subnet-range', CIDR, SUBNET, '-f', 'json')
-        changed.append('subnet ' + SUBNET)
-    if not s['router']:
-        osc('router', 'create', '--project', PROJECT, ROUTER, '-f', 'json')
-        changed.append('router ' + ROUTER)
-    s = gather()
-    if s['router'] and not router_gateway(s):
-        osc('router', 'set', '--external-gateway', EXTERNAL, ROUTER)
-        changed.append('router gateway')
-    if s['router'] and s['subnet'] and not router_ports(ident(s['subnet'])):
-        osc('router', 'add', 'subnet', ROUTER, SUBNET)
-        changed.append('router interface')
+    for p in PROJECTS:
+        r = s['projects'][p]
+        if any(r['quotas'].get(k) != v for k, v in QUOTAS.items()):
+            args = ['quota', 'set']
+            for k, v in QUOTAS.items():
+                args += [QUOTA_FLAGS.get(k, '--' + k.replace('_', '-')), str(v)]
+            osc(*(args + [p]))
+            changed.append(p + ': quotas')
+        if not r['net']:
+            osc('network', 'create', '--project', p, NET, '-f', 'json')
+            r['net'] = listed('network', p, NET)
+            changed.append('%s: network %s' % (p, NET))
+        if not r['subnet']:
+            osc('subnet', 'create', '--project', p, '--network', ident(r['net']), '--subnet-range', CIDR, SUBNET, '-f', 'json')
+            r['subnet'] = listed('subnet', p, SUBNET)
+            changed.append('%s: subnet %s' % (p, SUBNET))
+        if not r['router']:
+            osc('router', 'create', '--project', p, ROUTER, '-f', 'json')
+            r['router'] = osc('router', 'show', ident(listed('router', p, ROUTER)), '-f', 'json')
+            changed.append('%s: router %s' % (p, ROUTER))
+        if not router_gateway(r):
+            osc('router', 'set', '--external-gateway', EXTERNAL, ident(r['router']))
+            changed.append(p + ': router gateway')
+        if not router_ports(r['router'], ident(r['subnet'])):
+            osc('router', 'add', 'subnet', ident(r['router']), ident(r['subnet']))
+            changed.append(p + ': router interface')
     s = gather()
     left = missing(s)
     if left:
