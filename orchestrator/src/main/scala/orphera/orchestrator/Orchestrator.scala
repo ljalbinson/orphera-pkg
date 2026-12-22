@@ -443,6 +443,17 @@ object Orchestrator:
                           )
                         )
                         _ <- IO.raiseUnless(
+                          !AccessPolicy.limitsDatabaseNames(policy) ||
+                            AccessPolicy.agentCanLimitDatabaseNames(version)
+                        )(
+                          new RuntimeException(
+                            s"its agent is $version, which cannot limit roles to database names (agents " +
+                              s"${AccessPolicy.MinAgentForDatabaseLimits} or later can) and would refuse every call " +
+                              "under this policy: orphera deploy-agent first, " +
+                              "or take the databases and sqlusers limits out of access.yaml for this node. Nothing was changed"
+                          )
+                        )
+                        _ <- IO.raiseUnless(
                           !AccessPolicy.usesKerberos(policy) ||
                             AccessPolicy.agentCanUseKerberos(version)
                         )(

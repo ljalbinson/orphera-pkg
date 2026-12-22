@@ -14,8 +14,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Limits on the names a role may act on with ApplyAccess and ApplySoftware
-// (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L3). The policy line is
+// Limits on the names a role may act on with ApplyAccess, ApplySoftware and
+// ApplyDatabase (docs/RESOURCE-LIMITS-DESIGN.md, L2, L3 and L4). The policy line is
 //
 //	limit <role> <kind> <pattern>[,<pattern>...]
 //
@@ -27,7 +27,7 @@ import (
 // (common Policy.scala, agent AccessLimits.scala); keep the two the same.
 
 // limitKinds are the kinds a `limit` line may name.
-var limitKinds = []string{"users", "groups", "usergroups", "packages", "units"}
+var limitKinds = []string{"users", "groups", "usergroups", "packages", "units", "databases", "sqlusers"}
 
 // limitPattern is a name made of what account, group, package and unit names
 // use, with an optional `*` at the end. A bare `*` limits nothing and is refused,
@@ -85,6 +85,8 @@ var limitWords = map[string]string{
 	"usergroups": "may give a user only the groups",
 	"packages":   "may install or remove only the packages",
 	"units":      "may control only the units",
+	"databases":  "may change only the databases",
+	"sqlusers":   "may change only the database users",
 }
 
 // LimitRefusal says why role may not act on name for kind, or is "" when it may:

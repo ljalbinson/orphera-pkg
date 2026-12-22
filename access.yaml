@@ -89,6 +89,17 @@ roles:
       usergroups: [limlab-*]
       packages: [curl]
       units: [cron.service]
+  # Limits on the databases and database users apply-database may act on (docs/RESOURCE-LIMITS-DESIGN.md, L4; agents
+  # 0.1.247), tried on tst3 (a Galera node) with manifests/test_database_limits.sh. The system databases (mysql, sys,
+  # performance_schema, information_schema) and the server's own accounts (root, mariadb.sys, mysql) are refused to
+  # every role without `all`, with or without limits. databases: the databases it may make or drop; sqlusers: the
+  # users it may make, set the password of or drop. A kind with no list is not limited.
+  dblimitlab:
+    allow: [facts, version, observe, apply-database]
+    nodes: [tst3]
+    limits:
+      databases: [dblim_*]
+      sqlusers: [dblim_*]
 
 # Serial numbers (hexadecimal) of operator certificates to refuse before they
 # expire: openssl x509 -noout -serial -in certs/operators/alice.crt, and Kerberos principals

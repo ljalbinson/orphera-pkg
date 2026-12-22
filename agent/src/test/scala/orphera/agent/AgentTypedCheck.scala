@@ -3007,6 +3007,144 @@ object AgentTypedCheck:
         softNeedsOf(SoftwareAction.Action.ReloadUnits(ReloadUnits())) == Nil
     )
 
+    // ApplyDatabase (docs/RESOURCE-LIMITS-DESIGN.md, L4): the same case table as the Go agent's TestDatabaseRisk,
+    // TestDatabaseDeniedBy and TestDatabaseLimits.
+    def ensureDb(dbs: Seq[String], user: String) =
+      DatabaseAction(
+        DatabaseAction.Action.Ensure(
+          EnsureDatabases(databases = dbs, user = user, password = "pw")
+        )
+      )
+    def dropDb(dbs: Seq[String], user: String) =
+      DatabaseAction(
+        DatabaseAction.Action.Drop(DropDatabases(databases = dbs, user = user))
+      )
+    def sqlUserDb(user: String) =
+      DatabaseAction(
+        DatabaseAction.Action.EnsureUser(
+          EnsureSqlUser(
+            user = user,
+            hosts = Seq("%"),
+            password = "pw",
+            privileges = Seq("USAGE")
+          )
+        )
+      )
+    check(
+      "database limits: the system databases and the server's own accounts are refused",
+      DatabaseLimits.risk(ensureDb(Seq("nova"), "nova")).isEmpty &&
+        DatabaseLimits
+          .risk(ensureDb(Seq("nova", "mysql"), "nova"))
+          .contains("makes or changes the system database mysql") &&
+        DatabaseLimits
+          .risk(ensureDb(Seq("Performance_Schema"), "x"))
+          .contains(
+            "makes or changes the system database Performance_Schema"
+          ) &&
+        DatabaseLimits.risk(ensureDb(Seq("sys"), "x")).isDefined &&
+        DatabaseLimits.risk(ensureDb(Seq("information_schema"), "x")).isDefined &&
+        DatabaseLimits
+          .risk(ensureDb(Seq("nova"), "root"))
+          .contains("sets the password of the database account root") &&
+        DatabaseLimits
+          .risk(ensureDb(Seq("nova"), "ROOT"))
+          .contains("sets the password of the database account ROOT") &&
+        DatabaseLimits.risk(ensureDb(Seq("nova"), "mariadb.sys")).isDefined &&
+        DatabaseLimits.risk(ensureDb(Seq("nova"), "mysql")).isDefined &&
+        DatabaseLimits.risk(ensureDb(Seq("mysql_extra"), "rooty")).isEmpty &&
+        DatabaseLimits.risk(dropDb(Seq("nova"), "nova")).isEmpty &&
+        DatabaseLimits
+          .risk(dropDb(Seq("mysql"), "nova"))
+          .contains("drops the system database mysql") &&
+        DatabaseLimits
+          .risk(dropDb(Seq("nova"), "root"))
+          .contains("drops the database account root") &&
+        DatabaseLimits.risk(sqlUserDb("exporter")).isEmpty &&
+        DatabaseLimits
+          .risk(sqlUserDb("root"))
+          .contains("sets the password of the database account root")
+    )
+    val dbPolicy = dir.resolve("db-policy")
+    Files.write(
+      dbPolicy,
+      """default_role admin
+        |role dbapplier facts,observe,apply-database
+        |role dblimited facts,observe,apply-database
+        |limit dblimited databases app_*,nova
+        |limit dblimited sqlusers app_*,nova
+        |role boss all
+        |role admin all
+        |""".stripMargin.getBytes(StandardCharsets.UTF_8)
+    )
+    val dbRisky =
+      List(ensureDb(Seq("nova"), "nova"), dropDb(Seq("mysql"), "nova"))
+    def dbRefusal(role: Option[String], call: List[DatabaseAction]) =
+      DatabaseLimits.refusal(headers(role), call, dbPolicy, revoked)
+    check(
+      "database limits: a role without all is refused in the agent's words; all, the default role, no role and no policy are not limited",
+      dbRefusal(Some("dbapplier"), dbRisky).exists(r =>
+        r.startsWith(
+          "role 'dbapplier' may not make this change: it drops the system database mysql"
+        ) && r.endsWith("only a role with the operation all may make it)")
+      ) &&
+        dbRefusal(Some("dbapplier"), dbRisky.take(1)).isEmpty &&
+        dbRefusal(Some("boss"), dbRisky).isEmpty &&
+        dbRefusal(Some("admin"), dbRisky).isEmpty &&
+        dbRefusal(None, dbRisky).isEmpty &&
+        DatabaseLimits
+          .refusal(
+            headers(Some("dbapplier")),
+            dbRisky,
+            dir.resolve("no-policy"),
+            revoked
+          )
+          .isEmpty &&
+        dbRefusal(Some("dbapplier,boss"), dbRisky).isEmpty &&
+        dbRefusal(Some("dbapplier,dbapplier"), dbRisky).isDefined
+    )
+    def dbLimit(role: String, a: DatabaseAction) =
+      NameLimits.refusal(
+        headers(Some(role)),
+        "ApplyDatabase",
+        NameLimits.databaseNeeds(a),
+        dbPolicy,
+        revoked
+      )
+    check(
+      "database limits: the names an action acts on",
+      NameLimits.databaseNeeds(ensureDb(Seq("a", "b"), "u")) ==
+        List("databases" -> "a", "databases" -> "b", "sqlusers" -> "u") &&
+        NameLimits.databaseNeeds(dropDb(Seq("a"), "u")) ==
+        List("databases" -> "a", "sqlusers" -> "u") &&
+        NameLimits.databaseNeeds(sqlUserDb("exporter")) ==
+        List("sqlusers" -> "exporter")
+    )
+    check(
+      "database limits: listed names pass and others are refused, in the agent's words",
+      dbLimit("dblimited", ensureDb(Seq("app_one", "nova"), "app_one")).isEmpty &&
+        dbLimit("dblimited", ensureDb(Seq("neutron"), "nova")).contains(
+          "role 'dblimited' may change only the databases app_*, nova; neutron is not one of them"
+        ) &&
+        dbLimit("dblimited", ensureDb(Seq("nova"), "other")).contains(
+          "role 'dblimited' may change only the database users app_*, nova; other is not one of them"
+        ) &&
+        dbLimit("dblimited", dropDb(Seq("zzz"), "nova")).isDefined &&
+        dbLimit("dblimited", sqlUserDb("exporter")).isDefined &&
+        dbLimit("dbapplier", ensureDb(Seq("anything"), "anyone")).isEmpty
+    )
+    check(
+      "database limits: the kinds databases and sqlusers parse, another kind is said to be unknown",
+      Policy
+        .parse(Files.readString(dbPolicy))
+        .exists(_.limits("dblimited")("databases") == List("app_*", "nova")) &&
+        Policy
+          .parse(
+            "default_role r\nrole r facts,apply-database\nlimit r tables x\n"
+          )
+          .left
+          .exists(_.contains("unknown limit kind tables"))
+    )
+
     // The interceptor puts the caller's role in the headers
     val decision: AuthInterceptor.Decision =
       AuthInterceptor.Decision.Allow("x", Some("deployer"))

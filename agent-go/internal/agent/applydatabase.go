@@ -18,9 +18,18 @@ import (
 // server on this node, by running the `mariadb` client itself as root over the
 // unix socket with a fixed argument list and the SQL on its standard input:
 // no shell. It is its own policy operation, `apply-database`, since root on the
-// database server can read and change everything in it. It stops at the first
-// action that fails and says how far it got.
+// database server can read and change everything in it. A role without the
+// operation `all` is refused the system databases and the server's own accounts,
+// and a role with `limit` lines only the databases and users they name
+// (databaselimits.go); a refusal comes before anything is changed. It stops at
+// the first action that fails and says how far it got.
 func (s *Service) ApplyDatabase(ctx context.Context, req *pb.ApplyDatabaseRequest) (*pb.ApplyReply, error) {
+	if err := databaseDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
+	if err := databaseLimitDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
 		if err := applyOneDatabase(a); err != nil {

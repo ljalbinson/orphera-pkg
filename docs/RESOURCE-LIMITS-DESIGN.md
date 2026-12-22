@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is not built. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` only (agents 0.1.247, Go and Scala; see *L4, apply-database*), not yet lab-tested; the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -46,7 +46,7 @@ One new line, same shape as `paths`:
 limit <role> <kind> <pattern>[,<pattern>...]
 ```
 
-where `kind` is one of `users`, `groups`, `usergroups`, `packages`, `units`, and a pattern is a name, or a name with `*`
+where `kind` is one of `users`, `groups`, `usergroups`, `packages`, `units`, `databases`, `sqlusers` (the last two are L4), and a pattern is a name, or a name with `*`
 at the end (`deploy-*`). Meaning:
 
 | Kind | Limits |
@@ -56,6 +56,8 @@ at the end (`deploy-*`). Meaning:
 | `usergroups` | the supplementary groups it may give a user (always minus the built-in list above) |
 | `packages` | the package names `apply-software` may install or remove |
 | `units` | the systemd units it may enable, disable, start, stop or restart |
+| `databases` | the databases `apply-database` may make or drop (the `databases` of an `Ensure` or a `Drop`) |
+| `sqlusers` | the database users it may make, set the password of or drop (the `user` of an `Ensure`, a `Drop` or an `EnsureSqlUser`) |
 
 As with `paths`, a role with no `limit` line for a kind is not limited for that kind. What the agent does with several
 roles, and the other rules (decided while building L2 and L3, so these are the behaviour):
@@ -152,6 +154,30 @@ What I would build first, in order, each its own branch, version bump and lab te
 Open points for L4: whether limits on `keystoneusers` and the OpenStack names are worth their parser and test cost before such a
 role exists (I would leave them out), and whether the built-in database and Keystone lists belong in the agent as for
 groups in L1 (I would put them there: they are the same in both agents and no site will want a role to touch `mysql`).
+
+## L4, apply-database (built, agents 0.1.247)
+
+What the survey proposed, as built (`databaselimits.go` in the Go agent, `DatabaseLimits.scala` and `NameLimits.scala` in the Scala agent, the case table the same in both):
+
+- **Built-in refusals**, for every role without the operation `all`, whatever its limits: a database named `mysql`, `sys`,
+  `performance_schema` or `information_schema` (compared without regard to case) in an `Ensure` or a `Drop`, and the
+  user `root`, `mariadb.sys` or `mysql` (at any host) in an `Ensure`, a `Drop` or an `EnsureSqlUser`. The lists are in the
+  agents, not in the policy: no site wants a role to touch `mysql`. The refusal reads `role 'dbops' may not make this
+  change: it makes or changes the system database mysql (a database or account of the server itself; only a role with the
+  operation all may make it)`; the other verbs are `drops the system database X`, `sets the password of the database
+  account X` and `drops the database account X`.
+- **Limits** `databases` and `sqlusers` on a role that has `apply-database`, as `packages` and `units` are for
+  `apply-software`: `role 'dbops' may change only the databases app_*, nova; neutron is not one of them` and `... may change
+  only the database users app_*, nova; other is not one of them`. An `Ensure` or a `Drop` is checked for each database and
+  for its user; an `EnsureSqlUser` for its user only (its privileges are already from a short fixed list). The Scala agent
+  has no `EnsureSqlUser` action; it checks the names and then says the action is unknown.
+- The order is the built-in check, then the limits, then the call: both before the first action, so a refused call
+  changes nothing.
+- `issue-policy` refuses an agent older than 0.1.247 for a policy with a `databases` or `sqlusers` line (an older agent
+  reads the line as an error and would refuse every call), and warns for a role that has `apply-database`, not `all` or
+  `run`, and no limit for those two kinds.
+- Open points answered as recommended: no limits on Keystone or OpenStack names yet, and the built-in lists in the agents.
+- Lab test: role `dblimitlab` in `access.yaml` on tst3 and `manifests/test_database_limits.sh`.
 
 ## Tests
 

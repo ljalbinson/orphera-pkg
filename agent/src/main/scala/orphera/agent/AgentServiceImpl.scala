@@ -173,7 +173,14 @@ class AgentServiceImpl(
       request: ApplyDatabaseRequest,
       ctx: Metadata
   ): IO[ApplyReply] =
-    IO.blocking(TypedDatabase.apply(request.actions.toList))
+    val actions = request.actions.toList
+    DatabaseLimits.check(ctx, actions) >>
+      NameLimits.check(
+        ctx,
+        "ApplyDatabase",
+        actions.flatMap(NameLimits.databaseNeeds)
+      ) >>
+      IO.blocking(TypedDatabase.apply(actions))
 
   def applyRabbit(
       request: ApplyRabbitRequest,

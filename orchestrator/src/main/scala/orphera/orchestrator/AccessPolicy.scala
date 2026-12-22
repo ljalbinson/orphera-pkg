@@ -74,6 +74,13 @@ object AccessPolicy:
     */
   val MinAgentForLimits = "0.1.245"
 
+  /** The first agent (Go and Scala) that knows the `limit` kinds `databases`
+    * and `sqlusers` (docs/RESOURCE-LIMITS-DESIGN.md, L4). An older agent reads
+    * a line with such a kind as an error and refuses every call, so one is not
+    * placed on it.
+    */
+  val MinAgentForDatabaseLimits = "0.1.247"
+
   /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
     * the mode for nodes not named below, and the nodes that are on `accept` or
     * `required` instead.
@@ -357,7 +364,9 @@ object AccessPolicy:
     "groups" -> "apply-access",
     "usergroups" -> "apply-access",
     "packages" -> "apply-software",
-    "units" -> "apply-software"
+    "units" -> "apply-software",
+    "databases" -> "apply-database",
+    "sqlusers" -> "apply-database"
   )
 
   private def limitsOf(
@@ -409,7 +418,8 @@ object AccessPolicy:
     */
   private val LimitsOfOperation: List[(String, List[String])] = List(
     "apply-access" -> List("users", "groups", "usergroups"),
-    "apply-software" -> List("packages", "units")
+    "apply-software" -> List("packages", "units"),
+    "apply-database" -> List("databases", "sqlusers")
   )
 
   /** Warnings for roles that may apply users, groups, packages or units, and
@@ -890,6 +900,21 @@ object AccessPolicy:
   /** Whether `policy` (a node's policy file) has `limit` lines in it. */
   def limitsNames(policy: String): Boolean =
     policy.linesIterator.exists(_.startsWith("limit "))
+
+  /** Whether `policy` (a node's policy file) has a `limit` line for the kinds
+    * `databases` or `sqlusers`.
+    */
+  def limitsDatabaseNames(policy: String): Boolean =
+    policy.linesIterator.exists { l =>
+      val f = l.split("\\s+")
+      f.length > 2 && f(0) == "limit" && (f(2) == "databases" || f(2) == "sqlusers")
+    }
+
+  /** Whether this agent reads the `databases` and `sqlusers` kinds: from
+    * `MinAgentForDatabaseLimits`.
+    */
+  def agentCanLimitDatabaseNames(agentVersion: String): Boolean =
+    atLeast(agentVersion, MinAgentForDatabaseLimits)
 
   /** Whether this agent reads `limit` lines: Go and Scala alike, from
     * `MinAgentForLimits`.

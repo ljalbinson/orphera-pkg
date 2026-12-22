@@ -143,9 +143,17 @@ object Policy:
 
   val All = "all"
 
-  /** The kinds a `limit` line may name (docs/RESOURCE-LIMITS-DESIGN.md, L2). */
+  /** The kinds a `limit` line may name (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L4). */
   val LimitKinds: List[String] =
-    List("users", "groups", "usergroups", "packages", "units")
+    List(
+      "users",
+      "groups",
+      "usergroups",
+      "packages",
+      "units",
+      "databases",
+      "sqlusers"
+    )
 
   /** What each kind limits, in a refusal; the same words as the Go agent. */
   val LimitWords: Map[String, String] = Map(
@@ -153,7 +161,9 @@ object Policy:
     "groups" -> "may change only the groups",
     "usergroups" -> "may give a user only the groups",
     "packages" -> "may install or remove only the packages",
-    "units" -> "may control only the units"
+    "units" -> "may control only the units",
+    "databases" -> "may change only the databases",
+    "sqlusers" -> "may change only the database users"
   )
 
   /** A name as accounts, groups, packages and units are written, with `*`

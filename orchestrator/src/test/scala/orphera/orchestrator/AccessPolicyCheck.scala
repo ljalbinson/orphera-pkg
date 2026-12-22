@@ -214,6 +214,57 @@ object AccessPolicyCheck:
         !AccessPolicy.agentCanLimitNames("0.1.244")
     )
     check(
+      "database limits: emitted as limit lines, refused without apply-database, warned about when missing", {
+        val text =
+          "default_role: admin\nroles:\n  dbops:\n    allow: [apply-database]\n" +
+            "    limits:\n      sqlusers: [app_*]\n      databases: [app_*, nova]\n" +
+            "  open:\n    allow: [apply-database]\n  admin:\n    allow: all\n"
+        val parsed = AccessPolicy.parse(text)
+        parsed
+          .flatMap(s => AccessPolicy.policyFor(s, "tst0", groups, names))
+          .exists(p =>
+            p.linesIterator.toList.containsSlice(
+              List(
+                "role dbops apply-database",
+                "limit dbops databases app_*,nova",
+                "limit dbops sqlusers app_*"
+              )
+            )
+          ) &&
+        parsed
+          .map(AccessPolicy.unlimited)
+          .exists(w =>
+            w.size == 1 &&
+              w.exists(
+                _.startsWith(
+                  "role open: apply-database with no limit for databases, sqlusers"
+                )
+              )
+          ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-software]\n    limits:\n      databases: [a]\n",
+          "limits the operation apply-database"
+        )
+      }
+    )
+    check(
+      "limitsDatabaseNames sees a databases or sqlusers line, and agents from 0.1.247 (Go and Scala) can read them",
+      AccessPolicy.limitsDatabaseNames(
+        "default_role a\nrole a all\nlimit a databases x\n"
+      ) &&
+        AccessPolicy.limitsDatabaseNames(
+          "default_role a\nrole a all\nlimit a sqlusers x\n"
+        ) &&
+        !AccessPolicy.limitsDatabaseNames(
+          "default_role a\nrole a all\nlimit a users x\nlimit a packages y\n"
+        ) &&
+        !AccessPolicy.limitsDatabaseNames("default_role a\nrole a all\n") &&
+        AccessPolicy.agentCanLimitDatabaseNames("0.1.247+go") &&
+        AccessPolicy.agentCanLimitDatabaseNames("0.1.247") &&
+        !AccessPolicy.agentCanLimitDatabaseNames("0.1.246+go") &&
+        !AccessPolicy.agentCanLimitDatabaseNames("0.1.245")
+    )
+    check(
       "the policy parser (common) reads limit lines and fails closed on a bad one",
       orphera.common.Policy
         .parse(
