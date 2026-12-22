@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- `manifests/cinder_single_node.scala` (the lab Cinder): `[nova] cafile = /etc/cinder/ssl/ca.crt`, as the prod Cinder already had. Without it cinder-api cannot verify Nova or Keystone over https when it removes the attachment of an in-use volume, and the detach fails with a 500. Not run in the lab: apply it and detach a volume (`manifests/test_cinder.sh` does not detach).
+
 ### Added
 - The Keystone registration (`keystoneEntries`, `ApplyKeystone`, agents 0.1.246, Go and Scala, and the Python script used by an agent without the call) gives every service user the role `service` in its project besides `admin`, makes the role if it is missing, and the check fails with `<user> does not hold the role service in project <project>` when the grant is missing. Without it Cinder refuses Nova's detach of a server-owned attachment (409 `ConflictNovaUsingAttachment`); until now the grant for `nova` was made by hand. Heat's and Barbican's own `roles` are unchanged (they are created, not granted). New checks: Go `TestKeystoneServiceRole`, `AgentTypedCheck` 3, `ApplyCheck` 2. An agent older than 0.1.246 does not grant it and its check does not look: run `orphera deploy-agent` on the node that registers (prod0 for Nova) first.
 - `utils/tempest-check.sh`, `utils/tempest-start.sh` and `utils/tempest-progress.sh`: check that the prod cloud is ready for a full Tempest run (units idle, services up in the numbers needed, both accounts, fixtures clean, both projects empty, no stuck backup or `tempest-test-*` image), start the run detached in the next free log (`full3.log`, ...), and show how far it is and, when it has finished, the Totals and the failing tests. Tests in `utils/test-tempest-utils.sh` (52 checks, in `make check-prod-build`) run the programs the scripts send to prod0 against stand-ins for the cloud; shell completion for them.

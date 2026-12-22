@@ -174,6 +174,9 @@ object cinder_single_node extends OrpheraApply:
       ("keystone_authtoken", "username", "cinder"),
       ("keystone_authtoken", "password", s"${cinderPassword.reveal}"),
       ("keystone_authtoken", "cafile", "/etc/cinder/ssl/ca.crt"),
+      // cinder-api asks Nova (through Keystone over https) before it deletes the attachment of an in-use volume;
+      // without a CA here that call fails with CERTIFICATE_VERIFY_FAILED (found on the prod cloud, 2026-12-20).
+      ("nova", "cafile", "/etc/cinder/ssl/ca.crt"),
       ("oslo_concurrency", "lock_path", "/var/lib/cinder/tmp"),
       ("ceph", "volume_driver", "cinder.volume.drivers.rbd.RBDDriver"),
       ("ceph", "volume_backend_name", "ceph"),
