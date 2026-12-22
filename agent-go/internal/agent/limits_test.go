@@ -80,6 +80,7 @@ func installNeed(name string) []limitNeed {
 // The refusal says the role, the limit and the name; a provoked refusal is
 // asserted here, not left as an error in a passing run.
 func TestLimitDeniedBy(t *testing.T) {
+	captureRefusals(t)
 	deployer := Caller{Cert: operatorCert("alice", "deployer", 1)}
 	f := files(limitPolicyText, "")
 	call := func(c Caller, method string, n []limitNeed) error { return limitDeniedBy(f, c, method, n) }
@@ -141,6 +142,7 @@ func TestLimitDeniedBy(t *testing.T) {
 // groups deployer and other may install only what deployer allows, since other
 // has no apply-software and so no say in it.
 func TestLimitDeniedByTwoRoles(t *testing.T) {
+	captureRefusals(t)
 	text := limitPolicyText + "kerberos_realm TEST.EXAMPLE\nkerberos_mode accept\n" +
 		"kerberos_group g-dep deployer\nkerberos_group g-oth other\nkerberos_group g-open open\n"
 	cert := operatorCert("alice", "deployer", 1)

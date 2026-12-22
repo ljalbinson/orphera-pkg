@@ -114,6 +114,7 @@ role admin all
 `
 
 func TestAccessDeniedBy(t *testing.T) {
+	captureRefusals(t)
 	fakeAccounts(t)
 	applier := Caller{Cert: operatorCert("alice", "applier", 1)}
 	risky := []*pb.AccessAction{
@@ -150,6 +151,7 @@ func TestAccessDeniedBy(t *testing.T) {
 
 // A caller in two groups holds two roles; one with all is enough.
 func TestAccessDeniedByTwoRoles(t *testing.T) {
+	captureRefusals(t)
 	fakeAccounts(t)
 	text := accessPolicyText + "kerberos_realm TEST.EXAMPLE\nkerberos_mode accept\n" +
 		"kerberos_group g-apply applier\nkerberos_group g-boss boss\n"

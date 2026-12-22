@@ -3,6 +3,9 @@
 package agent
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 
@@ -10,6 +13,21 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// captureRefusals keeps the agent's log of refusals out of the test run's
+// output, and fails the test if it logged none: a test that provokes refusals
+// asserts that they were logged, and a passing run shows no refusal as an error.
+func captureRefusals(t *testing.T) {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() {
+		log.SetOutput(os.Stderr)
+		if !t.Failed() && !strings.Contains(buf.String(), "REFUSED") {
+			t.Errorf("the refusals were not logged: %q", buf.String())
+		}
+	})
+}
 
 func sqlOnlyA(user string) *pb.DatabaseAction {
 	return &pb.DatabaseAction{Action: &pb.DatabaseAction_EnsureUser{EnsureUser: &pb.EnsureSqlUser{
@@ -57,6 +75,7 @@ func TestDatabaseRisk(t *testing.T) {
 }
 
 func TestDatabaseDeniedBy(t *testing.T) {
+	captureRefusals(t)
 	applier := Caller{Cert: operatorCert("alice", "dbapplier", 1)}
 	risky := []*pb.DatabaseAction{ensureA([]string{"nova"}, "nova", "pw", "", ""), dropA([]string{"mysql"}, "nova")}
 	safe := []*pb.DatabaseAction{ensureA([]string{"nova"}, "nova", "pw", "", "")}
@@ -110,6 +129,7 @@ func TestDatabaseNeeds(t *testing.T) {
 }
 
 func TestDatabaseLimits(t *testing.T) {
+	captureRefusals(t)
 	p, err := ParsePolicy(databasePolicyText)
 	if err != nil {
 		t.Fatal(err)
