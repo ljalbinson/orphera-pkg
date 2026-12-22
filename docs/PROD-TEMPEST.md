@@ -206,6 +206,18 @@ Failures that are expected on this cloud and are not faults:
 - `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url`: Glance answers 400 `URI for web-download does
   not pass filtering` where the test expects the import to be accepted and fail later. Not investigated further.
 
+Two of these three failures leave a resource behind in the project `tempest` every time, so `utils/tempest-check.sh`
+says NOT READY after each full run until they are removed (seen in two runs, 2026-12-22; in the second the log shows
+both):
+
+- `test_rebuild_server` makes a server (`tempest-tempest.common.compute-instance-<n>`, flavor `tempest.nano`) and fails
+  before the test deletes it. `openstack server delete --wait <id>`.
+- `test_image_web_download_import_with_bad_url` makes an image `tempest-test-<n>`; Glance refuses the import with 400 and
+  the image stays `queued`. `openstack image delete <name>`.
+
+The check names both (`the project tempest is empty: server <id> (ACTIVE)`, `no tempest-test image is left behind`).
+Delete them before the next run; they are no fault of the cloud.
+
 ## The failures that remain
 
 Three tests fail on every full run (2026-12-21 and 2026-12-22, the same three), and none is a fault of the cloud.
