@@ -15,7 +15,9 @@ import orphera.orchestrator.*
 //   - /usr/local/sbin/orphera-tempest-fixtures, which as admin sets quotas for the project tempest, makes two flavors
 //     (tempest.nano, tempest.micro), two public copies of the cirros 0.6.3 image, the network tempest-net with a router to
 //     the external network `provider`, and writes /var/lib/orphera-tempest/workspace/etc/tempest.conf and accounts.yaml from
-//     their ids. It is the only thing here that uses admin; Tempest itself runs as the user tempest.
+//     their ids. It is the only thing here that uses admin, apart from `orphera-tempest designate`; Tempest itself runs as the user tempest.
+//     `orphera-tempest designate` uses a second directory, workspace/etc-admin, with the same tempest.conf and an accounts.yaml
+//     that also holds the admin account (the plugin's tests ask for one, and are skipped without); no other run sees it.
 //   - /usr/local/sbin/orphera-tempest: runs the venv's `tempest` in the workspace; `smoke` is `tempest run --smoke
 //     --concurrency 1`, `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
 //     previous run; `designate` the API tests of the Designate plugin (designate_tempest_plugin.tests.api); anything else
@@ -102,6 +104,7 @@ import json, os, subprocess, sys, urllib.request
 BASE = '/opt/orphera-tempest'
 STATE = '/var/lib/orphera-tempest'
 CONF_DIR = STATE + '/workspace/etc'
+ADMIN_DIR = STATE + '/workspace/etc-admin'  # the same configuration with an admin account, for the plugins that need one
 ENV_FILE = '/etc/orphera-tempest/env'
 OPENSTACK = BASE + '/venv/bin/openstack'
 # Two projects: the one Tempest normally uses, and a second account for the test classes that ask for a second set of
@@ -250,13 +253,13 @@ def missing(s):
     return out
 
 
-def render(s):
+def render(s, conf_dir=CONF_DIR):
     f1, f2 = [ident(s['flavors'][n]) for n, _, _ in FLAVORS]
     i1, i2 = [ident(s['images'][n]) for n in IMAGES]
     lines = [
         '[DEFAULT]', 'use_stderr = false', 'log_file = tempest.log', 'log_dir = %s/workspace/logs' % STATE, '',
         '[auth]', 'use_dynamic_credentials = false', 'create_isolated_networks = false',
-        'test_accounts_file = %s/accounts.yaml' % CONF_DIR, 'default_credentials_domain_name = Default', '',
+        'test_accounts_file = %s/accounts.yaml' % conf_dir, 'default_credentials_domain_name = Default', '',
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
@@ -278,6 +281,9 @@ def render(s):
     for p in PROJECTS:  # the user is named like its project
         rows += ['- username: ' + p, '  project_name: ' + p, "  password: '" + password + "'",
                  '  roles:', '  - member', '  - reader']
+    if conf_dir == ADMIN_DIR:  # the admin account: only for the runs that use this directory
+        rows += ['- username: ' + ENV['OS_USERNAME'], '  project_name: ' + ENV['OS_PROJECT_NAME'],
+                 "  password: '" + ENV['OS_PASSWORD'].replace("'", "''") + "'", '  roles:', '  - admin']
     accounts = '\n'.join(rows + [''])
     return conf, accounts
 
@@ -303,8 +309,10 @@ def check():
     s = gather()
     if missing(s):
         sys.exit(1)
-    conf, accounts = render(s)
-    ok = read(CONF_DIR + '/tempest.conf') == conf and read(CONF_DIR + '/accounts.yaml') == accounts
+    ok = True
+    for d in (CONF_DIR, ADMIN_DIR):
+        conf, accounts = render(s, d)
+        ok = ok and read(d + '/tempest.conf') == conf and read(d + '/accounts.yaml') == accounts
     sys.exit(0 if ok else 1)
 
 
@@ -376,13 +384,15 @@ def ensure():
     if left:
         sys.stderr.write('still missing after making it: %s\n' % '; '.join(left))
         sys.exit(1)
-    conf, accounts = render(s)
-    if read(CONF_DIR + '/tempest.conf') != conf:
-        write(CONF_DIR + '/tempest.conf', conf, 0o600)
-        changed.append('tempest.conf')
-    if read(CONF_DIR + '/accounts.yaml') != accounts:
-        write(CONF_DIR + '/accounts.yaml', accounts, 0o600)
-        changed.append('accounts.yaml')
+    for d in (CONF_DIR, ADMIN_DIR):
+        conf, accounts = render(s, d)
+        tag = '' if d == CONF_DIR else 'etc-admin/'
+        if read(d + '/tempest.conf') != conf:
+            write(d + '/tempest.conf', conf, 0o600)
+            changed.append(tag + 'tempest.conf')
+        if read(d + '/accounts.yaml') != accounts:
+            write(d + '/accounts.yaml', accounts, 0o600)
+            changed.append(tag + 'accounts.yaml')
     print('made: %s' % (', '.join(changed) if changed else 'nothing'))
 
 
@@ -410,7 +420,8 @@ if __name__ == '__main__':
        |case "$$1" in
        |  smoke) shift; set -- run --smoke --concurrency 1 "$$@" ;;
        |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
-       |  designate) shift; set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
+       |  designate) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
+       |    set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac

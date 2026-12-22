@@ -276,9 +276,15 @@ change to reach the servers are skipped. The names are also in `/etc/orphera-tem
     orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest designate
 
 runs the plugin's API tests (`designate_tempest_plugin.tests.api`), one at a time. The scenario tests and the
-`tempest.api.*` tests are not in it. The Designate tests run as the user `tempest`; a test that needs the admin
-credentials is not given them (admin is kept out of `tempest.conf`), so what Tempest does with those, skipped or
-failed, is in the first result and is written down here after it.
+`tempest.api.*` tests are not in it.
+
+The plugin's tests ask Tempest for an admin account, and skip a whole class with "Missing Identity Admin API credentials
+in configuration" when there is none. The first run (72 tests: 26 passed, 46 skipped, 0 failed) had none: only the
+unauthenticated checks ran. So `orphera-tempest designate` uses a second directory, `workspace/etc-admin`, whose
+`tempest.conf` is the same and whose `accounts.yaml` also holds the admin account (the admin password, mode 0600, root
+only, as in `/etc/orphera-tempest/env`). `smoke`, `full` and every other run use `workspace/etc`, which has no admin
+account, so their skips and totals are as before. Both directories are made and checked by
+`orphera-tempest-fixtures ensure|check`.
 
 ## Not covered yet
 

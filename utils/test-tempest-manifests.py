@@ -142,7 +142,7 @@ T = tempfile.mkdtemp()
 for old, new in (("/opt/orphera-tempest", T + "/opt"), ("/var/lib/orphera-tempest", T + "/var"), ("/etc/orphera-tempest/env", T + "/env")):
     FIX = FIX.replace(old, new)
 os.makedirs(T + "/opt/venv/bin"); os.makedirs(T + "/var/workspace/etc")
-open(T + "/env", "w").write("OS_AUTH_URL=https://ks:5000/v3\nTEMPEST_PASSWORD=it's-a-pw\n")
+open(T + "/env", "w").write("OS_AUTH_URL=https://ks:5000/v3\nOS_USERNAME=admin\nOS_PASSWORD=ad'min-pw\nOS_PROJECT_NAME=admin\nTEMPEST_PASSWORD=it's-a-pw\n")
 open(T + "/fix.py", "w").write(FIX)
 open(T + "/var/cirros-0.6.3-x86_64-disk.img", "w").write("x")
 FAKE = r'''#!/usr/bin/env python3
@@ -286,6 +286,15 @@ check("ensure sets up the second project and says so", c == 0 and "tempest-alt: 
 check("it leaves the first project's network, subnet and router alone", [x for x in json.loads(before)[0]] == [n for n in st["network"] if n["project"] == "tempest"]
       and "tempest: network" not in o and "tempest: router" not in o and "tempest: quotas" not in o, o)
 check("then check says yes", fix("check")[0] == 0)
+
+# the admin account is in etc-admin only, with the same configuration otherwise
+adm = open(T + "/var/workspace/etc-admin/accounts.yaml").read()
+check("etc-admin/accounts.yaml has the two accounts and the admin account with the role admin, accounts.yaml has no admin",
+      adm.startswith(acc) and "- username: admin\n  project_name: admin\n  password: 'ad''min-pw'\n  roles:\n  - admin\n" in adm
+      and "admin" not in acc, adm)
+check("etc-admin/tempest.conf points at its own accounts.yaml and is otherwise the same",
+      open(T + "/var/workspace/etc-admin/tempest.conf").read().replace("etc-admin/accounts.yaml", "etc/accounts.yaml")
+      == open(T + "/var/workspace/etc/tempest.conf").read())
 
 # the Designate plugin: no [dns] section without the name servers, and one with them
 conf = open(T + "/var/workspace/etc/tempest.conf").read()
