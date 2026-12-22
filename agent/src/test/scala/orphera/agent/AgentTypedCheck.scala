@@ -2279,6 +2279,190 @@ object AgentTypedCheck:
         scala.util.Try(TypedDatabase.observeLogin(via, a)).isFailure
       )
     )
+    // The action EnsureUser and the observe kind sql_user: the same cases as the Go agent's TestSQLUserSQL,
+    // TestSQLUserValidate, TestObserveSQLUser and TestApplyDatabaseEnsureUser.
+    def ensureUser(
+        user: String,
+        hosts: Seq[String],
+        pw: String,
+        privs: String*
+    ) = DatabaseAction.Action.EnsureUser(
+      EnsureSqlUser(user = user, hosts = hosts, password = pw, privileges = privs)
+    )
+    // A fake server: accounts as "user@host" with a password and the grants SHOW GRANTS prints.
+    def withServer(accounts: Map[String, (String, String)])(
+        body: => Unit
+    ): Unit =
+      val old = TypedDatabase.mariadb
+      def userOf(key: String) = key.split("@", 2)(0)
+      def hostOf(key: String) = key.split("@", 2)(1)
+      TypedDatabase.mariadb = (_, stdin, _, _) =>
+        if stdin.startsWith("SELECT COUNT(*)") then
+          val hit = accounts.exists { case (key, (pw, _)) =>
+            stdin.contains(s"User='${userOf(key)}'") &&
+            stdin.contains(s"Host='${hostOf(key)}'") &&
+            stdin.contains(s"PASSWORD('$pw')")
+          }
+          (if hit then "1\n" else "0\n", 0)
+        else if stdin.startsWith("SHOW GRANTS FOR") then
+          accounts
+            .collectFirst {
+              case (key, (_, grants))
+                  if stdin.contains(s"'${userOf(key)}'@'${hostOf(key)}'") =>
+                (grants, 0)
+            }
+            .getOrElse(("ERROR 1141 There is no such grant", 1))
+        else ("", 0)
+      try body
+      finally TypedDatabase.mariadb = old
+    def userAnswer(args: Map[String, String]) =
+      TypedDatabase.observeUser("exporter", args)
+    val userArgs = Map(
+      "hosts" -> "localhost",
+      "password" -> "pw",
+      "privileges" -> "PROCESS\nREPLICATION CLIENT\nSELECT"
+    )
+    val goodGrants =
+      "GRANT SELECT, PROCESS, REPLICATION CLIENT ON *.* TO `exporter`@`localhost` IDENTIFIED BY PASSWORD '*ABC'\n"
+    check(
+      "sql user: the statements make the user at each host, set the password and grant the privileges",
+      {
+        val sql = TypedDatabase.ensureUserSql(
+          TypedDatabase.SqlUserSpec(
+            "clustercheck",
+            List("localhost", "%"),
+            "p'w\\x",
+            List("usage")
+          )
+        )
+        List(
+          "CREATE USER IF NOT EXISTS 'clustercheck'@'localhost' IDENTIFIED BY 'p\\'w\\\\x';",
+          "ALTER USER 'clustercheck'@'localhost' IDENTIFIED BY 'p\\'w\\\\x';",
+          "GRANT USAGE ON *.* TO 'clustercheck'@'localhost';",
+          "CREATE USER IF NOT EXISTS 'clustercheck'@'%' IDENTIFIED BY",
+          "GRANT USAGE ON *.* TO 'clustercheck'@'%';",
+          "FLUSH PRIVILEGES;"
+        ).forall(w => sql.contains(w))
+      }
+    )
+    withClient("", "") {
+      val r = database(
+        ensureUser("clustercheck", Seq("localhost", "%"), "pw", "USAGE")
+      )
+      check(
+        "sql user: EnsureUser runs the statements once",
+        r.error.isEmpty && r.completed == 1 && sqlCalls.size == 1 &&
+          sqlCalls.head._1.contains("GRANT USAGE ON *.* TO 'clustercheck'@'%';"),
+        r.error
+      )
+    }
+    withClient("", "") {
+      val bad = List(
+        ensureUser("a'b", Seq("localhost"), "pw", "SELECT"),
+        ensureUser("x", Nil, "pw", "SELECT"),
+        ensureUser("x", Seq("a'; DROP"), "pw", "SELECT"),
+        ensureUser("x", Seq("localhost"), "pw"),
+        ensureUser("x", Seq("localhost"), "pw", "ALL PRIVILEGES"),
+        ensureUser("x", Seq("localhost"), "pw", "SELECT WITH GRANT OPTION"),
+        ensureUser("x", Seq("localhost"), "a\u0000b", "SELECT")
+      )
+      check(
+        "sql user: a bad user, host, privilege or password is refused before the client runs",
+        bad.forall(a => database(a).error.nonEmpty) && sqlCalls.isEmpty
+      )
+    }
+    withClient("s3cret", "") {
+      val r = database(ensureUser("x", Seq("localhost"), "s3cret", "SELECT"))
+      check(
+        "sql user: the password is not in the error",
+        r.error.nonEmpty && !r.error.contains("s3cret") &&
+          r.error.contains("***"),
+        r.error
+      )
+    }
+    withServer(Map("exporter@localhost" -> ("pw", goodGrants))) {
+      check(
+        "sql_user: the user with the password and the privileges is yes",
+        userAnswer(userArgs) == Map("ok" -> "yes", "why" -> "")
+      )
+    }
+    withServer(Map("exporter@localhost" -> ("old", goodGrants))) {
+      val v = userAnswer(userArgs)
+      check(
+        "sql_user: another password is no, and says so",
+        v("ok") == "no" && v("why").contains("not there with this password"),
+        v.toString
+      )
+    }
+    withServer(
+      Map(
+        "exporter@localhost" -> ("pw", "GRANT SELECT ON *.* TO `exporter`@`localhost`\n")
+      )
+    ) {
+      val v = userAnswer(userArgs)
+      check(
+        "sql_user: a missing privilege is no, and names it",
+        v("ok") == "no" && v("why").contains("lacks PROCESS"),
+        v.toString
+      )
+    }
+    withServer(
+      Map(
+        "exporter@localhost" -> ("pw", "GRANT ALL PRIVILEGES ON *.* TO `exporter`@`localhost`\n")
+      )
+    ) {
+      check(
+        "sql_user: ALL PRIVILEGES covers every privilege asked for",
+        userAnswer(userArgs)("ok") == "yes"
+      )
+    }
+    val twoHosts =
+      Map("hosts" -> "localhost\n%", "password" -> "pw", "privileges" -> "USAGE")
+    withServer(
+      Map("exporter@localhost" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"))
+    ) {
+      check(
+        "sql_user: a user at only one of two hosts is no",
+        userAnswer(twoHosts)("ok") == "no"
+      )
+    }
+    withServer(
+      Map(
+        "exporter@localhost" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"),
+        "exporter@%" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`%`\n")
+      )
+    ) {
+      check(
+        "sql_user: a user at both hosts is yes, and the observe kind is wired",
+        userAnswer(twoHosts)("ok") == "yes" &&
+          Observe
+            .item(
+              Observation(
+                id = 1,
+                kind = "sql_user",
+                target = "exporter",
+                args = twoHosts
+              )
+            )
+            .values
+            .get("ok")
+            .contains("yes")
+      )
+    }
+    locally {
+      val old = TypedDatabase.mariadb
+      TypedDatabase.mariadb = (_, _, _, _) =>
+        ("syntax error near PASSWORD('pw')", 1)
+      val failure = scala.util.Try(userAnswer(userArgs)).failed.toOption
+      TypedDatabase.mariadb = old
+      check(
+        "sql_user: a server that cannot be queried is an error, and the password is not in it",
+        failure.exists(e =>
+          !e.getMessage.contains("'pw'") && e.getMessage.contains("***")
+        ),
+        failure.map(_.getMessage).getOrElse("no error")
+      )
+    }
     check(
       "database: its own policy operation",
       Policy.operationOf("ApplyDatabase").contains("apply-database")

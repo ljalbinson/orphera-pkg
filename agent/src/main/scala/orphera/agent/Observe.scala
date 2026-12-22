@@ -60,6 +60,7 @@ object Observe:
     case "sql_exists" =>
       TypedDatabase.observeExists(it.target, it.args.getOrElse("user", ""))
     case "sql_login"      => TypedDatabase.observeLogin(it.target, it.args)
+    case "sql_user"       => TypedDatabase.observeUser(it.target, it.args)
     case "rabbit_account" =>
       TypedRabbit.observeAccount(it.target, it.args)
     case "container"         => TypedContainers.observeContainer(it.target)
