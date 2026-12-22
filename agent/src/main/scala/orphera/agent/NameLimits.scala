@@ -11,11 +11,12 @@ import io.grpc.{Metadata, Status}
 import orphera.common.*
 
 /** A role's `limit` lines (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L3): the
-  * names `ApplyAccess`, `ApplySoftware` and `ApplyDatabase` may act on. Every action of a call
-  * is checked before the first runs, so a refusal changes nothing. The roles
-  * are the ones the interceptor found and put in the request headers, as for
-  * `PathLimits`; a node with no policy and a caller with no role are not
-  * limited. The same rules, in the same words, as the Go agent (`limits.go`).
+  * names `ApplyAccess`, `ApplySoftware` and `ApplyDatabase` may act on. Every
+  * action of a call is checked before the first runs, so a refusal changes
+  * nothing. The roles are the ones the interceptor found and put in the request
+  * headers, as for `PathLimits`; a node with no policy and a caller with no
+  * role are not limited. The same rules, in the same words, as the Go agent
+  * (`limits.go`).
   */
 object NameLimits:
 

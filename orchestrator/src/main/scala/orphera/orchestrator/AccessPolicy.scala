@@ -907,7 +907,9 @@ object AccessPolicy:
   def limitsDatabaseNames(policy: String): Boolean =
     policy.linesIterator.exists { l =>
       val f = l.split("\\s+")
-      f.length > 2 && f(0) == "limit" && (f(2) == "databases" || f(2) == "sqlusers")
+      f.length > 2 && f(0) == "limit" && (f(2) == "databases" || f(
+        2
+      ) == "sqlusers")
     }
 
   /** Whether this agent reads the `databases` and `sqlusers` kinds: from

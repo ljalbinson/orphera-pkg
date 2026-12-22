@@ -3042,7 +3042,9 @@ object AgentTypedCheck:
             "makes or changes the system database Performance_Schema"
           ) &&
         DatabaseLimits.risk(ensureDb(Seq("sys"), "x")).isDefined &&
-        DatabaseLimits.risk(ensureDb(Seq("information_schema"), "x")).isDefined &&
+        DatabaseLimits
+          .risk(ensureDb(Seq("information_schema"), "x"))
+          .isDefined &&
         DatabaseLimits
           .risk(ensureDb(Seq("nova"), "root"))
           .contains("sets the password of the database account root") &&
@@ -3121,7 +3123,10 @@ object AgentTypedCheck:
     )
     check(
       "database limits: listed names pass and others are refused, in the agent's words",
-      dbLimit("dblimited", ensureDb(Seq("app_one", "nova"), "app_one")).isEmpty &&
+      dbLimit(
+        "dblimited",
+        ensureDb(Seq("app_one", "nova"), "app_one")
+      ).isEmpty &&
         dbLimit("dblimited", ensureDb(Seq("neutron"), "nova")).contains(
           "role 'dblimited' may change only the databases app_*, nova; neutron is not one of them"
         ) &&

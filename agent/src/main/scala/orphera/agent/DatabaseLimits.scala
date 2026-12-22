@@ -15,11 +15,11 @@ import orphera.common.*
   * or accounts, whatever its `limit` lines. Root on the database server reads
   * and changes everything in it, and one name is enough: Ensure grants all
   * privileges on each database it names (`mysql` is the grant tables), and
-  * Ensure or EnsureUser with the user `root` sets the password of the
-  * server's administrator. The roles are the ones the interceptor found and
-  * put in the request headers, comma-separated, as for `AccessLimits`; a node
-  * with no policy, a caller with no role, and a caller with a role that has
-  * `all` are not limited. The same rules, in the same words, as the Go agent
+  * Ensure or EnsureUser with the user `root` sets the password of the server's
+  * administrator. The roles are the ones the interceptor found and put in the
+  * request headers, comma-separated, as for `AccessLimits`; a node with no
+  * policy, a caller with no role, and a caller with a role that has `all` are
+  * not limited. The same rules, in the same words, as the Go agent
   * (`databaselimits.go`).
   */
 object DatabaseLimits:

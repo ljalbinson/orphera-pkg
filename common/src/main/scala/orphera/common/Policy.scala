@@ -143,7 +143,9 @@ object Policy:
 
   val All = "all"
 
-  /** The kinds a `limit` line may name (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L4). */
+  /** The kinds a `limit` line may name (docs/RESOURCE-LIMITS-DESIGN.md, L2 and
+    * L4).
+    */
   val LimitKinds: List[String] =
     List(
       "users",
