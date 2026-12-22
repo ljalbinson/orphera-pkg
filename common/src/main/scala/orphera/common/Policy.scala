@@ -156,7 +156,9 @@ object Policy:
       "databases",
       "sqlusers",
       "containers",
-      "images"
+      "images",
+      "vhosts",
+      "rabbitusers"
     )
 
   /** What each kind limits, in a refusal; the same words as the Go agent. */
@@ -169,7 +171,9 @@ object Policy:
     "databases" -> "may change only the databases",
     "sqlusers" -> "may change only the database users",
     "containers" -> "may remove only the containers",
-    "images" -> "may pull or remove only the images"
+    "images" -> "may pull or remove only the images",
+    "vhosts" -> "may change only the RabbitMQ vhosts",
+    "rabbitusers" -> "may change only the RabbitMQ users"
   )
 
   /** A name as accounts, groups, packages and units are written, with `*`

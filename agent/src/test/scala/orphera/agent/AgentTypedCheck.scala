@@ -3241,6 +3241,120 @@ object AgentTypedCheck:
           .isRight
     )
 
+    // ApplyRabbit (docs/RESOURCE-LIMITS-DESIGN.md, L4): the same cases as the Go agent's TestRabbitRisk,
+    // TestRabbitDeniedBy, TestRabbitNeeds and TestRabbitLimits.
+    def ensureRmq(v: String, u: String) =
+      RabbitAction(
+        RabbitAction.Action.Ensure(
+          EnsureRabbitAccount(vhost = v, user = u, password = "pw")
+        )
+      )
+    def dropRmq(v: String, u: String) =
+      RabbitAction(
+        RabbitAction.Action.Drop(DropRabbitAccount(vhost = v, user = u))
+      )
+    check(
+      "rabbit limits: the broker's own account guest is refused, by exact name",
+      RabbitLimits.risk(ensureRmq("nova", "nova")).isEmpty &&
+        RabbitLimits
+          .risk(ensureRmq("nova", "guest"))
+          .contains(
+            "sets the password of the broker account guest and gives it permissions"
+          ) &&
+        RabbitLimits.risk(ensureRmq("/", "guest")).isDefined &&
+        RabbitLimits
+          .risk(dropRmq("nova", "guest"))
+          .contains("drops the broker account guest") &&
+        RabbitLimits.risk(dropRmq("nova", "nova")).isEmpty &&
+        RabbitLimits.risk(ensureRmq("nova", "Guest")).isEmpty &&
+        RabbitLimits.risk(ensureRmq("guest", "nova")).isEmpty &&
+        RabbitLimits.risk(RabbitAction()).isEmpty
+    )
+    val rmqPolicy = dir.resolve("rmq-policy")
+    Files.write(
+      rmqPolicy,
+      """default_role admin
+        |role rmqapplier facts,observe,apply-rabbit
+        |role rmqlimited facts,observe,apply-rabbit
+        |limit rmqlimited vhosts app_*,nova
+        |limit rmqlimited rabbitusers app_*,nova
+        |role boss all
+        |role admin all
+        |""".stripMargin.getBytes(StandardCharsets.UTF_8)
+    )
+    val rmqRisky = List(ensureRmq("nova", "nova"), ensureRmq("nova", "guest"))
+    def rmqRefusal(role: Option[String], call: List[RabbitAction]) =
+      RabbitLimits.refusal(headers(role), call, rmqPolicy, revoked)
+    check(
+      "rabbit limits: a role without all is refused in the agent's words; all, the default role, no role and no policy are not limited",
+      rmqRefusal(Some("rmqapplier"), rmqRisky).exists(r =>
+        r.startsWith(
+          "role 'rmqapplier' may not make this change: it sets the password of the broker account guest and gives it permissions"
+        ) && r.endsWith("only a role with the operation all may make it)")
+      ) &&
+        rmqRefusal(Some("rmqapplier"), rmqRisky.take(1)).isEmpty &&
+        rmqRefusal(Some("boss"), rmqRisky).isEmpty &&
+        rmqRefusal(Some("admin"), rmqRisky).isEmpty &&
+        rmqRefusal(None, rmqRisky).isEmpty &&
+        RabbitLimits
+          .refusal(
+            headers(Some("rmqapplier")),
+            rmqRisky,
+            dir.resolve("no-policy"),
+            revoked
+          )
+          .isEmpty &&
+        rmqRefusal(Some("rmqapplier,boss"), rmqRisky).isEmpty
+    )
+    def rmqLimit(role: String, a: RabbitAction) =
+      NameLimits.refusal(
+        headers(Some(role)),
+        "ApplyRabbit",
+        NameLimits.rabbitNeeds(a),
+        rmqPolicy,
+        revoked
+      )
+    check(
+      "rabbit limits: the names an action acts on",
+      NameLimits.rabbitNeeds(ensureRmq("nova", "nova_user")) ==
+        List("vhosts" -> "nova", "rabbitusers" -> "nova_user") &&
+        NameLimits.rabbitNeeds(dropRmq("nova", "nova_user")) ==
+        List("vhosts" -> "nova", "rabbitusers" -> "nova_user") &&
+        NameLimits.rabbitNeeds(ensureRmq("/", "nova")) ==
+        List("vhosts" -> "/", "rabbitusers" -> "nova") &&
+        NameLimits.rabbitNeeds(RabbitAction()) == Nil
+    )
+    check(
+      "rabbit limits: listed names pass; others, and the default vhost, are refused in the agent's words",
+      List(
+        ensureRmq("app_web", "app_web"),
+        ensureRmq("nova", "nova"),
+        dropRmq("app_x", "app_x")
+      ).forall(a => rmqLimit("rmqlimited", a).isEmpty) &&
+        rmqLimit("rmqlimited", ensureRmq("cinder", "nova")).contains(
+          "role 'rmqlimited' may change only the RabbitMQ vhosts app_*, nova; cinder is not one of them"
+        ) &&
+        rmqLimit("rmqlimited", ensureRmq("nova", "cinder")).contains(
+          "role 'rmqlimited' may change only the RabbitMQ users app_*, nova; cinder is not one of them"
+        ) &&
+        rmqLimit("rmqlimited", ensureRmq("/", "nova")).exists(
+          _.contains("/ is not one of them")
+        ) &&
+        rmqLimit("rmqapplier", ensureRmq("anything", "anyone")).isEmpty
+    )
+    check(
+      "rabbit limits: the kinds vhosts and rabbitusers parse; a slash and * alone are refused",
+      Policy
+        .parse(Files.readString(rmqPolicy))
+        .exists(_.limits("rmqlimited")("vhosts") == List("app_*", "nova")) &&
+        parseError("role r facts\nlimit r vhosts /\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r vhosts *\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r rabbitusers a/b\n")
+          .contains("not a usable limit pattern")
+    )
+
     // The interceptor puts the caller's role in the headers
     val decision: AuthInterceptor.Decision =
       AuthInterceptor.Decision.Allow("x", Some("deployer"))

@@ -15,7 +15,7 @@ import (
 )
 
 // Limits on the names a role may act on with ApplyAccess, ApplySoftware,
-// ApplyDatabase and ApplyContainers (docs/RESOURCE-LIMITS-DESIGN.md, L2, L3 and L4). The policy line is
+// ApplyDatabase, ApplyContainers and ApplyRabbit (docs/RESOURCE-LIMITS-DESIGN.md, L2, L3 and L4). The policy line is
 //
 //	limit <role> <kind> <pattern>[,<pattern>...]
 //
@@ -27,7 +27,7 @@ import (
 // (common Policy.scala, agent AccessLimits.scala); keep the two the same.
 
 // limitKinds are the kinds a `limit` line may name.
-var limitKinds = []string{"users", "groups", "usergroups", "packages", "units", "databases", "sqlusers", "containers", "images"}
+var limitKinds = []string{"users", "groups", "usergroups", "packages", "units", "databases", "sqlusers", "containers", "images", "vhosts", "rabbitusers"}
 
 // limitPattern is a name made of what account, group, package and unit names
 // use, with an optional `*` at the end. A bare `*` limits nothing and is refused,
@@ -93,15 +93,17 @@ func limitMatches(pattern, name string) bool {
 
 // limitWords say what each kind limits, in the refusal.
 var limitWords = map[string]string{
-	"users":      "may change only the users",
-	"groups":     "may change only the groups",
-	"usergroups": "may give a user only the groups",
-	"packages":   "may install or remove only the packages",
-	"units":      "may control only the units",
-	"databases":  "may change only the databases",
-	"sqlusers":   "may change only the database users",
-	"containers": "may remove only the containers",
-	"images":     "may pull or remove only the images",
+	"users":       "may change only the users",
+	"groups":      "may change only the groups",
+	"usergroups":  "may give a user only the groups",
+	"packages":    "may install or remove only the packages",
+	"units":       "may control only the units",
+	"databases":   "may change only the databases",
+	"sqlusers":    "may change only the database users",
+	"containers":  "may remove only the containers",
+	"images":      "may pull or remove only the images",
+	"vhosts":      "may change only the RabbitMQ vhosts",
+	"rabbitusers": "may change only the RabbitMQ users",
 }
 
 // LimitRefusal says why role may not act on name for kind, or is "" when it may:

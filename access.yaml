@@ -111,6 +111,16 @@ roles:
     limits:
       containers: [ctrlim-*]
       images: [localhost/ctrlim-*]
+  # Limits on the vhosts and users apply-rabbit may make or remove (docs/RESOURCE-LIMITS-DESIGN.md, L4; agents
+  # 0.1.249), tried on tst10 with manifests/test_rabbit_limits.sh. The broker's account guest is refused to any role
+  # without all, whatever its limits; the default vhost / is not a name a pattern can match, so a role with a vhosts
+  # limit never reaches it. A kind with no list is not limited.
+  rmqlimitlab:
+    allow: [facts, version, observe, apply-rabbit]
+    nodes: [tst10]
+    limits:
+      vhosts: [rmqlim_*]
+      rabbitusers: [rmqlim_*]
 
 # Serial numbers (hexadecimal) of operator certificates to refuse before they
 # expire: openssl x509 -noout -serial -in certs/operators/alice.crt, and Kerberos principals

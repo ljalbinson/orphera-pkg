@@ -18,9 +18,18 @@ import (
 // that runs as the container `rabbitmq` on this node, by running `podman exec
 // rabbitmq rabbitmqctl ...` itself with fixed argument lists: no shell. It is
 // its own policy operation, `apply-rabbit`, since the broker's administrator
-// can read and change every queue. It stops at the first action that fails and
+// can read and change every queue. A role without the operation `all` is
+// refused the broker's own account `guest`, and a role with `limit` lines only
+// the vhosts and users they name (rabbitlimits.go); a refusal comes before
+// anything is changed. It stops at the first action that fails and
 // says how far it got.
 func (s *Service) ApplyRabbit(ctx context.Context, req *pb.ApplyRabbitRequest) (*pb.ApplyReply, error) {
+	if err := rabbitDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
+	if err := rabbitLimitDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
 		if err := applyOneRabbit(a); err != nil {

@@ -76,7 +76,8 @@ object AccessPolicy:
 
   /** The first agent (Go and Scala) that knows each `limit` kind added after
     * 0.1.245 (docs/RESOURCE-LIMITS-DESIGN.md, L4): `databases` and `sqlusers`
-    * from 0.1.247, `containers` and `images` from 0.1.248. An older agent reads
+    * from 0.1.247, `containers` and `images` from 0.1.248, `vhosts` and `rabbitusers` from
+    * 0.1.249. An older agent reads
     * a line with such a kind as an error and refuses every call, so a policy
     * with one is not placed on it (`limitMinAgent`).
     */
@@ -84,7 +85,9 @@ object AccessPolicy:
     "databases" -> "0.1.247",
     "sqlusers" -> "0.1.247",
     "containers" -> "0.1.248",
-    "images" -> "0.1.248"
+    "images" -> "0.1.248",
+    "vhosts" -> "0.1.249",
+    "rabbitusers" -> "0.1.249"
   )
 
   /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
@@ -374,7 +377,9 @@ object AccessPolicy:
     "databases" -> "apply-database",
     "sqlusers" -> "apply-database",
     "containers" -> "apply-containers",
-    "images" -> "apply-containers"
+    "images" -> "apply-containers",
+    "vhosts" -> "apply-rabbit",
+    "rabbitusers" -> "apply-rabbit"
   )
 
   private def limitsOf(
@@ -429,7 +434,8 @@ object AccessPolicy:
     "apply-access" -> List("users", "groups", "usergroups"),
     "apply-software" -> List("packages", "units"),
     "apply-database" -> List("databases", "sqlusers"),
-    "apply-containers" -> List("containers", "images")
+    "apply-containers" -> List("containers", "images"),
+    "apply-rabbit" -> List("vhosts", "rabbitusers")
   )
 
   /** Warnings for roles that may apply users, groups, packages or units, and

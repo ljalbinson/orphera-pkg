@@ -271,6 +271,16 @@ object AccessPolicyCheck:
         AccessPolicy
           .limitMinAgent("default_role a\nrole a all\nlimit a images q/x*\n")
           .contains("0.1.248" -> List("images")) &&
+        AccessPolicy
+          .limitMinAgent(
+            "default_role a\nrole a all\nlimit a vhosts x\nlimit a rabbitusers y\nlimit a containers z\n"
+          )
+          .contains("0.1.249" -> List("vhosts", "rabbitusers")) &&
+        AccessPolicy
+          .limitMinAgent(
+            "default_role a\nrole a all\nlimit a vhosts x\nlimit a containers z\n"
+          )
+          .contains("0.1.248" -> List("containers")) &&
         AccessPolicy.atLeast("0.1.247+go", "0.1.247") &&
         !AccessPolicy.atLeast("0.1.246+go", "0.1.247") &&
         !AccessPolicy.atLeast("0.1.247", "0.1.248")
@@ -314,6 +324,44 @@ object AccessPolicyCheck:
         rejects(
           "roles:\n  d:\n    allow: [apply-containers]\n    limits:\n      images: ['*']\n",
           "images: is a list of names"
+        )
+      }
+    )
+    check(
+      "rabbit limits: emitted as limit lines, refused without apply-rabbit, warned about when missing", {
+        val text =
+          "default_role: admin\nroles:\n  rmq:\n    allow: [apply-rabbit]\n" +
+            "    limits:\n      vhosts: [nova, app_*]\n      rabbitusers: [nova]\n" +
+            "  open:\n    allow: [apply-rabbit]\n  admin:\n    allow: all\n"
+        val parsed = AccessPolicy.parse(text)
+        parsed
+          .flatMap(s => AccessPolicy.policyFor(s, "tst0", groups, names))
+          .exists(p =>
+            p.linesIterator.toList.containsSlice(
+              List(
+                "role rmq apply-rabbit",
+                "limit rmq vhosts nova,app_*",
+                "limit rmq rabbitusers nova"
+              )
+            )
+          ) &&
+        parsed
+          .map(AccessPolicy.unlimited)
+          .exists(w =>
+            w.size == 1 &&
+              w.exists(
+                _.startsWith(
+                  "role open: apply-rabbit with no limit for vhosts, rabbitusers"
+                )
+              )
+          ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-software]\n    limits:\n      vhosts: [a]\n",
+          "limits the operation apply-rabbit"
+        ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-rabbit]\n    limits:\n      vhosts: ['/']\n",
+          "vhosts: is a list of names"
         )
       }
     )

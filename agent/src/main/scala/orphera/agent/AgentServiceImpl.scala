@@ -186,7 +186,14 @@ class AgentServiceImpl(
       request: ApplyRabbitRequest,
       ctx: Metadata
   ): IO[ApplyReply] =
-    IO.blocking(TypedRabbit.apply(request.actions.toList))
+    val actions = request.actions.toList
+    RabbitLimits.check(ctx, actions) >>
+      NameLimits.check(
+        ctx,
+        "ApplyRabbit",
+        actions.flatMap(NameLimits.rabbitNeeds)
+      ) >>
+      IO.blocking(TypedRabbit.apply(actions))
 
   def applyContainers(
       request: ApplyContainersRequest,

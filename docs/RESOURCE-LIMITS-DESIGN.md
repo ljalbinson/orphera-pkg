@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` (agents 0.1.247, Go and Scala; see *L4, apply-database*) and `apply-containers` (agents 0.1.248; see *L4, apply-containers*, not yet lab-tested). `apply-database` is lab-tested (`manifests/test_database_limits.sh`, 22 of 22 on tst3 with the Go agent, 2026-12-22); the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` (agents 0.1.247, Go and Scala; see *L4, apply-database*) `apply-containers` (agents 0.1.248; see *L4, apply-containers*, lab-tested, `manifests/test_container_limits.sh`, 15 of 15 on tst13 with the Go agent, 2026-12-22) and `apply-rabbit` (agents 0.1.249; see *L4, apply-rabbit*, not yet lab-tested). `apply-database` is lab-tested (`manifests/test_database_limits.sh`, 22 of 22 on tst3 with the Go agent, 2026-12-22); the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -149,7 +149,7 @@ What I would build first, in order, each its own branch, version bump and lab te
    server, and the cheapest to protect.
 2. **Containers** (`containers` and `images`): stops a role pulling an arbitrary image and removing the database or
    broker container.
-3. **RabbitMQ** (`vhosts`, `rabbitusers`, no `guest`).
+3. **RabbitMQ** (`vhosts`, `rabbitusers`, no `guest`): built, agents 0.1.249.
 4. **Keystone, OpenStack, Ironic**: only when a role that holds those operations without `all` exists. Today none does,
    and each needs the cloud's admin password in the request, which is a barrier of its own.
 
@@ -199,6 +199,27 @@ Code: `containerlimits.go` in the Go agent, `NameLimits.containerNeeds` in the S
   `containers` and `images` 0.1.248, and `issue-policy` names the kinds and the version when it refuses an older agent.
 - Lab test: role `ctrlimitlab` in `access.yaml` on tst13 and `manifests/test_container_limits.sh`. An allowed pull is
   covered by the unit tests only: the lab test needs no registry.
+
+## L4, apply-rabbit (built, agents 0.1.249)
+
+A built-in refusal and two limits. Code: `rabbitlimits.go` in the Go agent, `RabbitLimits.scala` and
+`NameLimits.rabbitNeeds` in the Scala agent.
+
+- Built in: a role without the operation `all` is refused the broker's own account `guest`, for `EnsureRabbitAccount`
+  (it sets the password, and gives the account full permissions on a vhost) and for `DropRabbitAccount`, whatever its
+  limits. The comparison is exact: RabbitMQ names are case-sensitive, so `Guest` is another user. The refusal reads
+  `role 'rmq' may not make this change: it sets the password of the broker account guest and gives it permissions
+  (an account of the broker itself; only a role with the operation all may make it)`. It comes before the limits are
+  read and before anything is changed.
+- `vhosts` and `rabbitusers` limit both actions. A refusal reads `role 'rmq' may change only the RabbitMQ vhosts app_*,
+  nova; cinder is not one of them` (and `... the RabbitMQ users ...`). The patterns are names as for the users and
+  groups kinds, so a `/` is refused in a pattern: the default vhost `/` can never be matched, and a role with a
+  `vhosts` limit cannot touch it. A role with no `vhosts` line is not limited for vhosts, `/` included.
+- The version gate: `vhosts` and `rabbitusers` need 0.1.249 (`AccessPolicy.LimitKindMinAgent`). The built-in refusal of
+  `guest` is in the agent from 0.1.249 and applies to every role without `all`, with or without `limits:`; an older
+  agent does not have it.
+- Lab test: role `rmqlimitlab` in `access.yaml` on tst10 and `manifests/test_rabbit_limits.sh`. The test never sends
+  `guest` to the broker as the administrator.
 
 ## Tests
 
