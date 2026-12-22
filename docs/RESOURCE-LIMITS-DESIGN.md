@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` only (agents 0.1.247, Go and Scala; see *L4, apply-database*), not yet lab-tested; the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` only (agents 0.1.247, Go and Scala; see *L4, apply-database*), lab-tested (`manifests/test_database_limits.sh`, 22 of 22 on tst3 with the Go agent, 2026-12-22); the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -177,7 +177,7 @@ What the survey proposed, as built (`databaselimits.go` in the Go agent, `Databa
   reads the line as an error and would refuse every call), and warns for a role that has `apply-database`, not `all` or
   `run`, and no limit for those two kinds.
 - Open points answered as recommended: no limits on Keystone or OpenStack names yet, and the built-in lists in the agents.
-- Lab test: role `dblimitlab` in `access.yaml` on tst3 and `manifests/test_database_limits.sh`.
+- Lab test: role `dblimitlab` in `access.yaml` on tst3 and `manifests/test_database_limits.sh`. It passed 22 of 22 on tst3 (a Galera node) with the Go agent 0.1.247: a database and user named `dblim_*` made and unchanged on a second apply; `mysql` and `root` refused in the built-in wording; another database name, another user name and an `EnsureSqlUser` refused in the limit's wording, with nothing made; the default role (`all`) not limited. The Scala agent's checks are unit checks only (no Scala agent was run in the lab).
 
 ## Tests
 
