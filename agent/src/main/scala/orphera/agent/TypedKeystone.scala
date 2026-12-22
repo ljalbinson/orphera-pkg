@@ -469,7 +469,8 @@ object TypedKeystone:
         }
       }
 
-    /** Fails unless the service's user holds the role service in its project. */
+    /** Fails unless the service's user holds the role service in its project.
+      */
     private def checkServiceRole(tok: String, e: EnsureKeystoneEntries): Unit =
       val project = find(tok, s"/projects?name=${esc(e.project)}", "projects")
       val user = find(

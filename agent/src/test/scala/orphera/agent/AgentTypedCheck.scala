@@ -140,8 +140,7 @@ object AgentTypedCheck:
       val serviceRole = k.idOf(k.roles, "name", "service")
       check(
         "keystone: the role service is made and granted in the project",
-        serviceRole.isDefined && (for
-          p <- project; u <- user; r <- serviceRole
+        serviceRole.isDefined && (for p <- project; u <- user; r <- serviceRole
         yield k.grants.contains(s"project/$p/$u/$r")).contains(true),
         k.grants.toString
       )
@@ -157,7 +156,9 @@ object AgentTypedCheck:
       )
       check(
         "keystone: ensure grants service again",
-        run(ens(e)).error.isEmpty && registered(e) == Map("registered" -> "yes"),
+        run(ens(e)).error.isEmpty && registered(e) == Map(
+          "registered" -> "yes"
+        ),
         registered(e).toString
       )
       check(
