@@ -405,7 +405,8 @@ object AccessPolicy:
                     names <- list.asArray
                       .flatMap(_.toList.traverse(_.asString))
                       .filter(l =>
-                        l.nonEmpty && l.forall(Policy.validLimitPattern(kind, _))
+                        l.nonEmpty && l
+                          .forall(Policy.validLimitPattern(kind, _))
                       )
                       .toRight(
                         s"role $name: limits: $kind: is a list of names, each a name or a name ending in * " +

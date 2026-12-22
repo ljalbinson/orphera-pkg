@@ -444,7 +444,9 @@ object Orchestrator:
                         )
                         _ <- AccessPolicy
                           .limitMinAgent(policy)
-                          .filterNot((min, _) => AccessPolicy.atLeast(version, min))
+                          .filterNot((min, _) =>
+                            AccessPolicy.atLeast(version, min)
+                          )
                           .fold(IO.unit)((min, kinds) =>
                             IO.raiseError(
                               new RuntimeException(
