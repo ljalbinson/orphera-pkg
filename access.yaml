@@ -101,13 +101,13 @@ roles:
       databases: [dblim_*]
       sqlusers: [dblim_*]
   # Limits on the containers and images apply-containers may act on (docs/RESOURCE-LIMITS-DESIGN.md, L4; agents
-  # 0.1.248), tried on tst39 with manifests/test_container_limits.sh. containers: the containers it may remove (a
+  # 0.1.248), tried on tst13 with manifests/test_container_limits.sh. containers: the containers it may remove (a
   # name, or a prefix ending in *); images: the references it may pull or remove (a reference, or a prefix ending in
   # *, such as quay.io/openstack.kolla/*). A kind with no list is not limited. No container or image name is refused
   # by itself: the limits are the protection.
   ctrlimitlab:
     allow: [facts, version, observe, apply-containers]
-    nodes: [tst39]
+    nodes: [tst13]
     limits:
       containers: [ctrlim-*]
       images: [localhost/ctrlim-*]

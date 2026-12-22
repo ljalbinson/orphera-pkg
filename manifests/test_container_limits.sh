@@ -3,7 +3,7 @@
 #
 # Lab test of the `containers` and `images` limits of a role (docs/RESOURCE-LIMITS-DESIGN.md, L4) on one node with
 # podman, with whichever agent it runs (Go or Scala, 0.1.248 or later). access.yaml has the role `ctrlimitlab`:
-# apply-containers on tst39, with the containers limited to ctrlim-* and the images to localhost/ctrlim-*. The test
+# apply-containers on tst13, with the containers limited to ctrlim-* and the images to localhost/ctrlim-*. The test
 # makes an operator certificate of that role (for the test, removed at the end), makes containers and image tags from an
 # image the node already has (nothing is pulled), and asserts:
 #   - the limited role removes the container ctrlim-one and the image tag localhost/ctrlim-tag:1, and they are gone;
@@ -16,7 +16,7 @@
 #
 # The containers and tags are named ctrlim-* or zzctrlim-*; they are removed at the end, however the test ends.
 #
-# Settings, in the environment: CTRLIM_NODE (default tst39: the node `ctrlimitlab` is limited to in access.yaml; it
+# Settings, in the environment: CTRLIM_NODE (default tst13: the node `ctrlimitlab` is limited to in access.yaml; it
 # needs podman and at least one image), CTRLIM_SSH_USER (localadmin).
 #
 # Run from scala0, in orphera-pkg:   manifests/test_container_limits.sh
@@ -26,7 +26,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
-NODE="${CTRLIM_NODE:-tst39}"
+NODE="${CTRLIM_NODE:-tst13}"
 SSH_USER="${CTRLIM_SSH_USER:-localadmin}"
 OPERATOR="ctrlimlab"
 
