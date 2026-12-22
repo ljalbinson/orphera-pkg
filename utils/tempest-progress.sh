@@ -6,7 +6,7 @@
 # Usage:  utils/tempest-progress.sh [--log NAME] [--expected N]
 #
 #   --log NAME    the log to read (default: the newest of full.log, full2.log, ...)
-#   --expected N  how many tests the run has, for the percentage (default 751, the last full run)
+#   --expected N  how many tests the run has, for the percentage (default 764, the last full run)
 #
 # While the run is going it prints: the unit's state, the log and how long it has run, the tests done so far
 # (passed, skipped, failed) with a rough percentage and time left, the failed tests so far, and the last line of the log.
@@ -20,7 +20,7 @@
 set -uo pipefail
 
 die() { echo "tempest-progress: $*" >&2; exit 2; }
-LOG="" EXPECTED=751
+LOG="" EXPECTED=764
 while [ $# -gt 0 ]; do
   case "$1" in
     --log) [ $# -ge 2 ] || die "--log needs a name"; LOG=$2; shift ;;

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `utils/ilo-cert.sh ILO-NAME`: gives an iLO a certificate signed by the FreeIPA CA in one run (request, signing on ipa0 with `ipa cert-request --principal host/<name>`, install, check against the CA certificate). Tests in `utils/test-ilo-cert.sh` (in `make check-ilo`). The final check is retried for two minutes: right after the import the iLO still serves its old certificate for a short while.
 
 ### Documentation
+- `docs/PROD-TEMPEST.md`: the result of the full run with the second account: 764 tests in 4,395 s, 556 passed, 205 skipped, 3 failed (the three expected failures, no others).
 - `docs/PROD-TEMPEST.md`: the result of the second full run (751 tests in 3,572 s: 538 passed, 209 skipped, 4 failed), the three expected failures, the missing second account, and the two projects in the pre-checks, clean-up and removal.
 - `docs/ILO-CERTIFICATES.md`: iLO certificates from FreeIPA: what has to exist first (DNS name, secret), the one-command run, the steps by hand, renewal, and what to do when a step fails.
 - `docs/PROD-TEMPEST.md`: Tempest on the prod cloud: what the two descriptions make and where, who it runs as, running the smoke and the fuller API run (detached with `systemd-run`), reading a result, what each skipped test means, what to do when a test fails, and what is not covered yet. `orphera-tempest` gains `full` (the Nova, Glance, Neutron and Cinder API tests, one at a time), `last` and `failing`.

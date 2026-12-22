@@ -20,8 +20,10 @@ What was run on prod0:
   volume, snapshot and backup tests all pass.
 - 2026-12-21, `ServersTestJSON` and the other classes of `test_servers`, after the second account was made: 12 tests,
   7 passed, 5 skipped (microversions the cloud is not configured for), 0 failed, 187 s. These 7 had not run before.
-- The result of a `full` run with the second account is not in this page yet; it should show the three expected
-  failures only.
+- 2026-12-22, `full`, with the second account: **764 tests in 4,395 s (73 minutes): 556 passed, 205 skipped, 3
+  failed**, and the three are the expected ones below. The earlier run had 751 tests and 538 passed; the extra tests
+  are the ones that need the reader account, which now run. Nothing else fails: volumes, snapshots, backups, Glance
+  imports, server actions and networks all pass.
 
 ## What is where
 
@@ -83,7 +85,7 @@ result.
 
 `tempest-start.sh` refuses to start when the check fails, when the run is already going, or when the log exists;
 `--yes` skips the question, `--log NAME` chooses the log, `--skip-check` skips the check. `tempest-progress.sh --log
-NAME` reads another log and `--expected N` sets the number of tests for the percentage (default 751). `--help` on each
+NAME` reads another log and `--expected N` sets the number of tests for the percentage (default 764, the last full run). `--help` on each
 shows the rest. The commands they run on prod0 are the ones written out below.
 
 From scala0, as the operator:
