@@ -208,15 +208,18 @@ Failures that are expected on this cloud and are not faults:
 
 ## The failures that remain
 
-Three failures of the 2026-12-21 run are expected on this cloud and are not faults:
+Three tests fail on every full run (2026-12-21 and 2026-12-22, the same three), and none is a fault of the cloud.
+Each fails on something this site chose or on how the test is written, not on a service that does not work. They are
+the result to expect: **a full run is good when exactly these three fail and nothing else does.**
 
-- `ServerActionsTestJSON.test_rebuild_server`: `KeyError: 'floating_ip'`. The test reads the floating IP that only
-  exists when `run_validation = true`.
-- `QuotasTestJSON.test_compare_tenant_quotas_with_default_quotas`: it compares the project's quotas with the cloud's
-  defaults, and the project has its own (above).
-- `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url`: Glance answers HTTP 400 `URI for web-download
-  does not pass filtering` at the import request, where the test expects the import to be accepted and the task to
-  fail later. Glance's `web-download` URL filter is on; this has not been looked into further.
+| Test | What it reports | Why that is acceptable |
+|---|---|---|
+| `ServerActionsTestJSON.test_rebuild_server` | `KeyError: 'floating_ip'` in the test's own code | The test looks up the floating IP of the validation resources, which exist only when `run_validation = true`. We run with it off (no SSH into the guests yet), so the test stops on its own lookup, not on a rebuild that Nova got wrong. The other server-action tests (stop, start, reboot, resize, pause, lock) pass. It should pass once SSH validation is switched on, which is a planned step. |
+| `QuotasTestJSON.test_compare_tenant_quotas_with_default_quotas` | the project's quotas differ from the cloud's defaults | The test asserts that a project has the default quotas. The Tempest projects have quotas of their own on purpose (10 volumes, 10 snapshots, 10 backups, and so on, set by `prod_tempest_install.scala`) so that a run cannot use up the cloud. The difference is the setting working. |
+| `ImportImagesNegativeTest.test_image_web_download_import_with_bad_url` | HTTP 400 `URI for web-download does not pass filtering` | The test sends a bad URL and expects Glance to accept the import and fail the task later. Glance checks the URL against its web-download filter when the request arrives and refuses it at once. The bad URL is refused either way, so the behaviour the test is after (no image from a bad URL) holds; only the point at which Glance refuses it differs. The filter that does this has not been looked at further. |
+
+If a fourth test ever fails, or one of these three starts to pass or fails with a different message, treat that as a
+change and look at it.
 
 ## What the second full run found
 
