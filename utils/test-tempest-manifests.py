@@ -287,6 +287,17 @@ check("it leaves the first project's network, subnet and router alone", [x for x
       and "tempest: network" not in o and "tempest: router" not in o and "tempest: quotas" not in o, o)
 check("then check says yes", fix("check")[0] == 0)
 
+# the Designate plugin: no [dns] section without the name servers, and one with them
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("without TEMPEST_DNS_NAMESERVERS tempest.conf has designate = true and no [dns] section",
+      "designate = true" in conf and "[dns]" not in conf, conf)
+with open(T + "/env", "a") as f:
+    f.write("TEMPEST_DNS_NAMESERVERS=10.10.1.20:53,10.10.1.21:53,10.10.1.22:53\n")
+c, o, e = fix("ensure")
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("with it, tempest.conf has [dns] nameservers, and check says yes",
+      c == 0 and "[dns]\nnameservers = 10.10.1.20:53,10.10.1.21:53,10.10.1.22:53\n" in conf and fix("check")[0] == 0, o + e + conf)
+
 # a project that does not exist: the failure is provoked, captured and asserted
 fresh(["tempest"])
 for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempest.conf"):

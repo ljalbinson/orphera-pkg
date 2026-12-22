@@ -18,13 +18,16 @@ import orphera.orchestrator.*
 //     their ids. It is the only thing here that uses admin; Tempest itself runs as the user tempest.
 //   - /usr/local/sbin/orphera-tempest: runs the venv's `tempest` in the workspace; `smoke` is `tempest run --smoke
 //     --concurrency 1`, `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
-//     previous run; anything else goes to `tempest` as given (`orphera-tempest run --regex tempest.api.compute.servers`).
+//     previous run; `designate` the API tests of the Designate plugin (designate_tempest_plugin.tests.api); anything else
+//     goes to `tempest` as given (`orphera-tempest run --regex tempest.api.compute.servers`).
+//   - the Designate plugin (designate-tempest-plugin 0.25.0, the 2025.1 release) in the same virtualenv, with its
+//     [dns] section in tempest.conf: the three BIND9 servers (the control nodes, port 53) it asks to see a change go live
 //
 // A second run changes nothing. The script holds no password; they are in /etc/orphera-tempest/env (0600, root): the
 // admin password (secret prod/keystone/admin) and the tempest user's (prod/tempest/password).
 //
 // Not done here: validation over SSH (run_validation is false: it needs floating addresses reachable from prod0), the
-// Octavia, Designate, Magnum and Trove plugins, a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
+// Octavia, Magnum and Trove plugins, a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
 // the fixtures script was run against a stand-in for the openstack client only.
 object prod_tempest_install extends OrpheraApply:
   /** The prod cloud's names, addresses and ports: config/prod-site.env. */
@@ -34,6 +37,11 @@ object prod_tempest_install extends OrpheraApply:
     def keystonePort: Int = site.int("PROD_PORT_KEYSTONE", 1, 65535)
     def controlNodes: List[(String, String)] = site.nodes("PROD_CONTROL_NODES")
     def keystoneUrl: String = s"https://$vip:$keystonePort"
+    def dnsPort: Int = site.int("PROD_PORT_DNS", 1, 65535)
+
+    /** The BIND9 servers of Designate's pool, one per control node: `address:port`, as the plugin's `nameservers` wants. */
+    def dnsNameservers: List[String] =
+      controlNodes.map((_, address) => s"$address:$dnsPort")
   import Resources.*
 
   override def nodes: List[String] = ProdSite.controlNodes.map(_._1).take(1)
@@ -60,6 +68,7 @@ object prod_tempest_install extends OrpheraApply:
   private val state = "/var/lib/orphera-tempest"
   private val workspace = s"$state/workspace"
   private val tempestVersion = "43.0.0" // the tag for OpenStack 2025.1
+  private val designatePluginVersion = "0.25.0" // the release of 2025.1 (Epoxy)
   private val fixturesPath = "/usr/local/sbin/orphera-tempest-fixtures"
   private val wrapperPath = "/usr/local/sbin/orphera-tempest"
 
@@ -75,6 +84,7 @@ object prod_tempest_install extends OrpheraApply:
       "OS_IDENTITY_API_VERSION=3",
       s"OS_CACERT=$caPath",
       s"TEMPEST_PASSWORD=${tempestPassword.reveal}",
+      s"TEMPEST_DNS_NAMESERVERS=${ProdSite.dnsNameservers.mkString(",")}",
       ""
     ).mkString("\n")
 
@@ -248,7 +258,7 @@ def render(s):
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
-        'swift = false', 'heat = false', 'horizon = false', '',
+        'swift = false', 'heat = false', 'horizon = false', 'designate = true', '',
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
@@ -256,6 +266,10 @@ def render(s):
         'api_extensions = %s' % ','.join(s['extensions']), '',
         '[volume]', 'catalog_type = volumev3', 'build_timeout = 300', 'storage_protocol = ceph', '',
         '[validation]', 'run_validation = false', '']
+    if ENV.get('TEMPEST_DNS_NAMESERVERS'):
+        # Designate plugin: the servers it asks for the zones and records it made (without them its tests that look
+        # at the name servers are skipped).
+        lines += ['[dns]', 'nameservers = %s' % ENV['TEMPEST_DNS_NAMESERVERS'], '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
     rows = []
@@ -394,6 +408,7 @@ if __name__ == '__main__':
        |case "$$1" in
        |  smoke) shift; set -- run --smoke --concurrency 1 "$$@" ;;
        |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
+       |  designate) shift; set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
@@ -454,6 +469,14 @@ if __name__ == '__main__':
       timeout = 900
     ).after(venvMade, constraintsFile)
 
+    val designatePlugin = command(
+      s"the Designate tempest plugin $designatePluginVersion is installed in $venv",
+      s"$venv/bin/pip install --disable-pip-version-check -c $constraints designate-tempest-plugin==$designatePluginVersion",
+      unless =
+        s"$venv/bin/pip show designate-tempest-plugin 2>/dev/null | grep -q '^Version: $designatePluginVersion$$'",
+      timeout = 600
+    ).after(installed)
+
     val fixturesFile = file(
       fixturesPath,
       fixturesPython,
@@ -473,7 +496,7 @@ if __name__ == '__main__':
       s"$fixturesPath ensure",
       unless = s"$fixturesPath check >/dev/null 2>&1",
       timeout = 900
-    ).after(installed, fixturesFile, env, ca, confDir, logDir)
+    ).after(installed, designatePlugin, fixturesFile, env, ca, confDir, logDir)
 
     List(
       python,
@@ -488,6 +511,7 @@ if __name__ == '__main__':
       venvMade,
       constraintsFile,
       installed,
+      designatePlugin,
       fixturesFile,
       wrapper,
       fixtures

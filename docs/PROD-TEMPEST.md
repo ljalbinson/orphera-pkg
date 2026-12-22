@@ -264,10 +264,26 @@ change and look at it.
 - **The password of the `tempest` user was changed** (`orphera secrets set prod/tempest/password ...`): apply both
   descriptions, the account first.
 
+## The Designate plugin
+
+`designate-tempest-plugin` 0.25.0 (the release for 2025.1) is installed in the same virtualenv, with the same upper
+constraints as Tempest. `tempest.conf` has `[service_available] designate = true` and a `[dns]` section whose
+`nameservers` are the three BIND9 servers of the pool (`10.10.1.20:53`, `.21:53`, `.22:53`, made from
+`PROD_CONTROL_NODES` and `PROD_PORT_DNS` in `config/prod-site.env`). Without `nameservers` the tests that wait for a
+change to reach the servers are skipped. The names are also in `/etc/orphera-tempest/env` as
+`TEMPEST_DNS_NAMESERVERS`.
+
+    orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest designate
+
+runs the plugin's API tests (`designate_tempest_plugin.tests.api`), one at a time. The scenario tests and the
+`tempest.api.*` tests are not in it. The Designate tests run as the user `tempest`; a test that needs the admin
+credentials is not given them (admin is kept out of `tempest.conf`), so what Tempest does with those, skipped or
+failed, is in the first result and is written down here after it.
+
 ## Not covered yet
 
-- the Octavia, Designate, Magnum and Trove plugins (`octavia-tempest-plugin` and the others, installed into the same
-  virtualenv, each with a section of its own in `tempest.conf`);
+- the Octavia, Magnum and Trove plugins (`octavia-tempest-plugin` and the others, installed into the same
+  virtualenv, each with a section of its own in `tempest.conf`), one at a time;
 - validation over SSH;
 - running Tempest on a schedule, and keeping the results.
 
