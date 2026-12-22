@@ -41,6 +41,7 @@ object TypedKeystone:
   @volatile private[agent] var requestTimeout: FiniteDuration = 60.seconds
 
   private val Interfaces = List("public", "internal", "admin")
+  private val ServiceRole = "service"
 
   def describe(a: KeystoneAction): String = a.action match
     case KeystoneAction.Action.Ensure(x) =>
@@ -367,6 +368,25 @@ object TypedKeystone:
         s"/projects/${idOf(project)}/users/${idOf(user)}/roles/$roleId",
         s"admin to ${e.name}"
       )
+      // The role service, as every OpenStack deployment gives its service
+      // users: a service that passes a token of its own along with the
+      // user's (Nova to Cinder, to delete an attachment that belongs to a
+      // server) is accepted by the other service only when that token's user
+      // holds it.
+      val serviceRole = ensureOne(
+        tok,
+        "roles",
+        s"/roles?name=$ServiceRole",
+        "roles",
+        obj("role" -> strings("name" -> ServiceRole)),
+        "role",
+        s"role $ServiceRole"
+      )
+      grant(
+        tok,
+        s"/projects/${idOf(project)}/users/${idOf(user)}/roles/${idOf(serviceRole)}",
+        s"$ServiceRole to ${e.name}"
+      )
       e.roles.foreach { role =>
         ensureOne(
           tok,
@@ -449,10 +469,35 @@ object TypedKeystone:
         }
       }
 
+    /** Fails unless the service's user holds the role service in its project. */
+    private def checkServiceRole(tok: String, e: EnsureKeystoneEntries): Unit =
+      val project = find(tok, s"/projects?name=${esc(e.project)}", "projects")
+      val user = find(
+        tok,
+        s"/users?name=${esc(e.name)}&domain_id=default",
+        "users"
+      )
+      val role = find(tok, s"/roles?name=$ServiceRole", "roles")
+      (project, user, role) match
+        case (Some(p), Some(u), Some(r)) =>
+          val answer = call(
+            "HEAD",
+            s"/projects/${idOf(p)}/users/${idOf(u)}/roles/${idOf(r)}",
+            None,
+            tok
+          )
+          if answer.status != 204 then
+            fail(
+              s"${e.name} does not hold the role $ServiceRole in project ${e.project}: HTTP ${answer.status}"
+            )
+        case _ =>
+          fail(s"role $ServiceRole is not given to ${e.name}")
+
     /** Fails unless everything `ensure` makes is in place. Changes nothing. */
     def check(e: EnsureKeystoneEntries): Unit =
       token(e.name, e.password, e.project)
       val tok = token("admin", access.adminPassword, "admin")
+      checkServiceRole(tok, e)
       e.roles.foreach { role =>
         if find(tok, s"/roles?name=${esc(role)}", "roles").isEmpty then
           fail(s"role $role missing")

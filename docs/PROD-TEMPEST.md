@@ -189,13 +189,13 @@ had a cause in the cloud. In the order they were found:
 | Snapshot tests fail: `Invalid snapshot: Snapshot status must be available or error` and a 500 with `'NoneType' object has no attribute 'startswith'` in `_create_snapshot_in_db_validate` | fallout of the failed backups: a snapshot stuck in `backing-up` and a volume whose status was null (`openstack volume list` shows `None`) | see *Resources left behind*; not a separate fault |
 | `test_image_glance_direct_import`: `Image ... failed to import on stores: ceph`; Glance log: `FileNotFoundError: ... /var/lib/glance/os_glance_staging_store/<id>` | `glance-direct` stages the image on the disk of the node that took the upload; the import call came through the VIP to another node, which had no file | `worker_self_reference_url = http://<node ip>:9292` in `manifests/prod_glance_cluster.scala` (merged), so the nodes pass the import on to the node that holds the file |
 
-**Warning: the role `service` for the user `nova` is not in the manifests.** It was granted by hand on the live cloud:
-
-    openstack role add --user nova --user-domain Default --project service --project-domain Default service
-
-The Nova registration in `manifests/prod_nova_cluster.scala` creates the user with `admin` only, so a cloud built
-again from the manifests has the detach fault again until this is run. The fix belongs in the Keystone registration
-(`keystoneEntries` and the Keystone agent: a role that is listed there is created, but not yet granted to the user).
+The role `service` for the user `nova` comes from the Keystone registration. The agent (0.1.246 or later, Go and
+Scala) gives every service user it registers the role `service` in its project, besides `admin`, makes the role if it is
+missing, and counts the registration as not in place while the grant is missing. It was first granted by hand
+(`openstack role add --user nova --user-domain Default --project service --project-domain Default service`), which an
+apply of `manifests/prod_nova_cluster.scala` now leaves as it is. The agent on the node that runs the registration (the
+Nova init node, prod0) must be 0.1.246 or later (`orphera deploy-agent`); an older agent registers the user without the
+role and its check says it is in place. Check with `openstack role assignment list --user nova --project service --names`.
 
 Failures that are expected on this cloud and are not faults:
 

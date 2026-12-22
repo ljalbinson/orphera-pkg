@@ -412,6 +412,36 @@ func (c *keystoneClient) grant(token, path, what string) error {
 
 var keystoneInterfaces = []string{"public", "internal", "admin"}
 
+// keystoneServiceRole is given to every service user, in its project, besides admin.
+const keystoneServiceRole = "service"
+
+// checkServiceRole fails unless the service's user holds the role service in its project.
+func (c *keystoneClient) checkServiceRole(token string, e *pb.EnsureKeystoneEntries) error {
+	project, err := c.find(token, "/projects?name="+esc(e.Project), "projects")
+	if err != nil {
+		return err
+	}
+	user, err := c.find(token, fmt.Sprintf("/users?name=%s&domain_id=default", esc(e.Name)), "users")
+	if err != nil {
+		return err
+	}
+	role, err := c.find(token, "/roles?name="+keystoneServiceRole, "roles")
+	if err != nil {
+		return err
+	}
+	if project == nil || user == nil || role == nil {
+		return fmt.Errorf("role %s is not given to %s", keystoneServiceRole, e.Name)
+	}
+	r, err := c.call("HEAD", fmt.Sprintf("/projects/%s/users/%s/roles/%s", jstr(project, "id"), jstr(user, "id"), jstr(role, "id")), nil, token)
+	if err != nil {
+		return err
+	}
+	if r.status != 204 {
+		return fmt.Errorf("%s does not hold the role %s in project %s: HTTP %d", e.Name, keystoneServiceRole, e.Project, r.status)
+	}
+	return nil
+}
+
 func keystoneURLFor(sv *pb.KeystoneServiceSpec, iface string) string {
 	if iface == "admin" && sv.AdminUrl != "" {
 		return sv.AdminUrl
@@ -443,6 +473,18 @@ func (c *keystoneClient) ensure(e *pb.EnsureKeystoneEntries) error {
 	roleID := jstr(adminRole, "id")
 	if err := c.grant(token, fmt.Sprintf("/projects/%s/users/%s/roles/%s", jstr(project, "id"), jstr(user, "id"), roleID),
 		"admin to "+e.Name); err != nil {
+		return err
+	}
+	// The role service, as every OpenStack deployment gives its service users: a service that passes a token of its
+	// own along with the user's (Nova to Cinder, to delete an attachment that belongs to a server) is accepted by the
+	// other service only when that token's user holds it.
+	serviceRole, err := c.ensureOne(token, "roles", "/roles?name="+keystoneServiceRole, "roles",
+		map[string]any{"role": map[string]any{"name": keystoneServiceRole}}, "role", "role "+keystoneServiceRole)
+	if err != nil {
+		return err
+	}
+	if err := c.grant(token, fmt.Sprintf("/projects/%s/users/%s/roles/%s", jstr(project, "id"), jstr(user, "id"), jstr(serviceRole, "id")),
+		keystoneServiceRole+" to "+e.Name); err != nil {
 		return err
 	}
 	for _, role := range e.Roles {
@@ -506,6 +548,9 @@ func (c *keystoneClient) check(e *pb.EnsureKeystoneEntries) error {
 	}
 	token, err := c.token("admin", e.Keystone.AdminPassword, "admin")
 	if err != nil {
+		return err
+	}
+	if err := c.checkServiceRole(token, e); err != nil {
 		return err
 	}
 	for _, role := range e.Roles {

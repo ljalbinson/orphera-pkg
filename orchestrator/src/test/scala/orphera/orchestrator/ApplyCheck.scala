@@ -3987,6 +3987,24 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
         run("check").toString
       )
       check("keystone: and exists finds the entries", run("exists")._1 == 0)
+      // The role service is part of the registration: Nova's service token is accepted by Cinder only with it.
+      val dropRole =
+        runShell(
+          "python3 -c \"import json,urllib.request as u; b='" + url + "/v3'; " +
+            "r=json.load(u.urlopen(b+'/roles?name=service'))['roles'][0]['id']; " +
+            "u.urlopen(u.Request(b+'/roles/'+r, method='DELETE'))\""
+        )
+      check(
+        "keystone: the role service is made, and the check fails without it",
+        dropRole._1 == 0 && run("check")._1 != 0 &&
+          run("check")._2.contains("service"),
+        dropRole.toString + run("check").toString
+      )
+      check(
+        "keystone: ensure makes the role service again",
+        run("ensure")._1 == 0 && run("check")._1 == 0,
+        run("check").toString
+      )
       check(
         "keystone: ensure again changes nothing and succeeds",
         run("ensure")._1 == 0 && run("check")._1 == 0

@@ -137,6 +137,29 @@ object AgentTypedCheck:
         "keystone: the extra role is made",
         k.idOf(k.roles, "name", "reader").isDefined
       )
+      val serviceRole = k.idOf(k.roles, "name", "service")
+      check(
+        "keystone: the role service is made and granted in the project",
+        serviceRole.isDefined && (for
+          p <- project; u <- user; r <- serviceRole
+        yield k.grants.contains(s"project/$p/$u/$r")).contains(true),
+        k.grants.toString
+      )
+      serviceRole.foreach { r =>
+        for p <- project; u <- user do k.grants -= s"project/$p/$u/$r"
+      }
+      val withoutGrant = registered(e)
+      check(
+        "keystone: a registration without the grant of service is no",
+        withoutGrant.get("registered").contains("no") &&
+          withoutGrant.get("why").exists(_.contains("role service")),
+        withoutGrant.toString
+      )
+      check(
+        "keystone: ensure grants service again",
+        run(ens(e)).error.isEmpty && registered(e) == Map("registered" -> "yes"),
+        registered(e).toString
+      )
       check(
         "keystone: the service has its three endpoints at the URL",
         k.services.size == 1 && k.endpoints.size == 3 &&

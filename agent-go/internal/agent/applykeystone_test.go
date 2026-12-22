@@ -354,6 +354,16 @@ func (k *fakeKeystone) find(m map[string]map[string]string, key, value string) s
 	return ""
 }
 
+// roleID is the id of the role of that name, or "".
+func (k *fakeKeystone) roleID(name string) string {
+	for id, n := range k.roles {
+		if n == name {
+			return id
+		}
+	}
+	return ""
+}
+
 func startKeystone(t *testing.T, adminPassword string) (*fakeKeystone, string) {
 	t.Helper()
 	k := newFakeKeystone(adminPassword)
@@ -444,6 +454,9 @@ func TestApplyKeystoneEnsure(t *testing.T) {
 	if !hasRole {
 		t.Error("the extra role is made")
 	}
+	if sr := k.roleID("service"); sr == "" || !k.grants["project/"+pid+"/"+uid+"/"+sr] {
+		t.Errorf("the role service is made and granted in the project: roles %v grants %v", k.roles, k.grants)
+	}
 	sid := k.find(k.services, "type", "placement")
 	if sid == "" || len(k.endpoints) != 3 {
 		t.Fatalf("services %v endpoints %v", k.services, k.endpoints)
@@ -524,6 +537,44 @@ func TestObserveKeystoneEntriesNotRegistered(t *testing.T) {
 	}
 	if v := observeRegistered(t, e); v["registered"] != "no" || !strings.Contains(v["why"], "admin") {
 		t.Errorf("a missing endpoint: %v", v)
+	}
+}
+
+// The role service is part of what is registered: without it a service token from this user is not accepted by the
+// other services (Nova to Cinder, to delete an attachment).
+func TestKeystoneServiceRole(t *testing.T) {
+	k, url := startKeystone(t, "adminpw")
+	e := keystoneEnsure(url, "nova", "pw", ksService("nova", "compute", "http://tst13:8774/v2.1"))
+	if r := applyKeystone(t, ensureAction(e)); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	pid, uid, rid := k.find(k.projects, "name", "service"), k.find(k.users, "name", "nova"), k.roleID("service")
+	key := "project/" + pid + "/" + uid + "/" + rid
+	if rid == "" || !k.grants[key] {
+		t.Fatalf("not granted: %v", k.grants)
+	}
+	if v := observeRegistered(t, e); v["registered"] != "yes" {
+		t.Errorf("registered with the role: %v", v)
+	}
+	delete(k.grants, key) // what a registration made by an older agent looks like
+	if v := observeRegistered(t, e); v["registered"] != "no" || !strings.Contains(v["why"], "does not hold the role service") {
+		t.Errorf("without the grant: %v", v)
+	}
+	if r := applyKeystone(t, ensureAction(e)); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if !k.grants[key] {
+		t.Error("the apply grants it again")
+	}
+	if v := observeRegistered(t, e); v["registered"] != "yes" {
+		t.Errorf("after the apply: %v", v)
+	}
+	k.writes = nil
+	if r := applyKeystone(t, ensureAction(e)); r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	if k.written("POST") != 0 {
+		t.Errorf("a second run creates nothing, the role included: %v", k.writes)
 	}
 }
 

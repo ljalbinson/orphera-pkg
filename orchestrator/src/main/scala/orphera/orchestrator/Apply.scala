@@ -2395,6 +2395,12 @@ def ensure(spec):
     s, p, _ = call('PUT', KS + '/projects/%s/users/%s/roles/%s' % (project['id'], user['id'], admin_role['id']), None, token)
     if s not in (200, 204):
         die('granting admin to %s failed: HTTP %s %s' % (spec['name'], s, p))
+    # The role service: a service that passes a token of its own along with the user's (Nova to Cinder) is accepted
+    # by the other service only when that token's user holds it.
+    service_role = ensure_one(token, 'roles', '/roles?name=service', 'roles', {'role': {'name': 'service'}}, 'role')
+    s, p, _ = call('PUT', KS + '/projects/%s/users/%s/roles/%s' % (project['id'], user['id'], service_role['id']), None, token)
+    if s not in (200, 204):
+        die('granting service to %s failed: HTTP %s %s' % (spec['name'], s, p))
     for role in spec.get('roles', []):
         ensure_one(token, 'roles', '/roles?name=' + role, 'roles', {'role': {'name': role}}, 'role')
     dom = spec.get('domain')
@@ -2429,6 +2435,14 @@ def check(spec):
     # Exit 0 only when everything ensure() makes is in place. Makes no change.
     get_token(spec['name'], spec['password'], spec['project'])
     token = get_token('admin', ADMIN_PW, 'admin')
+    project = find(token, '/projects?name=' + spec['project'], 'projects')
+    user = find(token, '/users?name=%s&domain_id=default' % spec['name'], 'users')
+    service_role = find(token, '/roles?name=service', 'roles')
+    if project is None or user is None or service_role is None:
+        die('role service is not given to %s' % spec['name'])
+    s, p, _ = call('HEAD', KS + '/projects/%s/users/%s/roles/%s' % (project['id'], user['id'], service_role['id']), None, token)
+    if s != 204:
+        die('%s does not hold the role service in project %s: HTTP %s' % (spec['name'], spec['project'], s))
     for role in spec.get('roles', []):
         if find(token, '/roles?name=' + role, 'roles') is None:
             die('role %s missing' % role)
