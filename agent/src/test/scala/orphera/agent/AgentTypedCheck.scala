@@ -2287,7 +2287,12 @@ object AgentTypedCheck:
         pw: String,
         privs: String*
     ) = DatabaseAction.Action.EnsureUser(
-      EnsureSqlUser(user = user, hosts = hosts, password = pw, privileges = privs)
+      EnsureSqlUser(
+        user = user,
+        hosts = hosts,
+        password = pw,
+        privileges = privs
+      )
     )
     // A fake server: accounts as "user@host" with a password and the grants SHOW GRANTS prints.
     def withServer(accounts: Map[String, (String, String)])(
@@ -2325,8 +2330,7 @@ object AgentTypedCheck:
     val goodGrants =
       "GRANT SELECT, PROCESS, REPLICATION CLIENT ON *.* TO `exporter`@`localhost` IDENTIFIED BY PASSWORD '*ABC'\n"
     check(
-      "sql user: the statements make the user at each host, set the password and grant the privileges",
-      {
+      "sql user: the statements make the user at each host, set the password and grant the privileges", {
         val sql = TypedDatabase.ensureUserSql(
           TypedDatabase.SqlUserSpec(
             "clustercheck",
@@ -2352,7 +2356,8 @@ object AgentTypedCheck:
       check(
         "sql user: EnsureUser runs the statements once",
         r.error.isEmpty && r.completed == 1 && sqlCalls.size == 1 &&
-          sqlCalls.head._1.contains("GRANT USAGE ON *.* TO 'clustercheck'@'%';"),
+          sqlCalls.head._1
+            .contains("GRANT USAGE ON *.* TO 'clustercheck'@'%';"),
         r.error
       )
     }
@@ -2396,7 +2401,10 @@ object AgentTypedCheck:
     }
     withServer(
       Map(
-        "exporter@localhost" -> ("pw", "GRANT SELECT ON *.* TO `exporter`@`localhost`\n")
+        "exporter@localhost" -> (
+          "pw",
+          "GRANT SELECT ON *.* TO `exporter`@`localhost`\n"
+        )
       )
     ) {
       val v = userAnswer(userArgs)
@@ -2408,7 +2416,10 @@ object AgentTypedCheck:
     }
     withServer(
       Map(
-        "exporter@localhost" -> ("pw", "GRANT ALL PRIVILEGES ON *.* TO `exporter`@`localhost`\n")
+        "exporter@localhost" -> (
+          "pw",
+          "GRANT ALL PRIVILEGES ON *.* TO `exporter`@`localhost`\n"
+        )
       )
     ) {
       check(
@@ -2417,9 +2428,18 @@ object AgentTypedCheck:
       )
     }
     val twoHosts =
-      Map("hosts" -> "localhost\n%", "password" -> "pw", "privileges" -> "USAGE")
+      Map(
+        "hosts" -> "localhost\n%",
+        "password" -> "pw",
+        "privileges" -> "USAGE"
+      )
     withServer(
-      Map("exporter@localhost" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"))
+      Map(
+        "exporter@localhost" -> (
+          "pw",
+          "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"
+        )
+      )
     ) {
       check(
         "sql_user: a user at only one of two hosts is no",
@@ -2428,7 +2448,10 @@ object AgentTypedCheck:
     }
     withServer(
       Map(
-        "exporter@localhost" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"),
+        "exporter@localhost" -> (
+          "pw",
+          "GRANT USAGE ON *.* TO `exporter`@`localhost`\n"
+        ),
         "exporter@%" -> ("pw", "GRANT USAGE ON *.* TO `exporter`@`%`\n")
       )
     ) {
@@ -2451,8 +2474,8 @@ object AgentTypedCheck:
     }
     locally {
       val old = TypedDatabase.mariadb
-      TypedDatabase.mariadb = (_, _, _, _) =>
-        ("syntax error near PASSWORD('pw')", 1)
+      TypedDatabase.mariadb =
+        (_, _, _, _) => ("syntax error near PASSWORD('pw')", 1)
       val failure = scala.util.Try(userAnswer(userArgs)).failed.toOption
       TypedDatabase.mariadb = old
       check(
