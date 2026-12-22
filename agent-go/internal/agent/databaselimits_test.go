@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func ensureUserA(user string) *pb.DatabaseAction {
+func sqlOnlyA(user string) *pb.DatabaseAction {
 	return &pb.DatabaseAction{Action: &pb.DatabaseAction_EnsureUser{EnsureUser: &pb.EnsureSqlUser{
 		User: user, Hosts: []string{"%"}, Password: "pw", Privileges: []string{"USAGE"}}}}
 }
@@ -46,9 +46,9 @@ func TestDatabaseRisk(t *testing.T) {
 		{dropA([]string{"nova"}, "nova"), ""},
 		{dropA([]string{"mysql"}, "nova"), "drops the system database mysql"},
 		{dropA([]string{"nova"}, "root"), "drops the database account root"},
-		{ensureUserA("exporter"), ""},
-		{ensureUserA("root"), "sets the password of the database account root"},
-		{ensureUserA("mysql"), "sets the password of the database account mysql"},
+		{sqlOnlyA("exporter"), ""},
+		{sqlOnlyA("root"), "sets the password of the database account root"},
+		{sqlOnlyA("mysql"), "sets the password of the database account mysql"},
 	} {
 		if got := databaseRisk(c.a); got != c.want {
 			t.Errorf("%v: %q, want %q", c.a, got, c.want)
@@ -101,7 +101,7 @@ func TestDatabaseNeeds(t *testing.T) {
 	}{
 		{ensureA([]string{"a", "b"}, "u", "pw", "", ""), "databases:a,databases:b,sqlusers:u"},
 		{dropA([]string{"a"}, "u"), "databases:a,sqlusers:u"},
-		{ensureUserA("exporter"), "sqlusers:exporter"},
+		{sqlOnlyA("exporter"), "sqlusers:exporter"},
 	} {
 		if got := str(databaseNeeds(c.a)); got != c.want {
 			t.Errorf("%v: %q, want %q", c.a, got, c.want)
@@ -139,7 +139,7 @@ func TestDatabaseLimits(t *testing.T) {
 	if err := call(limited, dropA([]string{"zzz"}, "nova")); err == nil {
 		t.Error("an unlisted database dropped")
 	}
-	if err := call(limited, ensureUserA("exporter")); err == nil {
+	if err := call(limited, sqlOnlyA("exporter")); err == nil {
 		t.Error("an unlisted SQL user made")
 	}
 	// A role with no limit line is not limited by names (the built-ins still apply).
