@@ -76,10 +76,10 @@ object AccessPolicy:
 
   /** The first agent (Go and Scala) that knows each `limit` kind added after
     * 0.1.245 (docs/RESOURCE-LIMITS-DESIGN.md, L4): `databases` and `sqlusers`
-    * from 0.1.247, `containers` and `images` from 0.1.248, `vhosts` and `rabbitusers` from
-    * 0.1.249. An older agent reads
-    * a line with such a kind as an error and refuses every call, so a policy
-    * with one is not placed on it (`limitMinAgent`).
+    * from 0.1.247, `containers` and `images` from 0.1.248, `vhosts` and
+    * `rabbitusers` from 0.1.249. An older agent reads a line with such a kind
+    * as an error and refuses every call, so a policy with one is not placed on
+    * it (`limitMinAgent`).
     */
   val LimitKindMinAgent: Map[String, String] = Map(
     "databases" -> "0.1.247",
