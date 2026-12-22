@@ -280,7 +280,7 @@ object AccessPolicyCheck:
           .limitMinAgent(
             "default_role a\nrole a all\nlimit a vhosts x\nlimit a containers z\n"
           )
-          .contains("0.1.248" -> List("containers")) &&
+          .contains("0.1.249" -> List("vhosts")) &&
         AccessPolicy.atLeast("0.1.247+go", "0.1.247") &&
         !AccessPolicy.atLeast("0.1.246+go", "0.1.247") &&
         !AccessPolicy.atLeast("0.1.247", "0.1.248")
