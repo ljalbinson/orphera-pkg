@@ -172,7 +172,7 @@ What the survey proposed, as built (`databaselimits.go` in the Go agent, `Databa
   `apply-software`: `role 'dbops' may change only the databases app_*, nova; neutron is not one of them` and `... may change
   only the database users app_*, nova; other is not one of them`. An `Ensure` or a `Drop` is checked for each database and
   for its user; an `EnsureSqlUser` for its user only (its privileges are already from a short fixed list). The Scala agent
-  has no `EnsureSqlUser` action; it checks the names and then says the action is unknown.
+  has the same action from 0.1.250 (before that it checked the names and then said the action was unknown).
 - The order is the built-in check, then the limits, then the call: both before the first action, so a refused call
   changes nothing.
 - `issue-policy` refuses an agent older than 0.1.247 for a policy with a `databases` or `sqlusers` line (an older agent
