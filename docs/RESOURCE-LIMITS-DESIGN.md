@@ -197,7 +197,7 @@ Code: `containerlimits.go` in the Go agent, `NameLimits.containerNeeds` in the S
   (write `localhost/app*`, or both). Use fully qualified references in `images` and in the manifests of a role that has them.
 - The version gate is now a table (`AccessPolicy.LimitKindMinAgent`): `databases` and `sqlusers` need 0.1.247,
   `containers` and `images` 0.1.248, and `issue-policy` names the kinds and the version when it refuses an older agent.
-- Lab test: role `ctrlimitlab` in `access.yaml` on tst39 and `manifests/test_container_limits.sh`. An allowed pull is
+- Lab test: role `ctrlimitlab` in `access.yaml` on tst13 and `manifests/test_container_limits.sh`. An allowed pull is
   covered by the unit tests only: the lab test needs no registry.
 
 ## Tests
