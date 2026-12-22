@@ -872,7 +872,7 @@ _prod_build_steps() {
 }
 
 # The scripts of utils/ that start and check the prod cloud, stop and start the lab stacks (Slurm, Kafka, Lustre),
-# shut the whole lab down (shutdown-all), and the two that select nodes.
+# shut the whole lab down (shutdown-all), run and watch Tempest (tempest-*), and the two that select nodes.
 _prod_script_completions() {
   local cur prev words cword
   _init_completion || return
@@ -883,7 +883,7 @@ _prod_script_completions() {
     --bootstrap) COMPREPLY=($(compgen -W "$(_prod_control_nodes)" -- "$cur")); return 0 ;;
     --stacks) _vm_complete_list "$cur" slurm kafka lustre postgres ipa openbao; return 0 ;;
     --image|-I|--inventory) _filedir; return 0 ;;
-    --network|--count|--timeout|--wait) COMPREPLY=(); return 0 ;;
+    --network|--count|--timeout|--wait|--log|--expected) COMPREPLY=(); return 0 ;;
     --nodes|--exclude-nodes) _orphera_complete_nodelist "$cur"; return 0 ;;
     --node-groups) _vm_complete_list "$cur" $(_orphera_groups); return 0 ;;
   esac
@@ -896,6 +896,8 @@ _prod_script_completions() {
     lab-shutdown) opts="--yes --poweroff --stacks --allow-jobs" ;;
     lab-startup) opts="--yes --start-vms --stacks" ;;
     shutdown-all) opts="--yes --keep-ceph --allow-instances --allow-jobs --wait" ;;
+    tempest-start) opts="--yes --log --skip-check" ;;
+    tempest-progress) opts="--log --expected" ;;
     sync-never-reboot) opts="--apply --prune -I --inventory" ;;
     fping-nodes) opts="--nodes --node-groups --exclude-nodes --count --timeout --alive --unreachable --cluster-ip" ;;
   esac
@@ -903,4 +905,5 @@ _prod_script_completions() {
 }
 complete -F _prod_script_completions $(_vm_names prod-build) $(_vm_names prod-startup) $(_vm_names prod-shutdown) \
   $(_vm_names prod-cloud-test) $(_vm_names lab-shutdown) $(_vm_names lab-startup) $(_vm_names sync-never-reboot) \
-  $(_vm_names fping-nodes) $(_vm_names shutdown-all)
+  $(_vm_names fping-nodes) $(_vm_names shutdown-all) $(_vm_names tempest-check) $(_vm_names tempest-start) \
+  $(_vm_names tempest-progress)

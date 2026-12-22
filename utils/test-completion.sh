@@ -122,6 +122,11 @@ eq "shutdown-all.sh: the options" "$(p 'utils/shutdown-all.sh --')" "--yes --kee
 eq "shutdown-all.sh: by prefix" "$(p 'utils/shutdown-all.sh --a')" "--allow-instances --allow-jobs"
 eq "shutdown-all.sh --wait takes a number" "$(p 'utils/shutdown-all.sh --wait ')" ""
 eq "shutdown-all.sh is registered" "$(complete -p ./utils/shutdown-all.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
+eq "tempest-start.sh: the options" "$(p 'utils/tempest-start.sh --')" "--yes --log --skip-check --help"
+eq "tempest-progress.sh: the options" "$(p 'utils/tempest-progress.sh --')" "--log --expected --help"
+eq "tempest-progress.sh --expected takes a number" "$(p 'utils/tempest-progress.sh --expected ')" ""
+eq "tempest-check.sh offers only --help" "$(p 'utils/tempest-check.sh --')" "--help"
+eq "tempest-start.sh is registered" "$(complete -p ./utils/tempest-start.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
 has "prod-cloud-test.sh: the options" "$(p 'utils/prod-cloud-test.sh --')" --image --network --keep
 has "sync-never-reboot.sh: the options" "$(p 'utils/sync-never-reboot.sh -')" --apply --prune -I
 has "fping-nodes.sh: the options" "$(p 'utils/fping-nodes.sh --')" --nodes --node-groups --exclude-nodes --count --alive --unreachable --cluster-ip

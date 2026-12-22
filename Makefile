@@ -209,6 +209,7 @@ check-vm-scripts:
 check-prod-build:
 	utils/test-prod-build.sh
 	python3 utils/test-tempest-manifests.py
+	utils/test-tempest-utils.sh
 	utils/test-prod-startup.sh
 	utils/test-shutdown-all.sh
 	utils/test-prod-capi-kubeconfig.sh

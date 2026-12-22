@@ -73,6 +73,19 @@ every run is `--concurrency 1`.
 
 ## Running it
 
+Three scripts in `utils/`, run from scala0, do the work of the sections below: `tempest-check.sh` says whether the
+cloud is ready, `tempest-start.sh` starts a full run, `tempest-progress.sh` shows how far it is and, at the end, the
+result.
+
+    utils/tempest-check.sh       # READY or NOT READY, with each problem named; changes nothing
+    utils/tempest-start.sh       # checks, asks, then starts the full run detached in a log of its own (full3.log, ...)
+    utils/tempest-progress.sh    # tests done, failed so far, time left (a guess); at the end the Totals and the failing tests
+
+`tempest-start.sh` refuses to start when the check fails, when the run is already going, or when the log exists;
+`--yes` skips the question, `--log NAME` chooses the log, `--skip-check` skips the check. `tempest-progress.sh --log
+NAME` reads another log and `--expected N` sets the number of tests for the percentage (default 751). `--help` on each
+shows the rest. The commands they run on prod0 are the ones written out below.
+
 From scala0, as the operator:
 
     orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest smoke
@@ -103,6 +116,8 @@ Always give `--concurrency 1` to `run`. Without it Tempest starts one worker per
 `orphera-tempest run --help` shows the other options.
 
 ## Before a full run
+
+`utils/tempest-check.sh` does all of this and prints READY or NOT READY. The commands by hand:
 
 A run that starts on a cloud with a broken service, or with the last run's leftovers, fails for reasons that have
 nothing to do with the tests: a project that still holds ten volumes gives `OverLimit` on the first volume test. So
