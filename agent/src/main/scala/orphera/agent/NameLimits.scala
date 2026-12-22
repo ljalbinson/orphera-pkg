@@ -11,7 +11,7 @@ import io.grpc.{Metadata, Status}
 import orphera.common.*
 
 /** A role's `limit` lines (docs/RESOURCE-LIMITS-DESIGN.md, L2 and L3): the
-  * names `ApplyAccess`, `ApplySoftware` and `ApplyDatabase` may act on. Every
+  * names `ApplyAccess`, `ApplySoftware`, `ApplyDatabase` and `ApplyContainers` may act on. Every
   * action of a call is checked before the first runs, so a refusal changes
   * nothing. The roles are the ones the interceptor found and put in the request
   * headers, as for `PathLimits`; a node with no policy and a caller with no
@@ -65,6 +65,19 @@ object NameLimits:
         need("databases", x.databases) ++ need("sqlusers", List(x.user))
       case DatabaseAction.Action.EnsureUser(x) =>
         need("sqlusers", List(x.user))
+      case _ => Nil
+
+  /** The names an ApplyContainers action acts on: a container to remove, an
+    * image to pull or remove.
+    */
+  def containerNeeds(a: ContainerAction): List[(String, String)] =
+    a.action match
+      case ContainerAction.Action.RemoveContainer(x) =>
+        need("containers", List(x.name))
+      case ContainerAction.Action.RemoveImage(x) =>
+        need("images", List(x.image))
+      case ContainerAction.Action.PullImage(x) =>
+        need("images", List(x.image))
       case _ => Nil
 
   /** Why the caller of `headers` may not make the call `method` on `needs`, or

@@ -16,8 +16,14 @@ import (
 // ApplyContainers removes containers and images and pulls images, by running
 // `podman` itself with fixed argument lists: no shell. It is its own policy
 // operation, `apply-containers`, since an image the node pulls runs as root.
-// It stops at the first action that fails and says how far it got.
+// A role with `limit` lines for `containers` and `images` may remove only the
+// containers, and pull or remove only the images, they name
+// (containerlimits.go); a refusal comes before anything is changed. It stops at
+// the first action that fails and says how far it got.
 func (s *Service) ApplyContainers(ctx context.Context, req *pb.ApplyContainersRequest) (*pb.ApplyReply, error) {
+	if err := containerLimitDenied(ctx, req.Actions); err != nil {
+		return nil, err
+	}
 	reply := &pb.ApplyReply{}
 	for i, a := range req.Actions {
 		if err := applyOneContainer(a); err != nil {

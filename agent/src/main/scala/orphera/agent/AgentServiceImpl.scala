@@ -192,7 +192,12 @@ class AgentServiceImpl(
       request: ApplyContainersRequest,
       ctx: Metadata
   ): IO[ApplyReply] =
-    IO.blocking(TypedContainers.apply(request.actions.toList))
+    val actions = request.actions.toList
+    NameLimits.check(
+      ctx,
+      "ApplyContainers",
+      actions.flatMap(NameLimits.containerNeeds)
+    ) >> IO.blocking(TypedContainers.apply(actions))
 
   def applyKeystone(
       request: ApplyKeystoneRequest,

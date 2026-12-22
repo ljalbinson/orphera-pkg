@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Orphera: limits on what a role may change with `apply-*` (design)
 
-Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` only (agents 0.1.247, Go and Scala; see *L4, apply-database*), lab-tested (`manifests/test_database_limits.sh`, 22 of 22 on tst3 with the Go agent, 2026-12-22); the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
+Status: design, agreed. L1 (the built-in refusals, agents 0.1.244, Go and Scala) is built and lab-tested (`manifests/test_access_limits.sh`, 16 of 16 on tst39). L2 and L3 (the `limits:` of a role, agents 0.1.245) are built together, since a limit that is parsed but not enforced would give a false sense of safety, and lab-tested (`manifests/test_name_limits.sh`, 16 of 16 on tst39 with the Go agent). L4 is built for `apply-database` (agents 0.1.247, Go and Scala; see *L4, apply-database*) and `apply-containers` (agents 0.1.248; see *L4, apply-containers*, not yet lab-tested). `apply-database` is lab-tested (`manifests/test_database_limits.sh`, 22 of 22 on tst3 with the Go agent, 2026-12-22); the other kinds are still the survey below. It extends `docs/ACCESS-CONTROL-DESIGN.md` (roles, operations, `paths`) and
 `docs/KERBEROS-AUTHZ-DESIGN.md` (roles from IPA groups).
 
 ## The problem
@@ -46,7 +46,7 @@ One new line, same shape as `paths`:
 limit <role> <kind> <pattern>[,<pattern>...]
 ```
 
-where `kind` is one of `users`, `groups`, `usergroups`, `packages`, `units`, `databases`, `sqlusers` (the last two are L4), and a pattern is a name, or a name with `*`
+where `kind` is one of `users`, `groups`, `usergroups`, `packages`, `units`, `databases`, `sqlusers`, `containers`, `images` (the last four are L4), and a pattern is a name, or a name with `*`
 at the end (`deploy-*`). Meaning:
 
 | Kind | Limits |
@@ -58,6 +58,8 @@ at the end (`deploy-*`). Meaning:
 | `units` | the systemd units it may enable, disable, start, stop or restart |
 | `databases` | the databases `apply-database` may make or drop (the `databases` of an `Ensure` or a `Drop`) |
 | `sqlusers` | the database users it may make, set the password of or drop (the `user` of an `Ensure`, a `Drop` or an `EnsureSqlUser`) |
+| `containers` | the containers `apply-containers` may remove |
+| `images` | the image references it may pull or remove; the only kind whose patterns take a `/` |
 
 As with `paths`, a role with no `limit` line for a kind is not limited for that kind. What the agent does with several
 roles, and the other rules (decided while building L2 and L3, so these are the behaviour):
@@ -178,6 +180,25 @@ What the survey proposed, as built (`databaselimits.go` in the Go agent, `Databa
   `run`, and no limit for those two kinds.
 - Open points answered as recommended: no limits on Keystone or OpenStack names yet, and the built-in lists in the agents.
 - Lab test: role `dblimitlab` in `access.yaml` on tst3 and `manifests/test_database_limits.sh`. It passed 22 of 22 on tst3 (a Galera node) with the Go agent 0.1.247: a database and user named `dblim_*` made and unchanged on a second apply; `mysql` and `root` refused in the built-in wording; another database name, another user name and an `EnsureSqlUser` refused in the limit's wording, with nothing made; the default role (`all`) not limited. The Scala agent's checks are unit checks only (no Scala agent was run in the lab).
+
+## L4, apply-containers (built, agents 0.1.248)
+
+Limits only, as the survey proposed: no container or image name is root by itself, so there is no built-in refusal.
+Code: `containerlimits.go` in the Go agent, `NameLimits.containerNeeds` in the Scala agent.
+
+- `containers` limits `RemoveContainer`; `images` limits `PullImage` and `RemoveImage`. A refusal reads `role 'ctr' may
+  remove only the containers app-*, bootstrap; mariadb is not one of them` and `role 'ctr' may pull or remove only the
+  images quay.io/openstack.kolla/*, localhost/app:1; docker.io/evil/miner:latest is not one of them`.
+- An `images` pattern is a reference, or the start of one with `*` at the end (`quay.io/openstack.kolla/*`), made of the
+  characters of a reference (letters, digits and `. _ / : @ + -`, starting with a letter or digit). A `containers`
+  pattern is a name as for the other kinds, so a `/` in it is refused.
+- The reference is matched as it is written in the call, whole or by prefix: a short name such as `mariadb:11` is not
+  expanded to a registry before it is compared, and `localhost/app` does not match the pattern `localhost/app:1`
+  (write `localhost/app*`, or both). Use fully qualified references in `images` and in the manifests of a role that has them.
+- The version gate is now a table (`AccessPolicy.LimitKindMinAgent`): `databases` and `sqlusers` need 0.1.247,
+  `containers` and `images` 0.1.248, and `issue-policy` names the kinds and the version when it refuses an older agent.
+- Lab test: role `ctrlimitlab` in `access.yaml` on tst39 and `manifests/test_container_limits.sh`. An allowed pull is
+  covered by the unit tests only: the lab test needs no registry.
 
 ## Tests
 

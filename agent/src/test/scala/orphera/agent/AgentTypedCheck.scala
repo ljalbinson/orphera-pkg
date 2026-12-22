@@ -3150,6 +3150,97 @@ object AgentTypedCheck:
           .exists(_.contains("unknown limit kind tables"))
     )
 
+    // ApplyContainers (docs/RESOURCE-LIMITS-DESIGN.md, L4): the same cases as the Go agent's TestContainerNeeds,
+    // TestContainerLimitsParse and TestContainerLimits.
+    def removeCtr(n: String) =
+      ContainerAction(
+        ContainerAction.Action.RemoveContainer(RemoveContainer(name = n))
+      )
+    def removeImg(i: String) =
+      ContainerAction(
+        ContainerAction.Action.RemoveImage(RemoveImage(image = i))
+      )
+    def pullImg(i: String) =
+      ContainerAction(ContainerAction.Action.PullImage(PullImage(image = i)))
+    val ctrPolicy = dir.resolve("ctr-policy")
+    Files.write(
+      ctrPolicy,
+      """default_role admin
+        |role ctrapplier facts,observe,apply-containers
+        |role ctrlimited facts,observe,apply-containers
+        |limit ctrlimited containers app-*,bootstrap
+        |limit ctrlimited images quay.io/openstack.kolla/*,localhost/app:1
+        |role admin all
+        |""".stripMargin.getBytes(StandardCharsets.UTF_8)
+    )
+    def ctrLimit(role: String, a: ContainerAction) =
+      NameLimits.refusal(
+        headers(Some(role)),
+        "ApplyContainers",
+        NameLimits.containerNeeds(a),
+        ctrPolicy,
+        revoked
+      )
+    check(
+      "container limits: the names an action acts on",
+      NameLimits.containerNeeds(removeCtr("app-1")) ==
+        List("containers" -> "app-1") &&
+        NameLimits.containerNeeds(removeImg("quay.io/x/y:1")) ==
+        List("images" -> "quay.io/x/y:1") &&
+        NameLimits.containerNeeds(pullImg("quay.io/x/y:1")) ==
+        List("images" -> "quay.io/x/y:1") &&
+        NameLimits.containerNeeds(ContainerAction()) == Nil
+    )
+    check(
+      "container limits: listed names and prefixes pass; others are refused in the agent's words",
+      List(
+        removeCtr("app-web"),
+        removeCtr("bootstrap"),
+        pullImg("quay.io/openstack.kolla/nova-api:2025.1-ubuntu-noble"),
+        removeImg("quay.io/openstack.kolla/nova-api:2025.1-ubuntu-noble"),
+        pullImg("localhost/app:1")
+      ).forall(a => ctrLimit("ctrlimited", a).isEmpty) &&
+        ctrLimit("ctrlimited", removeCtr("mariadb")).contains(
+          "role 'ctrlimited' may remove only the containers app-*, bootstrap; mariadb is not one of them"
+        ) &&
+        ctrLimit("ctrlimited", pullImg("docker.io/evil/miner:latest")).contains(
+          "role 'ctrlimited' may pull or remove only the images quay.io/openstack.kolla/*, localhost/app:1; " +
+            "docker.io/evil/miner:latest is not one of them"
+        )
+    )
+    check(
+      "container limits: a reference must start with the prefix, and an exact reference matches only itself",
+      List(
+        "evil.io/quay.io/openstack.kolla/x",
+        "quay.io/openstack.kollax/x",
+        "localhost/app:2",
+        "localhost/app"
+      ).forall(i => ctrLimit("ctrlimited", removeImg(i)).isDefined) &&
+        ctrLimit("ctrapplier", pullImg("docker.io/anything:1")).isEmpty
+    )
+    check(
+      "container limits: an image pattern takes a /, a container or package pattern does not, and * alone is refused",
+      Policy
+        .parse(Files.readString(ctrPolicy))
+        .exists(
+          _.limits("ctrlimited")("images") ==
+            List("quay.io/openstack.kolla/*", "localhost/app:1")
+        ) &&
+        parseError("role r facts\nlimit r images *\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r images /etc/x\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r containers quay.io/x\n")
+          .contains("not a usable limit pattern") &&
+        parseError("role r facts\nlimit r packages quay.io/x\n")
+          .contains("not a usable limit pattern") &&
+        Policy
+          .parse(
+            "default_role r\nrole r facts\nlimit r images quay.io/openstack.kolla/mariadb-server:2025.1@sha256:abc\n"
+          )
+          .isRight
+    )
+
     // The interceptor puts the caller's role in the headers
     val decision: AuthInterceptor.Decision =
       AuthInterceptor.Decision.Allow("x", Some("deployer"))

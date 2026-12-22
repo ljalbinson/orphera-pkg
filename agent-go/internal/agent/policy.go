@@ -29,7 +29,7 @@ import (
 //	role viewer facts,version     # operations, comma-separated
 //	role deployer copy,fetch
 //	paths deployer /etc/ceph/,/srv/   # the calls that name a file (copy, check-file, fetch, observe, apply-files, apply-access, apply-openstack, apply-certs, apply-fetch) only under these
-//	limit deployer packages ceph-*,chrony   # apply-access, apply-software and apply-database only on these names (limits.go): kind is users, groups, usergroups, packages, units, databases or sqlusers
+//	limit deployer packages ceph-*,chrony   # apply-access, apply-software, apply-database and apply-containers only on these names (limits.go): kind is users, groups, usergroups, packages, units, databases, sqlusers, containers or images
 //	role admin all
 //	kerberos_realm LJALBINSON.COM     # tickets of this realm; with the two lines below (K2, docs/KERBEROS-AUTHZ-DESIGN.md)
 //	kerberos_mode accept              # off (default) | accept | required
@@ -83,8 +83,9 @@ type Policy struct {
 	// prefixes. A role with no entry is not limited.
 	Paths map[string][]string
 	// Limits is, per role and kind (users, groups, usergroups, packages,
-	// units, databases, sqlusers), the names that role's apply-access,
-	// apply-software and apply-database calls may act on (limits.go). A role or kind with no entry is not limited.
+	// units, databases, sqlusers, containers, images), the names that role's
+	// apply-access, apply-software, apply-database and apply-containers calls
+	// may act on (limits.go). A role or kind with no entry is not limited.
 	Limits map[string]map[string][]string
 	// Kerberos (K2): the realm tickets must be from, the mode ("" or "off":
 	// tickets decide nothing; "accept": a call with a ticket takes its roles

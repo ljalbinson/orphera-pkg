@@ -14,8 +14,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Limits on the names a role may act on with ApplyAccess, ApplySoftware and
-// ApplyDatabase (docs/RESOURCE-LIMITS-DESIGN.md, L2, L3 and L4). The policy line is
+// Limits on the names a role may act on with ApplyAccess, ApplySoftware,
+// ApplyDatabase and ApplyContainers (docs/RESOURCE-LIMITS-DESIGN.md, L2, L3 and L4). The policy line is
 //
 //	limit <role> <kind> <pattern>[,<pattern>...]
 //
@@ -27,12 +27,25 @@ import (
 // (common Policy.scala, agent AccessLimits.scala); keep the two the same.
 
 // limitKinds are the kinds a `limit` line may name.
-var limitKinds = []string{"users", "groups", "usergroups", "packages", "units", "databases", "sqlusers"}
+var limitKinds = []string{"users", "groups", "usergroups", "packages", "units", "databases", "sqlusers", "containers", "images"}
 
 // limitPattern is a name made of what account, group, package and unit names
 // use, with an optional `*` at the end. A bare `*` limits nothing and is refused,
 // so that a line which means nothing cannot be mistaken for one that does.
 var limitPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:+~-]*\*?$`)
+
+// imageLimitPattern is an image reference, or the start of one, with an optional
+// `*` at the end: `quay.io/openstack.kolla/*` is every image of that repository
+// path. It is the characters of an image reference (applycontainers.go), so it
+// takes `/`, which no other kind's names do.
+var imageLimitPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+-]*\*?$`)
+
+func limitPatternFor(kind string) *regexp.Regexp {
+	if kind == "images" {
+		return imageLimitPattern
+	}
+	return limitPattern
+}
 
 func (p *Policy) addLimit(role, kind, list string) error {
 	if _, ok := p.Roles[role]; !ok {
@@ -54,7 +67,7 @@ func (p *Policy) addLimit(role, kind, list string) error {
 		if pat == "" {
 			continue
 		}
-		if !limitPattern.MatchString(pat) {
+		if !limitPatternFor(kind).MatchString(pat) {
 			return fmt.Errorf("role %s: %s is not a usable limit pattern (a name, with * allowed at the end only, and not * alone)", role, pat)
 		}
 		patterns = append(patterns, pat)
@@ -87,6 +100,8 @@ var limitWords = map[string]string{
 	"units":      "may control only the units",
 	"databases":  "may change only the databases",
 	"sqlusers":   "may change only the database users",
+	"containers": "may remove only the containers",
+	"images":     "may pull or remove only the images",
 }
 
 // LimitRefusal says why role may not act on name for kind, or is "" when it may:

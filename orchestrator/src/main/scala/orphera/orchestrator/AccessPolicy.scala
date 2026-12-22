@@ -74,12 +74,18 @@ object AccessPolicy:
     */
   val MinAgentForLimits = "0.1.245"
 
-  /** The first agent (Go and Scala) that knows the `limit` kinds `databases`
-    * and `sqlusers` (docs/RESOURCE-LIMITS-DESIGN.md, L4). An older agent reads
-    * a line with such a kind as an error and refuses every call, so one is not
-    * placed on it.
+  /** The first agent (Go and Scala) that knows each `limit` kind added after
+    * 0.1.245 (docs/RESOURCE-LIMITS-DESIGN.md, L4): `databases` and `sqlusers`
+    * from 0.1.247, `containers` and `images` from 0.1.248. An older agent reads
+    * a line with such a kind as an error and refuses every call, so a policy
+    * with one is not placed on it (`limitMinAgent`).
     */
-  val MinAgentForDatabaseLimits = "0.1.247"
+  val LimitKindMinAgent: Map[String, String] = Map(
+    "databases" -> "0.1.247",
+    "sqlusers" -> "0.1.247",
+    "containers" -> "0.1.248",
+    "images" -> "0.1.248"
+  )
 
   /** Kerberos in `access.yaml`: the realm, which IPA group gives which roles,
     * the mode for nodes not named below, and the nodes that are on `accept` or
@@ -366,7 +372,9 @@ object AccessPolicy:
     "packages" -> "apply-software",
     "units" -> "apply-software",
     "databases" -> "apply-database",
-    "sqlusers" -> "apply-database"
+    "sqlusers" -> "apply-database",
+    "containers" -> "apply-containers",
+    "images" -> "apply-containers"
   )
 
   private def limitsOf(
@@ -397,11 +405,11 @@ object AccessPolicy:
                     names <- list.asArray
                       .flatMap(_.toList.traverse(_.asString))
                       .filter(l =>
-                        l.nonEmpty && l.forall(Policy.validLimitPattern)
+                        l.nonEmpty && l.forall(Policy.validLimitPattern(kind, _))
                       )
                       .toRight(
                         s"role $name: limits: $kind: is a list of names, each a name or a name ending in * " +
-                          "(not * alone), made of letters, digits and . _ @ : + ~ -"
+                          "(not * alone), made of letters, digits and . _ @ : + ~ - (an image also /)"
                       )
                     needed = LimitOperation.getOrElse(kind, "")
                     _ <- Either.cond(
@@ -419,7 +427,8 @@ object AccessPolicy:
   private val LimitsOfOperation: List[(String, List[String])] = List(
     "apply-access" -> List("users", "groups", "usergroups"),
     "apply-software" -> List("packages", "units"),
-    "apply-database" -> List("databases", "sqlusers")
+    "apply-database" -> List("databases", "sqlusers"),
+    "apply-containers" -> List("containers", "images")
   )
 
   /** Warnings for roles that may apply users, groups, packages or units, and
@@ -885,7 +894,7 @@ object AccessPolicy:
         (a.toIntOption, b.toIntOption, c.toIntOption).tupled
       case _ => None
 
-  private def atLeast(agentVersion: String, minimum: String): Boolean =
+  def atLeast(agentVersion: String, minimum: String): Boolean =
     (versionOf(agentVersion), versionOf(minimum)).tupled.exists {
       case (have, need) => Ordering[(Int, Int, Int)].gteq(have, need)
     }
@@ -901,22 +910,22 @@ object AccessPolicy:
   def limitsNames(policy: String): Boolean =
     policy.linesIterator.exists(_.startsWith("limit "))
 
-  /** Whether `policy` (a node's policy file) has a `limit` line for the kinds
-    * `databases` or `sqlusers`.
+  /** The newest agent a policy needs for the kinds of its `limit` lines (see
+    * `LimitKindMinAgent`), with the kinds that need it, or None when every kind
+    * is one that agents from `MinAgentForLimits` read.
     */
-  def limitsDatabaseNames(policy: String): Boolean =
-    policy.linesIterator.exists { l =>
-      val f = l.split("\\s+")
-      f.length > 2 && f(0) == "limit" && (f(2) == "databases" || f(
-        2
-      ) == "sqlusers")
-    }
-
-  /** Whether this agent reads the `databases` and `sqlusers` kinds: from
-    * `MinAgentForDatabaseLimits`.
-    */
-  def agentCanLimitDatabaseNames(agentVersion: String): Boolean =
-    atLeast(agentVersion, MinAgentForDatabaseLimits)
+  def limitMinAgent(policy: String): Option[(String, List[String])] =
+    val kinds = policy.linesIterator
+      .map(_.split("\\s+"))
+      .filter(f => f.length > 2 && f(0) == "limit")
+      .map(_(2))
+      .toList
+      .distinct
+      .filter(LimitKindMinAgent.contains)
+    kinds
+      .map(LimitKindMinAgent)
+      .reduceOption((a, b) => if atLeast(a, b) then a else b)
+      .map(min => min -> kinds.filter(LimitKindMinAgent(_) == min))
 
   /** Whether this agent reads `limit` lines: Go and Scala alike, from
     * `MinAgentForLimits`.

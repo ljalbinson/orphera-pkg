@@ -248,21 +248,74 @@ object AccessPolicyCheck:
       }
     )
     check(
-      "limitsDatabaseNames sees a databases or sqlusers line, and agents from 0.1.247 (Go and Scala) can read them",
-      AccessPolicy.limitsDatabaseNames(
-        "default_role a\nrole a all\nlimit a databases x\n"
-      ) &&
-        AccessPolicy.limitsDatabaseNames(
-          "default_role a\nrole a all\nlimit a sqlusers x\n"
+      "limitMinAgent: the oldest agent a policy's limit kinds need, with the kinds",
+      AccessPolicy.limitMinAgent("default_role a\nrole a all\n").isEmpty &&
+        AccessPolicy
+          .limitMinAgent(
+            "default_role a\nrole a all\nlimit a users x\nlimit a packages y\n"
+          )
+          .isEmpty &&
+        AccessPolicy
+          .limitMinAgent("default_role a\nrole a all\nlimit a databases x\n")
+          .contains("0.1.247" -> List("databases")) &&
+        AccessPolicy
+          .limitMinAgent(
+            "default_role a\nrole a all\nlimit a sqlusers x\nlimit a databases y\nlimit a users z\n"
+          )
+          .contains("0.1.247" -> List("sqlusers", "databases")) &&
+        AccessPolicy
+          .limitMinAgent(
+            "default_role a\nrole a all\nlimit a containers x\nlimit a databases y\n"
+          )
+          .contains("0.1.248" -> List("containers")) &&
+        AccessPolicy
+          .limitMinAgent("default_role a\nrole a all\nlimit a images q/x*\n")
+          .contains("0.1.248" -> List("images")) &&
+        AccessPolicy.atLeast("0.1.247+go", "0.1.247") &&
+        !AccessPolicy.atLeast("0.1.246+go", "0.1.247") &&
+        !AccessPolicy.atLeast("0.1.247", "0.1.248")
+    )
+    check(
+      "container limits: emitted as limit lines, an image pattern takes a /, other kinds do not, refused without apply-containers, warned about when missing", {
+        val text =
+          "default_role: admin\nroles:\n  ctr:\n    allow: [apply-containers]\n" +
+            "    limits:\n      images: ['quay.io/openstack.kolla/*', 'localhost/app:1']\n      containers: [app-*]\n" +
+            "  open:\n    allow: [apply-containers]\n  admin:\n    allow: all\n"
+        val parsed = AccessPolicy.parse(text)
+        parsed
+          .flatMap(s => AccessPolicy.policyFor(s, "tst0", groups, names))
+          .exists(p =>
+            p.linesIterator.toList.containsSlice(
+              List(
+                "role ctr apply-containers",
+                "limit ctr containers app-*",
+                "limit ctr images quay.io/openstack.kolla/*,localhost/app:1"
+              )
+            )
+          ) &&
+        parsed
+          .map(AccessPolicy.unlimited)
+          .exists(w =>
+            w.size == 1 &&
+              w.exists(
+                _.startsWith(
+                  "role open: apply-containers with no limit for containers, images"
+                )
+              )
+          ) &&
+        rejects(
+          "roles:\n  d:\n    allow: [apply-software]\n    limits:\n      images: [a]\n",
+          "limits the operation apply-containers"
         ) &&
-        !AccessPolicy.limitsDatabaseNames(
-          "default_role a\nrole a all\nlimit a users x\nlimit a packages y\n"
+        rejects(
+          "roles:\n  d:\n    allow: [apply-containers]\n    limits:\n      containers: ['quay.io/x']\n",
+          "containers: is a list of names"
         ) &&
-        !AccessPolicy.limitsDatabaseNames("default_role a\nrole a all\n") &&
-        AccessPolicy.agentCanLimitDatabaseNames("0.1.247+go") &&
-        AccessPolicy.agentCanLimitDatabaseNames("0.1.247") &&
-        !AccessPolicy.agentCanLimitDatabaseNames("0.1.246+go") &&
-        !AccessPolicy.agentCanLimitDatabaseNames("0.1.245")
+        rejects(
+          "roles:\n  d:\n    allow: [apply-containers]\n    limits:\n      images: ['*']\n",
+          "images: is a list of names"
+        )
+      }
     )
     check(
       "the policy parser (common) reads limit lines and fails closed on a bad one",

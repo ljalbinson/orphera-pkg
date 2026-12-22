@@ -154,7 +154,9 @@ object Policy:
       "packages",
       "units",
       "databases",
-      "sqlusers"
+      "sqlusers",
+      "containers",
+      "images"
     )
 
   /** What each kind limits, in a refusal; the same words as the Go agent. */
@@ -165,7 +167,9 @@ object Policy:
     "packages" -> "may install or remove only the packages",
     "units" -> "may control only the units",
     "databases" -> "may change only the databases",
-    "sqlusers" -> "may change only the database users"
+    "sqlusers" -> "may change only the database users",
+    "containers" -> "may remove only the containers",
+    "images" -> "may pull or remove only the images"
   )
 
   /** A name as accounts, groups, packages and units are written, with `*`
@@ -173,8 +177,15 @@ object Policy:
     */
   private val LimitPattern = "^[A-Za-z0-9_][A-Za-z0-9_.@:+~-]*\\*?$".r
 
-  /** Whether `p` is a pattern a `limit` line accepts. */
-  def validLimitPattern(p: String): Boolean = LimitPattern.matches(p)
+  /** An image reference, or the start of one, with `*` allowed at the end
+    * (`quay.io/openstack.kolla/*`): the characters of a reference, so it takes
+    * the `/` that no other kind's names do.
+    */
+  private val ImageLimitPattern = "^[A-Za-z0-9][A-Za-z0-9._/:@+-]*\\*?$".r
+
+  /** Whether `p` is a pattern a `limit` line accepts for `kind`. */
+  def validLimitPattern(kind: String, p: String): Boolean =
+    (if kind == "images" then ImageLimitPattern else LimitPattern).matches(p)
 
   /** Whether `name` is the pattern, or starts with it when it ends in `*`. */
   def limitMatches(pattern: String, name: String): Boolean =
@@ -198,7 +209,7 @@ object Policy:
       Left(s"role $role has two limit lines for $kind")
     else if patterns.isEmpty then Left(s"role $role has no patterns for $kind")
     else
-      patterns.find(pat => !LimitPattern.matches(pat)) match
+      patterns.find(pat => !validLimitPattern(kind, pat)) match
         case Some(bad) =>
           Left(
             s"role $role: $bad is not a usable limit pattern (a name, with * allowed at the end only, and not * alone)"
