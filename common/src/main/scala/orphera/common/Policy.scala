@@ -177,9 +177,9 @@ object Policy:
     */
   private val LimitPattern = "^[A-Za-z0-9_][A-Za-z0-9_.@:+~-]*\\*?$".r
 
-  /** An image reference, or the start of one, with `*` allowed at the end
-    * (`quay.io/openstack.kolla/*`): the characters of a reference, so it takes
-    * the `/` that no other kind's names do.
+  /** An image reference, or the start of one, with `*` allowed at the end (a
+    * repository path and a `*`): the characters of a reference, so it takes the
+    * `/` that no other kind's names do.
     */
   private val ImageLimitPattern = "^[A-Za-z0-9][A-Za-z0-9._/:@+-]*\\*?$".r
 
