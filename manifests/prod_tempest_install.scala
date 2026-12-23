@@ -117,6 +117,14 @@ PROJECTS = ['tempest', 'tempest-alt']
 # used only in ADMIN_DIR.
 EXTRA_USERS = [('tempest-member', 'tempest', 'member'), ('tempest-demo', 'tempest-demo', 'member'),
                ('tempest-reader', 'tempest', 'reader')]
+DEMO_PROJECT = 'tempest-demo'
+# Tempest picks an account for a role from the matching ones in an order that changes with every run (a set of hashes,
+# and Python's string hashes differ per process). A request for a project member (role member, project scope) and the
+# request for the credential `demo` (role member alone) both match every account that has the role member in a project,
+# so which user got which was luck: the transfer tests need the project member in the project of the primary user, and
+# the shared-zone tests need `demo` in another one. An account given by project id, not by name, has no project scope for
+# Tempest, so it matches only the request that asks for the role alone: tempest-alt and tempest-demo are named by id in
+# ETC_ADMIN, and the project member is then always tempest-member, and `demo` always tempest-demo.
 EXTERNAL = 'provider'
 NET, SUBNET, ROUTER = 'tempest-net', 'tempest-subnet', 'tempest-router'
 CIDR = '10.99.0.0/24'
@@ -214,6 +222,8 @@ def gather():
     s = {'external': external_id(),
          'extensions': sorted(e.get('Alias', e.get('alias')) for e in exts if e.get('Alias', e.get('alias'))),
          'projects': {p: gather_project(p) for p in PROJECTS}}
+    # the id of the project of tempest-demo, which etc-admin/accounts.yaml names by id (see render)
+    s['demo_project_id'] = osc('project', 'show', DEMO_PROJECT, '-f', 'json')['id']
     s['flavors'] = {n: flavor(n) for n, _, _ in FLAVORS}
     s['images'] = {n: image(n) for n in IMAGES}
     return s
@@ -287,13 +297,17 @@ def render(s, conf_dir=CONF_DIR):
     rows = []
     wide = conf_dir == ADMIN_DIR  # the runs of the plugins that ask for more accounts than the others
     for p in PROJECTS:  # the user is named like its project
-        rows += ['- username: ' + p, '  project_name: ' + p, "  password: '" + password + "'",
+        project = '  project_name: ' + p
+        if wide and p != PROJECTS[0]:
+            project = '  project_id: ' + s['projects'][p]['id']
+        rows += ['- username: ' + p, project, "  password: '" + password + "'",
                  '  roles:', '  - member']
         if not wide:
             rows += ['  - reader']  # here only tempest-reader has the role reader, so a project reader is never a member
     if wide:
         for user, project, role in EXTRA_USERS:
-            rows += ['- username: ' + user, '  project_name: ' + project, "  password: '" + password + "'",
+            by = '  project_id: ' + s['demo_project_id'] if project == DEMO_PROJECT else '  project_name: ' + project
+            rows += ['- username: ' + user, by, "  password: '" + password + "'",
                      '  roles:', '  - ' + role]
     if wide:  # the admin account: only for the runs that use this directory
         rows += ['- username: ' + ENV['OS_USERNAME'], '  project_name: ' + ENV['OS_PROJECT_NAME'],
