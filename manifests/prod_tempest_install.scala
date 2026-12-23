@@ -18,7 +18,8 @@ import orphera.orchestrator.*
 //     their ids. It is the only thing here that uses admin, apart from `orphera-tempest designate`; Tempest itself runs as the user tempest.
 //     `orphera-tempest designate` uses a second directory, workspace/etc-admin, with the same tempest.conf and an accounts.yaml
 //     that has more accounts: the admin account (the plugin's tests ask for one, and are skipped without), and three more
-//     users of the project tempest (member, member, reader only) for its project member, project reader and one more member
+//     users (a member and a reader only in the project tempest, a member in the project tempest-demo) for its project member,
+//     project reader and one more member
 //     (made by prod_tempest_account.scala); no other run sees them.
 //   - /usr/local/sbin/orphera-tempest: runs the venv's `tempest` in the workspace; `smoke` is `tempest run --smoke
 //     --concurrency 1`, `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
@@ -112,9 +113,12 @@ OPENSTACK = BASE + '/venv/bin/openstack'
 # Two projects: the one Tempest normally uses, and a second account for the test classes that ask for a second set of
 # credentials (a project reader next to the primary user). Each has its own quotas, network, subnet and router.
 PROJECTS = ['tempest', 'tempest-alt']
-# The users of the project tempest that the Designate plugin's classes ask for besides the two above (a project member,
-# a project reader, one more member); made by prod_tempest_account.scala, used only in ADMIN_DIR.
-EXTRA_USERS = [('tempest-member', 'member'), ('tempest-demo', 'member'), ('tempest-reader', 'reader')]
+# The users that the Designate plugin's classes ask for besides the two above: (user, project, role), a project member and
+# a project reader in the project tempest (next to the primary user) and one more member in a project of its own (the
+# tests share the primary's zone with its project, which cannot be the primary's); made by prod_tempest_account.scala,
+# used only in ADMIN_DIR.
+EXTRA_USERS = [('tempest-member', 'tempest', 'member'), ('tempest-demo', 'tempest-demo', 'member'),
+               ('tempest-reader', 'tempest', 'reader')]
 EXTERNAL = 'provider'
 NET, SUBNET, ROUTER = 'tempest-net', 'tempest-subnet', 'tempest-router'
 CIDR = '10.99.0.0/24'
@@ -290,8 +294,8 @@ def render(s, conf_dir=CONF_DIR):
         if not wide:
             rows += ['  - reader']  # here only tempest-reader has the role reader, so a project reader is never a member
     if wide:
-        for user, role in EXTRA_USERS:
-            rows += ['- username: ' + user, '  project_name: ' + PROJECTS[0], "  password: '" + password + "'",
+        for user, project, role in EXTRA_USERS:
+            rows += ['- username: ' + user, '  project_name: ' + project, "  password: '" + password + "'",
                      '  roles:', '  - ' + role]
     if wide:  # the admin account: only for the runs that use this directory
         rows += ['- username: ' + ENV['OS_USERNAME'], '  project_name: ' + ENV['OS_PROJECT_NAME'],

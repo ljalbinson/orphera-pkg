@@ -286,18 +286,19 @@ own. Two things went wrong in turn:
 | What the run showed | Why | What fixed it |
 |---|---|---|
 | 46 of 72 tests skipped: `Missing Identity Admin API credentials in configuration` | `accounts.yaml` had no account with the role `admin`, which the Designate classes ask for | An admin account, in a second directory used only by `orphera-tempest designate` |
-| `setUpClass (...DesignateLimit)` and 14 other classes failed: `Insufficient number of users provided. DesignateLimit,DesignateLimit have allocated all the credentials for this allocation request` | The class asks for primary, alt, project member and project reader, and for the shared zones also one more member. `tempest` and `tempest-alt` were the only non-admin accounts, and both were already given out as primary and alt | Three more users of the project `tempest`: `tempest-member` and `tempest-demo` (role member) and `tempest-reader` (role reader only), made by `prod_tempest_account.scala` |
+| `setUpClass (...DesignateLimit)` and 14 other classes failed: `Insufficient number of users provided. DesignateLimit,DesignateLimit have allocated all the credentials for this allocation request` | The class asks for primary, alt, project member and project reader, and for the shared zones also one more member. `tempest` and `tempest-alt` were the only non-admin accounts, and both were already given out as primary and alt | Three more users, made by `prod_tempest_account.scala`: `tempest-member` (role member) and `tempest-reader` (role reader only) in the project `tempest`, and `tempest-demo` (role member) |
+| `SharedZonesTest.test_list_zone_shares` (and any other test that shares the primary's zone with the `demo` project): `400 Cannot share the zone with the zone owner` | `tempest-demo` was a user of the project `tempest`, the project that owns the zone, and Designate does not share a zone with its own project | `tempest-demo` has a project of its own, `tempest-demo` |
 
 `orphera-tempest designate` uses `workspace/etc-admin`, whose `tempest.conf` is the same and whose `accounts.yaml` has the
-five non-admin accounts and the admin account (passwords as in `/etc/orphera-tempest/env`, mode 0600, root only). In it
+five non-admin accounts (in the three projects) and the admin account (passwords as in `/etc/orphera-tempest/env`, mode 0600, root only). In it
 `tempest` and `tempest-alt` have the role `member` only, so the one project reader is always `tempest-reader` and never a
 member. `smoke`, `full` and every other run use `workspace/etc`, which has two accounts and no admin, so their skips and
 totals are as before. Both directories are made and checked by `orphera-tempest-fixtures ensure|check`.
 
-To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the three users), then
+To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the three users and the project `tempest-demo`), then
 `orphera apply manifests/prod_tempest_install.scala`.
 
-A Designate run takes about 19 minutes. Do not start a second Tempest run while one is going: the second cannot get
+A Designate run takes about 30 minutes (283 tests). Do not start a second Tempest run while one is going: the second cannot get
 accounts and fails in setup, and a run killed half way can leave account locks in `/tmp/tempest-lock`.
 
 ## Not covered yet
