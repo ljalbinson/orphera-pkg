@@ -41,7 +41,7 @@ Everything is on the first control node (prod0).
 
 It is made by two descriptions, applied in this order:
 
-    orphera apply manifests/prod_tempest_account.scala     # the Keystone projects and users `tempest` and `tempest-alt` (role member)
+    orphera apply manifests/prod_tempest_account.scala     # the Keystone projects `tempest` and `tempest-alt` and their users (and, for the Designate plugin, three more users of `tempest`)
     orphera apply manifests/prod_tempest_install.scala     # the install, the fixtures and the configuration
 
 Both are safe to run again; a second run changes nothing. The install description needs the secret
@@ -278,13 +278,27 @@ change to reach the servers are skipped. The names are also in `/etc/orphera-tem
 runs the plugin's API tests (`designate_tempest_plugin.tests.api`), one at a time. The scenario tests and the
 `tempest.api.*` tests are not in it.
 
-The plugin's tests ask Tempest for an admin account, and skip a whole class with "Missing Identity Admin API credentials
-in configuration" when there is none. The first run (72 tests: 26 passed, 46 skipped, 0 failed) had none: only the
-unauthenticated checks ran. So `orphera-tempest designate` uses a second directory, `workspace/etc-admin`, whose
-`tempest.conf` is the same and whose `accounts.yaml` also holds the admin account (the admin password, mode 0600, root
-only, as in `/etc/orphera-tempest/env`). `smoke`, `full` and every other run use `workspace/etc`, which has no admin
-account, so their skips and totals are as before. Both directories are made and checked by
-`orphera-tempest-fixtures ensure|check`.
+The plugin's tests ask Tempest for more accounts than the compute, network, image and volume tests do. A class lists
+what it wants (`primary`, `alt`, `admin`, a project member, a project reader, and for the shared-zone tests one more
+member) and Tempest hands out one pre-provisioned account for each request, so every request needs an account of its
+own. Two things went wrong in turn:
+
+| What the run showed | Why | What fixed it |
+|---|---|---|
+| 46 of 72 tests skipped: `Missing Identity Admin API credentials in configuration` | `accounts.yaml` had no account with the role `admin`, which the Designate classes ask for | An admin account, in a second directory used only by `orphera-tempest designate` |
+| `setUpClass (...DesignateLimit)` and 14 other classes failed: `Insufficient number of users provided. DesignateLimit,DesignateLimit have allocated all the credentials for this allocation request` | The class asks for primary, alt, project member and project reader, and for the shared zones also one more member. `tempest` and `tempest-alt` were the only non-admin accounts, and both were already given out as primary and alt | Three more users of the project `tempest`: `tempest-member` and `tempest-demo` (role member) and `tempest-reader` (role reader only), made by `prod_tempest_account.scala` |
+
+`orphera-tempest designate` uses `workspace/etc-admin`, whose `tempest.conf` is the same and whose `accounts.yaml` has the
+five non-admin accounts and the admin account (passwords as in `/etc/orphera-tempest/env`, mode 0600, root only). In it
+`tempest` and `tempest-alt` have the role `member` only, so the one project reader is always `tempest-reader` and never a
+member. `smoke`, `full` and every other run use `workspace/etc`, which has two accounts and no admin, so their skips and
+totals are as before. Both directories are made and checked by `orphera-tempest-fixtures ensure|check`.
+
+To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the three users), then
+`orphera apply manifests/prod_tempest_install.scala`.
+
+A Designate run takes about 19 minutes. Do not start a second Tempest run while one is going: the second cannot get
+accounts and fails in setup, and a run killed half way can leave account locks in `/tmp/tempest-lock`.
 
 ## Not covered yet
 
