@@ -4,11 +4,13 @@ import orphera.orchestrator.*
 
 // The Keystone project and user that Tempest runs as on the prod cloud, as a declarative description (OrpheraApply).
 // Tempest creates and deletes real servers, networks, volumes and images, so on the prod cloud it runs in a project of
-// its own, as a user that is not an administrator, never as `admin`. This makes two projects and two users, each user
-// with the role `member` in the project of the same name, and nothing else: `tempest`, which Tempest uses, and
-// `tempest-alt`, the second account some test classes ask for (a project reader next to the primary user: Tempest
-// hands out one pre-provisioned account per request). Both users have the one password prod/tempest/password. Quotas
-// for the projects and the Tempest installation come next.
+// its own, as a user that is not an administrator, never as `admin`. This makes two projects and five users, and nothing
+// else: `tempest` and `tempest-alt`, each with the role `member` in the project of the same name (`tempest` is the
+// account Tempest uses; `tempest-alt` is the second account some test classes ask for: Tempest hands out one
+// pre-provisioned account per request); and, in the project `tempest`, `tempest-member` and `tempest-demo` (role
+// `member`) and `tempest-reader` (role `reader` only), which the Designate plugin's classes ask for next to the first
+// two (a project member, a project reader and one more member). All users have the one password
+// prod/tempest/password. Quotas for the projects and the Tempest installation come next.
 //
 //   orphera secrets generate prod/tempest/password
 //   orphera apply manifests/prod_tempest_account.scala --check
@@ -19,8 +21,8 @@ import orphera.orchestrator.*
 // prod descriptions, with the prod CA from the secret store (prod/keystone/ca-crt).
 //
 // It does not remove the project or the user, and it does not touch any other project. To remove them, use the
-// OpenStack client as admin: `openstack user delete tempest tempest-alt` and `openstack project delete tempest
-// tempest-alt`, after the resources the projects own have been deleted.
+// OpenStack client as admin: `openstack user delete tempest tempest-alt tempest-member tempest-demo tempest-reader` and
+// `openstack project delete tempest tempest-alt`, after the resources the projects own have been deleted.
 //
 // Prerequisites, not checked here: the prod Keystone (prod_keystone_cluster.scala, secrets from
 // utils/prod-keystone-secrets.sh). Not compiled or run where this was written.
@@ -54,11 +56,15 @@ object prod_tempest_account extends OrpheraApply:
   private val helperPath = "/usr/local/sbin/orphera-tempest-account"
   private val present = s"$helperPath check >/dev/null 2>&1"
 
-  // (project, user): one pair each, the user named like its project
-  private val accounts =
-    List("tempest" -> "tempest", "tempest-alt" -> "tempest-alt")
-  private val projectList = accounts.map(_._1).mkString(", ")
-  private val roleName = "member"
+  // (project, user, role): `tempest` and `tempest-alt` are named like their projects; the others are users of `tempest`
+  private val accounts = List(
+    ("tempest", "tempest", "member"),
+    ("tempest-alt", "tempest-alt", "member"),
+    ("tempest", "tempest-member", "member"),
+    ("tempest", "tempest-demo", "member"),
+    ("tempest", "tempest-reader", "reader")
+  )
+  private val projectList = accounts.map(_._1).distinct.mkString(", ")
 
   private def pyString(s: String): String =
     "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
@@ -73,9 +79,8 @@ import json, ssl, sys, urllib.error, urllib.request
 KS = @@KS@@
 CA = @@CA@@
 ADMIN_PW = @@ADMINPW@@
-ACCOUNTS = @@ACCOUNTS@@  # (project, user) pairs
+ACCOUNTS = @@ACCOUNTS@@  # (project, user, role)
 USER_PW = @@USERPW@@
-ROLE = @@ROLE@@
 CTX = ssl.create_default_context(cafile=CA)
 
 
@@ -123,7 +128,7 @@ def first(token, path, key):
 
 
 def check():
-    for project, user in ACCOUNTS:
+    for project, user, _ in ACCOUNTS:
         token, _, _ = token_for(user, USER_PW, project)
         if not token:
             sys.exit(1)
@@ -134,11 +139,11 @@ def ensure():
     token, status, parsed = token_for('admin', ADMIN_PW, 'admin')
     if token is None:
         die('admin token failed: HTTP %s %s' % (status, parsed))
-    for project, user in ACCOUNTS:
-        ensure_account(token, project, user)
+    for project, user, role in ACCOUNTS:
+        ensure_account(token, project, user, role)
 
 
-def ensure_account(token, PROJECT, USER):
+def ensure_account(token, PROJECT, USER, ROLE):
     project = first(token, '/projects?name=' + PROJECT + '&domain_id=default', 'projects')
     if project is None:
         s, p, _ = call('POST', '/projects', {'project': {'name': PROJECT, 'domain_id': 'default',
@@ -187,11 +192,10 @@ if __name__ == '__main__':
       .replace(
         "@@ACCOUNTS@@",
         accounts
-          .map((p, u) => s"(${pyString(p)}, ${pyString(u)})")
+          .map((p, u, r) => s"(${pyString(p)}, ${pyString(u)}, ${pyString(r)})")
           .mkString("[", ", ", "]")
       )
       .replace("@@USERPW@@", pyString(tempestPassword.reveal))
-      .replace("@@ROLE@@", pyString(roleName))
 
   def describe(target: Node): List[ApplyResource] =
     val configDir =

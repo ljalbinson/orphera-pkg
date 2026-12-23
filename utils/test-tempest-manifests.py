@@ -41,7 +41,9 @@ scala = open(root + "/manifests/prod_tempest_account.scala").read()
 accounts = re.search(r"\.replace\(\s*\"@@ACCOUNTS@@\",\s*accounts\s*\.map", scala)  # whatever layout scalafmt gives it
 check("the Scala fills @@ACCOUNTS@@ from its list of accounts", accounts is not None)
 for k, v in {"@@KS@@": "'https://ks/v3'", "@@CA@@": "'/nonexistent'", "@@ADMINPW@@": "'adminpw'", "@@USERPW@@": "'userpw'",
-             "@@ROLE@@": "'member'", "@@ACCOUNTS@@": "[('tempest', 'tempest'), ('tempest-alt', 'tempest-alt')]"}.items():
+             "@@ACCOUNTS@@": "[('tempest', 'tempest', 'member'), ('tempest-alt', 'tempest-alt', 'member'), "
+                             "('tempest', 'tempest-member', 'member'), ('tempest', 'tempest-demo', 'member'), "
+                             "('tempest', 'tempest-reader', 'reader')]"}.items():
     src = src.replace(k, v)
 check("no placeholder is left unfilled in the Keystone helper", "@@" not in src, re.findall(r"@@\w+@@", src))
 src = src.replace("CTX = ssl.create_default_context(cafile=CA)", "CTX = None")
@@ -54,7 +56,7 @@ spec.loader.exec_module(helper)
 
 class Keystone:
     def __init__(self):
-        self.projects, self.users, self.roles, self.grants, self.calls = {}, {}, {"member": "r-member"}, set(), []
+        self.projects, self.users, self.roles, self.grants, self.calls = {}, {}, {"member": "r-member", "reader": "r-reader"}, set(), []
         self.n = 0
 
     def new(self, kind):
@@ -70,7 +72,7 @@ class Keystone:
                 return 201, {}, {"X-Subject-Token": "admin-token"}
             rec = self.users.get(u["name"])
             pid = self.projects.get(proj)
-            if rec and rec["password"] == u["password"] and pid and (pid, rec["id"]) in self.grants:
+            if rec and rec["password"] == u["password"] and pid and any(g[:2] == (pid, rec["id"]) for g in self.grants):
                 return 201, {}, {"X-Subject-Token": "t-" + u["name"]}
             return 401, {}, {}
         m = re.match(r"/(projects|users|roles)\?name=([\w-]+)", path)
@@ -99,7 +101,7 @@ class Keystone:
             return 200, {}, {}
         m = re.match(r"/projects/(\w+)/users/(\w+)/roles/(.+)$", path)
         if method == "PUT" and m:
-            self.grants.add((m.group(1), m.group(2)))
+            self.grants.add((m.group(1), m.group(2), m.group(3)))
             return 204, {}, {}
         return 404, {"error": path}, {}
 
@@ -118,21 +120,25 @@ def run_helper(ks, cmd):
 print("Keystone projects and users")
 ks = Keystone()
 check("with nothing made, check says no", run_helper(ks, "check") == 1)
-check("ensure makes both", run_helper(ks, "ensure") == 0 and set(ks.projects) == {"tempest", "tempest-alt"}
-      and set(ks.users) == {"tempest", "tempest-alt"})
-check("each user has the role member in its own project and in no other",
-      ks.grants == {(ks.projects["tempest"], ks.users["tempest"]["id"]), (ks.projects["tempest-alt"], ks.users["tempest-alt"]["id"])}, ks.grants)
-check("both users have the one password", {u["password"] for u in ks.users.values()} == {"userpw"})
+ALL = {"tempest", "tempest-alt", "tempest-member", "tempest-demo", "tempest-reader"}
+check("ensure makes the two projects and the five users", run_helper(ks, "ensure") == 0
+      and set(ks.projects) == {"tempest", "tempest-alt"} and set(ks.users) == ALL)
+want = {("tempest", "tempest", "r-member"), ("tempest-alt", "tempest-alt", "r-member"), ("tempest", "tempest-member", "r-member"),
+        ("tempest", "tempest-demo", "r-member"), ("tempest", "tempest-reader", "r-reader")}
+check("each user has its one role (tempest-reader only reader) in its project and in no other",
+      {(next(n for n, i in ks.projects.items() if i == g[0]), next(n for n, r in ks.users.items() if r["id"] == g[1]), g[2])
+       for g in ks.grants} == want and len(ks.grants) == 5, ks.grants)
+check("all users have the one password", {u["password"] for u in ks.users.values()} == {"userpw"})
 check("after that, check says yes", run_helper(ks, "check") == 0)
 n = len(ks.projects) + len(ks.users)
 run_helper(ks, "ensure")
-check("a second ensure makes nothing more", len(ks.projects) + len(ks.users) == n and len(ks.grants) == 2)
+check("a second ensure makes nothing more", len(ks.projects) + len(ks.users) == n and len(ks.grants) == 5)
 ks2 = Keystone()
 run_helper(ks2, "ensure")
-ks2.projects.pop("tempest-alt"); ks2.users.pop("tempest-alt"); ks2.grants = {g for g in ks2.grants if g[0] == ks2.projects["tempest"]}
-check("with only the second account missing, check says no", run_helper(ks2, "check") == 1)
+ks2.users.pop("tempest-reader"); ks2.grants = {g for g in ks2.grants if g[2] != "r-reader"}
+check("with only the reader user missing, check says no", run_helper(ks2, "check") == 1)
 run_helper(ks2, "ensure")
-check("ensure then makes just that account", run_helper(ks2, "check") == 0 and len(ks2.projects) == 2)
+check("ensure then makes just that user", run_helper(ks2, "check") == 0 and set(ks2.users) == ALL and len(ks2.projects) == 2)
 shutil.rmtree(d)
 
 # ---------------------------------------------------------------- the fixtures script
@@ -287,11 +293,17 @@ check("it leaves the first project's network, subnet and router alone", [x for x
       and "tempest: network" not in o and "tempest: router" not in o and "tempest: quotas" not in o, o)
 check("then check says yes", fix("check")[0] == 0)
 
-# the admin account is in etc-admin only, with the same configuration otherwise
+# the Designate directory (etc-admin) has more accounts, and the admin account; the other has neither
 adm = open(T + "/var/workspace/etc-admin/accounts.yaml").read()
-check("etc-admin/accounts.yaml has the two accounts and the admin account with the role admin, accounts.yaml has no admin",
-      adm.startswith(acc) and "- username: admin\n  project_name: admin\n  password: 'ad''min-pw'\n  roles:\n  - admin\n" in adm
-      and "admin" not in acc, adm)
+users = re.findall(r"- username: (\S+)\n  project_name: (\S+)\n  password: .*\n  roles:\n((?:  - \S+\n)+)", adm)
+got = {u: (p, tuple(r.replace("  - ", "").split())) for u, p, r in users}
+check("etc-admin/accounts.yaml has the two accounts, a member, one more member, a reader (reader role only) and admin",
+      got == {"tempest": ("tempest", ("member",)), "tempest-alt": ("tempest-alt", ("member",)),
+              "tempest-member": ("tempest", ("member",)), "tempest-demo": ("tempest", ("member",)),
+              "tempest-reader": ("tempest", ("reader",)), "admin": ("admin", ("admin",))}
+      and "password: 'ad''min-pw'" in adm and adm.count("password: 'it''s-a-pw'") == 5, adm)
+check("accounts.yaml has the two accounts only, each member and reader, and no admin",
+      acc.count("- username: ") == 2 and acc.count("  - member\n  - reader\n") == 2 and "admin" not in acc, acc)
 check("etc-admin/tempest.conf points at its own accounts.yaml and is otherwise the same",
       open(T + "/var/workspace/etc-admin/tempest.conf").read().replace("etc-admin/accounts.yaml", "etc/accounts.yaml")
       == open(T + "/var/workspace/etc/tempest.conf").read())
