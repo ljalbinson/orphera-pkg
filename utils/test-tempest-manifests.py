@@ -244,7 +244,7 @@ def state():
     return json.load(open(T + "/state.json"))
 
 
-fresh(["tempest", "tempest-alt"])
+fresh(["tempest", "tempest-alt", "tempest-demo"])
 c, o, e = fix("check")
 check("check on an empty cloud says no, quietly", c == 1 and o == "" and e == "", o + e)
 c, o, e = fix("ensure")
@@ -273,7 +273,7 @@ check("no router, network or subnet is addressed by its name, which two projects
       not re.search(r"router (show|set|add subnet) tempest-router|--network tempest-net|port list --router tempest-router", log), log)
 
 # the state the cloud is in today: only the first project is set up, the second exists and is empty
-fresh(["tempest", "tempest-alt"])
+fresh(["tempest", "tempest-alt", "tempest-demo"])
 fix("ensure")
 st = state()
 st["network"] = [n for n in st["network"] if n["project"] == "tempest"]
@@ -295,12 +295,13 @@ check("then check says yes", fix("check")[0] == 0)
 
 # the Designate directory (etc-admin) has more accounts, and the admin account; the other has neither
 adm = open(T + "/var/workspace/etc-admin/accounts.yaml").read()
-users = re.findall(r"- username: (\S+)\n  project_name: (\S+)\n  password: .*\n  roles:\n((?:  - \S+\n)+)", adm)
-got = {u: (p, tuple(r.replace("  - ", "").split())) for u, p, r in users}
-check("etc-admin/accounts.yaml has the two accounts, a member, one more member, a reader (reader role only) and admin",
-      got == {"tempest": ("tempest", ("member",)), "tempest-alt": ("tempest-alt", ("member",)),
-              "tempest-member": ("tempest", ("member",)), "tempest-demo": ("tempest-demo", ("member",)),
-              "tempest-reader": ("tempest", ("reader",)), "admin": ("admin", ("admin",))}
+users = re.findall(r"- username: (\S+)\n  (project_name|project_id): (\S+)\n  password: .*\n  roles:\n((?:  - \S+\n)+)", adm)
+got = {u: (k, p, tuple(r.replace("  - ", "").split())) for u, k, p, r in users}
+check("etc-admin/accounts.yaml has the two accounts, a member, one more member, a reader (reader role only) and admin; "
+      "tempest-alt and tempest-demo by project id (so that only a request for the role alone matches them), the rest by name",
+      got == {"tempest": ("project_name", "tempest", ("member",)), "tempest-alt": ("project_id", "proj-tempest-alt", ("member",)),
+              "tempest-member": ("project_name", "tempest", ("member",)), "tempest-demo": ("project_id", "proj-tempest-demo", ("member",)),
+              "tempest-reader": ("project_name", "tempest", ("reader",)), "admin": ("project_name", "admin", ("admin",))}
       and "password: 'ad''min-pw'" in adm and adm.count("password: 'it''s-a-pw'") == 5, adm)
 check("accounts.yaml has the two accounts only, each member and reader, and no admin",
       acc.count("- username: ") == 2 and acc.count("  - member\n  - reader\n") == 2 and "admin" not in acc, acc)
