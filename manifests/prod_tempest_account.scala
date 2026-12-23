@@ -4,12 +4,13 @@ import orphera.orchestrator.*
 
 // The Keystone project and user that Tempest runs as on the prod cloud, as a declarative description (OrpheraApply).
 // Tempest creates and deletes real servers, networks, volumes and images, so on the prod cloud it runs in a project of
-// its own, as a user that is not an administrator, never as `admin`. This makes two projects and five users, and nothing
-// else: `tempest` and `tempest-alt`, each with the role `member` in the project of the same name (`tempest` is the
-// account Tempest uses; `tempest-alt` is the second account some test classes ask for: Tempest hands out one
-// pre-provisioned account per request); and, in the project `tempest`, `tempest-member` and `tempest-demo` (role
-// `member`) and `tempest-reader` (role `reader` only), which the Designate plugin's classes ask for next to the first
-// two (a project member, a project reader and one more member). All users have the one password
+// its own, as a user that is not an administrator, never as `admin`. This makes three projects and five users, and
+// nothing else: `tempest`, `tempest-alt` and `tempest-demo`, each with a user of the same name and the role `member` in
+// its project (`tempest` is the account Tempest uses; `tempest-alt` is the second account some test classes ask for:
+// Tempest hands out one pre-provisioned account per request; `tempest-demo` is a third project, which the Designate
+// plugin shares a zone with, and a zone cannot be shared with its own project); and, in the project `tempest`,
+// `tempest-member` (role `member`) and `tempest-reader` (role `reader` only), which the Designate plugin's classes ask
+// for as a project member and a project reader next to the primary user. All users have the one password
 // prod/tempest/password. Quotas for the projects and the Tempest installation come next.
 //
 //   orphera secrets generate prod/tempest/password
@@ -22,7 +23,7 @@ import orphera.orchestrator.*
 //
 // It does not remove the project or the user, and it does not touch any other project. To remove them, use the
 // OpenStack client as admin: `openstack user delete tempest tempest-alt tempest-member tempest-demo tempest-reader` and
-// `openstack project delete tempest tempest-alt`, after the resources the projects own have been deleted.
+// `openstack project delete tempest tempest-alt tempest-demo`, after the resources the projects own have been deleted.
 //
 // Prerequisites, not checked here: the prod Keystone (prod_keystone_cluster.scala, secrets from
 // utils/prod-keystone-secrets.sh). Not compiled or run where this was written.
@@ -56,12 +57,12 @@ object prod_tempest_account extends OrpheraApply:
   private val helperPath = "/usr/local/sbin/orphera-tempest-account"
   private val present = s"$helperPath check >/dev/null 2>&1"
 
-  // (project, user, role): `tempest` and `tempest-alt` are named like their projects; the others are users of `tempest`
+  // (project, user, role): three users are named like their projects; the other two are users of `tempest`
   private val accounts = List(
     ("tempest", "tempest", "member"),
     ("tempest-alt", "tempest-alt", "member"),
     ("tempest", "tempest-member", "member"),
-    ("tempest", "tempest-demo", "member"),
+    ("tempest-demo", "tempest-demo", "member"),
     ("tempest", "tempest-reader", "reader")
   )
   private val projectList = accounts.map(_._1).distinct.mkString(", ")

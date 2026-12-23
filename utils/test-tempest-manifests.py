@@ -42,7 +42,7 @@ accounts = re.search(r"\.replace\(\s*\"@@ACCOUNTS@@\",\s*accounts\s*\.map", scal
 check("the Scala fills @@ACCOUNTS@@ from its list of accounts", accounts is not None)
 for k, v in {"@@KS@@": "'https://ks/v3'", "@@CA@@": "'/nonexistent'", "@@ADMINPW@@": "'adminpw'", "@@USERPW@@": "'userpw'",
              "@@ACCOUNTS@@": "[('tempest', 'tempest', 'member'), ('tempest-alt', 'tempest-alt', 'member'), "
-                             "('tempest', 'tempest-member', 'member'), ('tempest', 'tempest-demo', 'member'), "
+                             "('tempest', 'tempest-member', 'member'), ('tempest-demo', 'tempest-demo', 'member'), "
                              "('tempest', 'tempest-reader', 'reader')]"}.items():
     src = src.replace(k, v)
 check("no placeholder is left unfilled in the Keystone helper", "@@" not in src, re.findall(r"@@\w+@@", src))
@@ -121,10 +121,10 @@ print("Keystone projects and users")
 ks = Keystone()
 check("with nothing made, check says no", run_helper(ks, "check") == 1)
 ALL = {"tempest", "tempest-alt", "tempest-member", "tempest-demo", "tempest-reader"}
-check("ensure makes the two projects and the five users", run_helper(ks, "ensure") == 0
-      and set(ks.projects) == {"tempest", "tempest-alt"} and set(ks.users) == ALL)
+check("ensure makes the three projects and the five users", run_helper(ks, "ensure") == 0
+      and set(ks.projects) == {"tempest", "tempest-alt", "tempest-demo"} and set(ks.users) == ALL)
 want = {("tempest", "tempest", "r-member"), ("tempest-alt", "tempest-alt", "r-member"), ("tempest", "tempest-member", "r-member"),
-        ("tempest", "tempest-demo", "r-member"), ("tempest", "tempest-reader", "r-reader")}
+        ("tempest-demo", "tempest-demo", "r-member"), ("tempest", "tempest-reader", "r-reader")}
 check("each user has its one role (tempest-reader only reader) in its project and in no other",
       {(next(n for n, i in ks.projects.items() if i == g[0]), next(n for n, r in ks.users.items() if r["id"] == g[1]), g[2])
        for g in ks.grants} == want and len(ks.grants) == 5, ks.grants)
@@ -138,7 +138,7 @@ run_helper(ks2, "ensure")
 ks2.users.pop("tempest-reader"); ks2.grants = {g for g in ks2.grants if g[2] != "r-reader"}
 check("with only the reader user missing, check says no", run_helper(ks2, "check") == 1)
 run_helper(ks2, "ensure")
-check("ensure then makes just that user", run_helper(ks2, "check") == 0 and set(ks2.users) == ALL and len(ks2.projects) == 2)
+check("ensure then makes just that user", run_helper(ks2, "check") == 0 and set(ks2.users) == ALL and len(ks2.projects) == 3)
 shutil.rmtree(d)
 
 # ---------------------------------------------------------------- the fixtures script
@@ -299,7 +299,7 @@ users = re.findall(r"- username: (\S+)\n  project_name: (\S+)\n  password: .*\n 
 got = {u: (p, tuple(r.replace("  - ", "").split())) for u, p, r in users}
 check("etc-admin/accounts.yaml has the two accounts, a member, one more member, a reader (reader role only) and admin",
       got == {"tempest": ("tempest", ("member",)), "tempest-alt": ("tempest-alt", ("member",)),
-              "tempest-member": ("tempest", ("member",)), "tempest-demo": ("tempest", ("member",)),
+              "tempest-member": ("tempest", ("member",)), "tempest-demo": ("tempest-demo", ("member",)),
               "tempest-reader": ("tempest", ("reader",)), "admin": ("admin", ("admin",))}
       and "password: 'ad''min-pw'" in adm and adm.count("password: 'it''s-a-pw'") == 5, adm)
 check("accounts.yaml has the two accounts only, each member and reader, and no admin",
