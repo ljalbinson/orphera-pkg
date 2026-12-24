@@ -44,7 +44,9 @@ object prod_tempest_install extends OrpheraApply:
     def keystoneUrl: String = s"https://$vip:$keystonePort"
     def dnsPort: Int = site.int("PROD_PORT_DNS", 1, 65535)
 
-    /** The BIND9 servers of Designate's pool, one per control node: `address:port`, as the plugin's `nameservers` wants. */
+    /** The BIND9 servers of Designate's pool, one per control node:
+      * `address:port`, as the plugin's `nameservers` wants.
+      */
     def dnsNameservers: List[String] =
       controlNodes.map((_, address) => s"$address:$dnsPort")
   import Resources.*
