@@ -32,6 +32,8 @@ STUB
 cat > "$T/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 st=${SYSTEMCTL_STATE:-inactive}
+unit=${!#}
+if [ -n "${SYSTEMCTL_UNIT:-}" ] && [ "$unit" != "$SYSTEMCTL_UNIT" ]; then st=inactive; fi
 if [ "$2" = "--quiet" ]; then [ "$st" = active ]; exit; fi
 echo "$st"; [ "$st" = active ]
 STUB
@@ -205,6 +207,40 @@ out=$(prog --expected abc); rc=$?
 out=$(prog --log ../x); rc=$?
 [ $rc -eq 2 ] && [[ $out == *"not a plain file name"* ]]; ok "a path as --log is refused" $? "$out"
 out=$("$repo/utils/tempest-progress.sh" --help); [[ $out == *"Usage:"* && $out != *"set -uo"* ]]; ok "--help prints the header" $? "$out"
+
+echo "the verbs (octavia, designate)"
+mk; rm -f "$SDRUN_LOG" "$T"/state/*.log "$T"/state/*.started
+: > "$T/state/full9.log"
+out=$(start --verb octavia --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"log $T/state/octavia.log"* ]] && [ -f "$T/state/octavia.log" ] && [[ $out == *"several hours"* && $out == *"tempest-progress.sh --verb octavia"* ]]; ok "octavia: the first log is octavia.log (the full logs do not count), and it says how to look at it" $? "$out"
+[[ $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-octavia --collect"*"StandardOutput=append:$T/state/octavia.log"*"$T/sbin/orphera-tempest octavia" ]]; ok "octavia: the unit orphera-tempest-octavia runs orphera-tempest octavia" $? "$(cat "$SDRUN_LOG")"
+[ -f "$T/state/octavia.log.started" ]; ok "octavia: the start time is left in octavia.log.started" $?
+rm -f "$SDRUN_LOG"; out=$(start --verb octavia --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"octavia2.log"* ]]; ok "octavia: the next log is octavia2.log" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(start --verb designate --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"designate.log"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-designate "* && $(cat "$SDRUN_LOG") == *"orphera-tempest designate" ]]; ok "designate: its own log and unit" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-full start --verb octavia --yes --skip-check); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"orphera-tempest-full is already running"* ]] && [ ! -e "$SDRUN_LOG" ]; ok "a running full run blocks the octavia run (they share the accounts)" $? "$out"
+out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia check); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"orphera-tempest-octavia is active"* ]]; ok "tempest-check.sh sees a running octavia run" $? "$out"
+out=$(start --verb magnum --yes); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate or octavia"* ]]; ok "start: another verb is refused" $? "$out"
+out=$(prog --verb magnum); rc=$?
+[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate or octavia"* ]]; ok "progress: another verb is refused" $? "$out"
+rm -f "$T"/state/*.log "$T"/state/*.started
+: > "$T/state/full9.log"
+out=$(prog --verb octavia); rc=$?
+[ $rc -eq 3 ] && [[ $out == *"no log"*"octavia*.log"* || $out == *"no log (octavia*.log)"* ]]; ok "progress octavia: the full logs are not its logs: exit 3" $? "$out"
+cat > "$T/state/octavia2.log" <<'LOG'
+{0} octavia_tempest_plugin.tests.api.v2.test_flavor.FlavorAPITest.test_flavor_show [0.2s] ... ok
+{0} octavia_tempest_plugin.tests.api.v2.test_load_balancer.LoadBalancerAPITest.test_load_balancer_ipv4_create [464.1s] ... ok
+{0} setUpClass (octavia_tempest_plugin.tests.api.v2.test_pool.PoolAPITest) ... SKIPPED: not configured
+LOG
+echo $(( $(date +%s) - 600 )) > "$T/state/octavia2.log.started"
+out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia prog --verb octavia); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"octavia2.log"* && $out == *"tests: 3 of about 600 (0%): 2 passed, 1 skipped, 0 failed"* ]]; ok "progress octavia: reads its newest log and its unit, expects 600 tests by default" $? "$out"
+out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-full prog --verb octavia); rc=$?
+[[ $out == *"not running"* ]]; ok "progress octavia: a running full unit is not the octavia run" $? "$out"
 
 if [ "$fails" -eq 0 ]; then echo "test-tempest-utils: all $passes checks passed"; else echo "test-tempest-utils: $fails of $((passes + fails)) checks FAILED"; fi
 [ "$fails" -eq 0 ]

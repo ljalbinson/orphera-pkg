@@ -3,10 +3,13 @@
 #
 # How far is the Tempest run on prod0? Run it from scala0, in orphera-pkg. It only reads.
 #
-# Usage:  utils/tempest-progress.sh [--log NAME] [--expected N]
+# Usage:  utils/tempest-progress.sh [--verb VERB] [--log NAME] [--expected N]
 #
-#   --log NAME    the log to read (default: the newest of full.log, full2.log, ...)
-#   --expected N  how many tests the run has, for the percentage (default 764, the last full run)
+#   --verb VERB   which run: full (the default), designate or octavia: the unit orphera-tempest-VERB and the logs
+#                 VERB.log, VERB2.log, ...
+#   --log NAME    the log to read (default: the newest of the verb's logs)
+#   --expected N  how many tests the run has, for the percentage (default: full 764, the last full run; designate 283,
+#                 the last run; octavia 600, the plugin's count, which is not exact)
 #
 # While the run is going it prints: the unit's state, the log and how long it has run, the tests done so far
 # (passed, skipped, failed) with a rough percentage and time left, the failed tests so far, and the last line of the log.
@@ -20,10 +23,11 @@
 set -uo pipefail
 
 die() { echo "tempest-progress: $*" >&2; exit 2; }
-LOG="" EXPECTED=764
+LOG="" EXPECTED="" VERB=full
 while [ $# -gt 0 ]; do
   case "$1" in
     --log) [ $# -ge 2 ] || die "--log needs a name"; LOG=$2; shift ;;
+    --verb) [ $# -ge 2 ] || die "--verb needs a name"; VERB=$2; shift ;;
     --expected) [ $# -ge 2 ] || die "--expected needs a number"; EXPECTED=$2; shift ;;
     -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
     *) die "unknown argument $1 (see --help)" ;;
@@ -31,7 +35,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$LOG" in "") : ;; *[!A-Za-z0-9._-]*|.*|*/*) die "'$LOG' is not a plain file name" ;; esac
-case "$EXPECTED" in ""|*[!0-9]*) die "--expected needs a number" ;; esac
+case "$VERB" in full|designate|octavia) : ;; *) die "--verb is full, designate or octavia, not '$VERB'" ;; esac
+if [ -z "$EXPECTED" ]; then
+  case "$VERB" in designate) EXPECTED=283 ;; octavia) EXPECTED=600 ;; *) EXPECTED=764 ;; esac
+fi
+case "$EXPECTED" in *[!0-9]*) die "--expected needs a number" ;; esac
 
 NODE=${TEMPEST_NODE:-prod0}
 VENV=${TEMPEST_VENV:-/opt/orphera-tempest}
@@ -43,12 +51,13 @@ import os, re, subprocess, sys, time
 
 STATE, SBIN = os.environ['TEMPEST_STATE'], os.environ['TEMPEST_SBIN']
 want, expected = os.environ.get('TEMPEST_LOG', ''), int(os.environ['TEMPEST_EXPECTED'])
+verb = os.environ['TEMPEST_VERB']
 
 
 def newest():
     best, name = 0, None
     for f in os.listdir(STATE):
-        m = re.match(r'^full(\d*)\.log$', f)
+        m = re.match(r'^%s(\d*)\.log$' % verb, f)
         if m and int(m.group(1) or 1) >= best:
             best, name = int(m.group(1) or 1), f
     return name
@@ -61,9 +70,9 @@ def hms(sec):
 
 name = want or newest()
 if not name or not os.path.exists(STATE + '/' + name):
-    print('PROGRESS-NONE no log %s in %s' % (name or '(full*.log)', STATE))
+    print('PROGRESS-NONE no log %s in %s' % (name or '(%s*.log)' % verb, STATE))
     sys.exit(0)
-unit = subprocess.run(['systemctl', 'is-active', 'orphera-tempest-full'], capture_output=True, text=True).stdout.strip()
+unit = subprocess.run(['systemctl', 'is-active', 'orphera-tempest-' + verb], capture_output=True, text=True).stdout.strip()
 running = unit in ('active', 'activating')
 started = None
 try:
@@ -119,7 +128,7 @@ else:
 PYEOF
 )
 B64=$(printf '%s' "$PY" | base64 -w0)
-REMOTE="export TEMPEST_STATE='$STATE' TEMPEST_SBIN='$SBIN' TEMPEST_LOG='$LOG' TEMPEST_EXPECTED='$EXPECTED'; set -a; . '${TEMPEST_ENV:-/etc/orphera-tempest/env}'; set +a; echo $B64 | base64 -d | '$VENV/venv/bin/python' -"
+REMOTE="export TEMPEST_STATE='$STATE' TEMPEST_SBIN='$SBIN' TEMPEST_LOG='$LOG' TEMPEST_EXPECTED='$EXPECTED' TEMPEST_VERB='$VERB'; set -a; . '${TEMPEST_ENV:-/etc/orphera-tempest/env}'; set +a; echo $B64 | base64 -d | '$VENV/venv/bin/python' -"
 
 out=$(orphera run --nodes "$NODE" --timeout 120 -- sh -c "$REMOTE" 2>&1 </dev/null)
 out=$(printf '%s\n' "$out" | sed -E 's/^\[[^]]*\] //' | grep -v -e '^Running: ' -e '^exit=[0-9]* success=')
