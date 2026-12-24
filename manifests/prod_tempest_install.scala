@@ -21,18 +21,26 @@ import orphera.orchestrator.*
 //     users (a member and a reader only in the project tempest, a member in the project tempest-demo) for its project member,
 //     project reader and one more member
 //     (made by prod_tempest_account.scala); no other run sees them.
+//     `orphera-tempest octavia` uses a third directory, workspace/etc-octavia, whose accounts.yaml has the accounts the
+//     Octavia plugin's classes ask for: `tempest` as the primary user, five users of projects of their own (two members,
+//     two readers, an administrator) and the admin account (made by prod_tempest_account.scala).
 //   - /usr/local/sbin/orphera-tempest: runs the venv's `tempest` in the workspace; `smoke` is `tempest run --smoke
-//     --concurrency 1`, `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
-//     previous run; `designate` the API tests of the Designate plugin (designate_tempest_plugin.tests.api); anything else
+//     --concurrency 1` without the plugins' own smoke tests (they ask for accounts the normal directory does not have), `full` the API tests of Nova, Glance, Neutron and Cinder one at a time, `last` and `failing` show the
+//     previous run; `designate` the API tests of the Designate plugin (designate_tempest_plugin.tests.api); `octavia [part
+//     of a test name]` the API tests of the Octavia plugin (octavia_tempest_plugin.tests.api), all of them or those whose
+//     name contains the text; anything else
 //     goes to `tempest` as given (`orphera-tempest run --regex tempest.api.compute.servers`).
 //   - the Designate plugin (designate-tempest-plugin 0.25.0, the 2025.1 release) in the same virtualenv, with its
 //     [dns] section in tempest.conf: the three BIND9 servers (the control nodes, port 53) it asks to see a change go live
+//   - the Octavia plugin (octavia-tempest-plugin 3.0.0, the 2025.1 release) in the same virtualenv, with
+//     `load_balancer = true` and a [load_balancer] section in tempest.conf (no IPv6 tests: the cloud has none)
 //
 // A second run changes nothing. The script holds no password; they are in /etc/orphera-tempest/env (0600, root): the
 // admin password (secret prod/keystone/admin) and the tempest user's (prod/tempest/password).
 //
 // Not done here: validation over SSH (run_validation is false: it needs floating addresses reachable from prod0), the
-// Octavia, Magnum and Trove plugins, a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
+// Magnum and Trove plugins, the Octavia scenario tests (they need validation over SSH and a test web server on the
+// member servers), a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
 // the fixtures script was run against a stand-in for the openstack client only.
 object prod_tempest_install extends OrpheraApply:
   /** The prod cloud's names, addresses and ports: config/prod-site.env. */
@@ -76,6 +84,7 @@ object prod_tempest_install extends OrpheraApply:
   private val workspace = s"$state/workspace"
   private val tempestVersion = "43.0.0" // the tag for OpenStack 2025.1
   private val designatePluginVersion = "0.25.0" // the release of 2025.1 (Epoxy)
+  private val octaviaPluginVersion = "3.0.0" // the release of 2025.1 (Epoxy), 2025-03-25
   private val fixturesPath = "/usr/local/sbin/orphera-tempest-fixtures"
   private val wrapperPath = "/usr/local/sbin/orphera-tempest"
 
@@ -108,6 +117,7 @@ BASE = '/opt/orphera-tempest'
 STATE = '/var/lib/orphera-tempest'
 CONF_DIR = STATE + '/workspace/etc'
 ADMIN_DIR = STATE + '/workspace/etc-admin'  # the same configuration with an admin account, for the plugins that need one
+OCTAVIA_DIR = STATE + '/workspace/etc-octavia'  # and the accounts of the Octavia plugin's classes (see OCTAVIA_USERS)
 ENV_FILE = '/etc/orphera-tempest/env'
 OPENSTACK = BASE + '/venv/bin/openstack'
 # Two projects: the one Tempest normally uses, and a second account for the test classes that ask for a second set of
@@ -120,6 +130,15 @@ PROJECTS = ['tempest', 'tempest-alt']
 EXTRA_USERS = [('tempest-member', 'tempest', 'member'), ('tempest-demo', 'tempest-demo', 'member'),
                ('tempest-reader', 'tempest', 'reader')]
 DEMO_PROJECT = 'tempest-demo'
+# What the Octavia plugin's classes ask for: admin, primary, and one account each for an administrator, two readers (an
+# observer and a global observer) and two members, which must be in different projects (the tests check that one member
+# cannot see another's load balancers). Each is a user of a project of its own, named like it, made by
+# prod_tempest_account.scala; (user, role). Two administrators are needed: `admin` takes one and the plugin's own
+# administrator another, and Tempest hands out one account per request. Used only in OCTAVIA_DIR, where `tempest` has the
+# role member only (no reader) and `tempest-alt` is left out, so each request has the same kind of accounts to choose from.
+OCTAVIA_USERS = [('tempest-lb-member', 'member'), ('tempest-lb-member2', 'member'), ('tempest-lb-observer', 'reader'),
+                 ('tempest-lb-global-observer', 'reader'), ('tempest-lb-admin', 'admin')]
+DIRS = [(CONF_DIR, ''), (ADMIN_DIR, 'etc-admin/'), (OCTAVIA_DIR, 'etc-octavia/')]  # (directory, name in messages)
 # Tempest picks an account for a role from the matching ones in an order that changes with every run (a set of hashes,
 # and Python's string hashes differ per process). A request for a project member (role member, project scope) and the
 # request for the credential `demo` (role member alone) both match every account that has the role member in a project,
@@ -282,14 +301,17 @@ def render(s, conf_dir=CONF_DIR):
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
-        'swift = false', 'heat = false', 'horizon = false', 'designate = true', '',
+        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', '',
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
         '[network-feature-enabled]', 'ipv6 = false', 'ipv6_subnet_attributes = false',
         'api_extensions = %s' % ','.join(s['extensions']), '',
         '[volume]', 'catalog_type = volumev3', 'build_timeout = 300', 'storage_protocol = ceph', '',
-        '[validation]', 'run_validation = false', '']
+        '[validation]', 'run_validation = false', '',
+        # Octavia plugin: the cloud has no IPv6, so the tests that make IPv6 subnets are left out; the provider, the
+        # topology (SINGLE) and the roles of the plugin are the defaults, which are what the cloud has.
+        '[load_balancer]', 'test_with_ipv6 = false', '']
     if ENV.get('TEMPEST_DNS_NAMESERVERS'):
         # Designate plugin: the servers it asks for the zones and records it made (without them its tests that look
         # at the name servers are skipped).
@@ -298,20 +320,25 @@ def render(s, conf_dir=CONF_DIR):
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
     rows = []
     wide = conf_dir == ADMIN_DIR  # the runs of the plugins that ask for more accounts than the others
-    for p in PROJECTS:  # the user is named like its project
+    octavia = conf_dir == OCTAVIA_DIR
+    for p in PROJECTS[:1] if octavia else PROJECTS:  # the user is named like its project
         project = '  project_name: ' + p
         if wide and p != PROJECTS[0]:
             project = '  project_id: ' + s['projects'][p]['id']
         rows += ['- username: ' + p, project, "  password: '" + password + "'",
                  '  roles:', '  - member']
-        if not wide:
+        if not wide and not octavia:
             rows += ['  - reader']  # here only tempest-reader has the role reader, so a project reader is never a member
     if wide:
         for user, project, role in EXTRA_USERS:
             by = '  project_id: ' + s['demo_project_id'] if project == DEMO_PROJECT else '  project_name: ' + project
             rows += ['- username: ' + user, by, "  password: '" + password + "'",
                      '  roles:', '  - ' + role]
-    if wide:  # the admin account: only for the runs that use this directory
+    if octavia:
+        for user, role in OCTAVIA_USERS:
+            rows += ['- username: ' + user, '  project_name: ' + user, "  password: '" + password + "'",
+                     '  roles:', '  - ' + role]
+    if wide or octavia:  # the admin account: only for the runs that use these directories
         rows += ['- username: ' + ENV['OS_USERNAME'], '  project_name: ' + ENV['OS_PROJECT_NAME'],
                  "  password: '" + ENV['OS_PASSWORD'].replace("'", "''") + "'", '  roles:', '  - admin']
     accounts = '\n'.join(rows + [''])
@@ -340,7 +367,7 @@ def check():
     if missing(s):
         sys.exit(1)
     ok = True
-    for d in (CONF_DIR, ADMIN_DIR):
+    for d, _ in DIRS:
         conf, accounts = render(s, d)
         ok = ok and read(d + '/tempest.conf') == conf and read(d + '/accounts.yaml') == accounts
     sys.exit(0 if ok else 1)
@@ -414,9 +441,8 @@ def ensure():
     if left:
         sys.stderr.write('still missing after making it: %s\n' % '; '.join(left))
         sys.exit(1)
-    for d in (CONF_DIR, ADMIN_DIR):
+    for d, tag in DIRS:
         conf, accounts = render(s, d)
-        tag = '' if d == CONF_DIR else 'etc-admin/'
         if read(d + '/tempest.conf') != conf:
             write(d + '/tempest.conf', conf, 0o600)
             changed.append(tag + 'tempest.conf')
@@ -448,10 +474,14 @@ if __name__ == '__main__':
        |  printf '[DEFAULT]\\ntest_path=%s/tempest/test_discover\\ntop_dir=%s\\n' "$$top" "$$top" > .stestr.conf
        |fi
        |case "$$1" in
-       |  smoke) shift; set -- run --smoke --concurrency 1 "$$@" ;;
+       |  smoke) shift; set -- run --smoke --exclude-regex '^(designate|octavia)_tempest_plugin\\.' --concurrency 1 "$$@" ;;
        |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
        |  designate) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
+       |  octavia) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-octavia
+       |    re='^octavia_tempest_plugin\\.tests\\.api\\.'
+       |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
+       |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
@@ -520,6 +550,14 @@ if __name__ == '__main__':
       timeout = 600
     ).after(installed)
 
+    val octaviaPlugin = command(
+      s"the Octavia tempest plugin $octaviaPluginVersion is installed in $venv",
+      s"$venv/bin/pip install --disable-pip-version-check -c $constraints octavia-tempest-plugin==$octaviaPluginVersion",
+      unless =
+        s"$venv/bin/pip show octavia-tempest-plugin 2>/dev/null | grep -q '^Version: $octaviaPluginVersion$$'",
+      timeout = 600
+    ).after(designatePlugin)
+
     val fixturesFile = file(
       fixturesPath,
       fixturesPython,
@@ -539,7 +577,7 @@ if __name__ == '__main__':
       s"$fixturesPath ensure",
       unless = s"$fixturesPath check >/dev/null 2>&1",
       timeout = 900
-    ).after(installed, designatePlugin, fixturesFile, env, ca, confDir, logDir)
+    ).after(installed, designatePlugin, octaviaPlugin, fixturesFile, env, ca, confDir, logDir)
 
     List(
       python,
@@ -555,6 +593,7 @@ if __name__ == '__main__':
       constraintsFile,
       installed,
       designatePlugin,
+      octaviaPlugin,
       fixturesFile,
       wrapper,
       fixtures

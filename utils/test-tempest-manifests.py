@@ -43,7 +43,10 @@ check("the Scala fills @@ACCOUNTS@@ from its list of accounts", accounts is not 
 for k, v in {"@@KS@@": "'https://ks/v3'", "@@CA@@": "'/nonexistent'", "@@ADMINPW@@": "'adminpw'", "@@USERPW@@": "'userpw'",
              "@@ACCOUNTS@@": "[('tempest', 'tempest', 'member'), ('tempest-alt', 'tempest-alt', 'member'), "
                              "('tempest', 'tempest-member', 'member'), ('tempest-demo', 'tempest-demo', 'member'), "
-                             "('tempest', 'tempest-reader', 'reader')]"}.items():
+                             "('tempest', 'tempest-reader', 'reader'), ('tempest-lb-member', 'tempest-lb-member', 'member'), "
+                             "('tempest-lb-member2', 'tempest-lb-member2', 'member'), ('tempest-lb-observer', 'tempest-lb-observer', 'reader'), "
+                             "('tempest-lb-global-observer', 'tempest-lb-global-observer', 'reader'), "
+                             "('tempest-lb-admin', 'tempest-lb-admin', 'admin')]"}.items():
     src = src.replace(k, v)
 check("no placeholder is left unfilled in the Keystone helper", "@@" not in src, re.findall(r"@@\w+@@", src))
 src = src.replace("CTX = ssl.create_default_context(cafile=CA)", "CTX = None")
@@ -56,7 +59,7 @@ spec.loader.exec_module(helper)
 
 class Keystone:
     def __init__(self):
-        self.projects, self.users, self.roles, self.grants, self.calls = {}, {}, {"member": "r-member", "reader": "r-reader"}, set(), []
+        self.projects, self.users, self.roles, self.grants, self.calls = {}, {}, {"member": "r-member", "reader": "r-reader", "admin": "r-admin"}, set(), []
         self.n = 0
 
     def new(self, kind):
@@ -120,25 +123,29 @@ def run_helper(ks, cmd):
 print("Keystone projects and users")
 ks = Keystone()
 check("with nothing made, check says no", run_helper(ks, "check") == 1)
-ALL = {"tempest", "tempest-alt", "tempest-member", "tempest-demo", "tempest-reader"}
-check("ensure makes the three projects and the five users", run_helper(ks, "ensure") == 0
-      and set(ks.projects) == {"tempest", "tempest-alt", "tempest-demo"} and set(ks.users) == ALL)
+LB = {"tempest-lb-member", "tempest-lb-member2", "tempest-lb-observer", "tempest-lb-global-observer", "tempest-lb-admin"}
+ALL = {"tempest", "tempest-alt", "tempest-member", "tempest-demo", "tempest-reader"} | LB
+check("ensure makes the eight projects and the ten users", run_helper(ks, "ensure") == 0
+      and set(ks.projects) == {"tempest", "tempest-alt", "tempest-demo"} | LB and set(ks.users) == ALL)
 want = {("tempest", "tempest", "r-member"), ("tempest-alt", "tempest-alt", "r-member"), ("tempest", "tempest-member", "r-member"),
-        ("tempest-demo", "tempest-demo", "r-member"), ("tempest", "tempest-reader", "r-reader")}
-check("each user has its one role (tempest-reader only reader) in its project and in no other",
+        ("tempest-demo", "tempest-demo", "r-member"), ("tempest", "tempest-reader", "r-reader"),
+        ("tempest-lb-member", "tempest-lb-member", "r-member"), ("tempest-lb-member2", "tempest-lb-member2", "r-member"),
+        ("tempest-lb-observer", "tempest-lb-observer", "r-reader"), ("tempest-lb-global-observer", "tempest-lb-global-observer", "r-reader"),
+        ("tempest-lb-admin", "tempest-lb-admin", "r-admin")}
+check("each user has its one role (the readers only reader) in its project and in no other",
       {(next(n for n, i in ks.projects.items() if i == g[0]), next(n for n, r in ks.users.items() if r["id"] == g[1]), g[2])
-       for g in ks.grants} == want and len(ks.grants) == 5, ks.grants)
+       for g in ks.grants} == want and len(ks.grants) == 10, ks.grants)
 check("all users have the one password", {u["password"] for u in ks.users.values()} == {"userpw"})
 check("after that, check says yes", run_helper(ks, "check") == 0)
 n = len(ks.projects) + len(ks.users)
 run_helper(ks, "ensure")
-check("a second ensure makes nothing more", len(ks.projects) + len(ks.users) == n and len(ks.grants) == 5)
+check("a second ensure makes nothing more", len(ks.projects) + len(ks.users) == n and len(ks.grants) == 10)
 ks2 = Keystone()
 run_helper(ks2, "ensure")
-ks2.users.pop("tempest-reader"); ks2.grants = {g for g in ks2.grants if g[2] != "r-reader"}
+gone = ks2.users.pop("tempest-reader"); ks2.grants = {g for g in ks2.grants if g[1] != gone["id"]}
 check("with only the reader user missing, check says no", run_helper(ks2, "check") == 1)
 run_helper(ks2, "ensure")
-check("ensure then makes just that user", run_helper(ks2, "check") == 0 and set(ks2.users) == ALL and len(ks2.projects) == 3)
+check("ensure then makes just that user", run_helper(ks2, "check") == 0 and set(ks2.users) == ALL and len(ks2.projects) == 8)
 shutil.rmtree(d)
 
 # ---------------------------------------------------------------- the fixtures script
@@ -309,6 +316,32 @@ check("etc-admin/tempest.conf points at its own accounts.yaml and is otherwise t
       open(T + "/var/workspace/etc-admin/tempest.conf").read().replace("etc-admin/accounts.yaml", "etc/accounts.yaml")
       == open(T + "/var/workspace/etc/tempest.conf").read())
 
+# the Octavia directory (etc-octavia): `tempest` as the primary user (member only), five users of projects of their own, admin
+octa = open(T + "/var/workspace/etc-octavia/accounts.yaml").read()
+users = re.findall(r"- username: (\S+)\n  (project_name|project_id): (\S+)\n  password: .*\n  roles:\n((?:  - \S+\n)+)", octa)
+got = {u: (k, p, tuple(r.replace("  - ", "").split())) for u, k, p, r in users}
+check("etc-octavia/accounts.yaml has tempest first (member only), two members, two readers (reader role only) and an administrator, "
+      "each in a project of its own, and admin; no tempest-alt",
+      [u for u, _, _, _ in users][0] == "tempest" and "tempest-alt" not in got and
+      got == {"tempest": ("project_name", "tempest", ("member",)),
+              "tempest-lb-member": ("project_name", "tempest-lb-member", ("member",)),
+              "tempest-lb-member2": ("project_name", "tempest-lb-member2", ("member",)),
+              "tempest-lb-observer": ("project_name", "tempest-lb-observer", ("reader",)),
+              "tempest-lb-global-observer": ("project_name", "tempest-lb-global-observer", ("reader",)),
+              "tempest-lb-admin": ("project_name", "tempest-lb-admin", ("admin",)),
+              "admin": ("project_name", "admin", ("admin",))}
+      and octa.count("password: 'it''s-a-pw'") == 6 and "password: 'ad''min-pw'" in octa, octa)
+check("each account of etc-octavia is in a different project",
+      len({p for _, p, _ in got.values()}) == len(got), got)
+check("etc-octavia/tempest.conf points at its own accounts.yaml and is otherwise the same",
+      open(T + "/var/workspace/etc-octavia/tempest.conf").read().replace("etc-octavia/accounts.yaml", "etc/accounts.yaml")
+      == open(T + "/var/workspace/etc/tempest.conf").read())
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("tempest.conf has load_balancer = true and the [load_balancer] section without IPv6",
+      "load_balancer = true" in conf and "[load_balancer]\ntest_with_ipv6 = false\n" in conf, conf)
+check("the other directories do not have the Octavia accounts",
+      "tempest-lb" not in acc and "tempest-lb" not in adm)
+
 # the Designate plugin: no [dns] section without the name servers, and one with them
 conf = open(T + "/var/workspace/etc/tempest.conf").read()
 check("without TEMPEST_DNS_NAMESERVERS tempest.conf has designate = true and no [dns] section",
@@ -327,6 +360,50 @@ for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempes
 c, o, e = fix("ensure")
 check("a missing second project fails with the client's message, and writes no accounts.yaml",
       c == 1 and "tempest-alt" in e and not os.path.exists(T + "/var/workspace/etc/accounts.yaml"), o + e)
+# the wrapper: which configuration directory and which tests each verb selects
+print("The orphera-tempest wrapper")
+W = tempfile.mkdtemp()
+ws, venv = W + "/ws", W + "/venv"
+os.makedirs(ws); os.makedirs(venv + "/bin")
+scala_text = open(root + "/manifests/prod_tempest_install.scala").read()
+m = re.search(r'private val wrapperText: String =\s+s"""(.*?)""".stripMargin', scala_text, re.S)
+check("the wrapper's text is in the manifest", m is not None)
+text = re.sub(r"(?m)^\s*\|", "", m.group(1))  # stripMargin
+text = text.replace("$workspace", ws).replace("$venv", venv).replace("$$", "$").replace("\\\\", "\\")  # the s interpolator
+open(W + "/orphera-tempest", "w").write(text)
+os.chmod(W + "/orphera-tempest", 0o755)
+open(ws + "/.stestr.conf", "w").write("x")
+open(venv + "/bin/tempest", "w").write('#!/bin/sh\necho "dir=$TEMPEST_CONFIG_DIR"\nfor a in "$@"; do echo "arg=$a"; done\n')
+os.chmod(venv + "/bin/tempest", 0o755)
+
+
+def wrapper(*args):
+    p = subprocess.run([W + "/orphera-tempest"] + list(args), capture_output=True, text=True)
+    lines = p.stdout.splitlines()
+    return p.returncode, lines[0][4:] if lines else "", [l[4:] for l in lines[1:]]
+
+
+c, d, a = wrapper("smoke")
+check("smoke runs the smoke tests of Tempest itself, not those of the plugins (which ask for accounts etc does not have)",
+      c == 0 and d == ws + "/etc" and a == ["run", "--smoke", "--exclude-regex", r"^(designate|octavia)_tempest_plugin\.", "--concurrency", "1"], (d, a))
+check("the exclusion matches the plugins' tests and not Tempest's",
+      re.search(a[3], "octavia_tempest_plugin.tests.scenario.v2.test_traffic_ops.X.test[smoke]") and re.search(a[3], "designate_tempest_plugin.tests.api.v2.t")
+      and not re.search(a[3], "tempest.api.compute.servers.test_x.X.test[id-1,smoke]"), a)
+c, d, a = wrapper("designate")
+check("designate uses etc-admin and the Designate API tests", d == ws + "/etc-admin" and a[-2:] == ["--regex", r"^designate_tempest_plugin\.tests\.api\."], (d, a))
+c, d, a = wrapper("octavia")
+check("octavia uses etc-octavia, one test at a time, and all the Octavia API tests",
+      d == ws + "/etc-octavia" and a == ["run", "--concurrency", "1", "--regex", r"^octavia_tempest_plugin\.tests\.api\."], (d, a))
+c, d, a = wrapper("octavia", "test_flavor")
+check("octavia with a word narrows the tests to those whose name contains it",
+      d == ws + "/etc-octavia" and a[-2:] == ["--regex", r"^octavia_tempest_plugin\.tests\.api\..*test_flavor"], (d, a))
+c, d, a = wrapper("octavia", "--subunit")
+check("octavia with an option and no word keeps all the tests and passes the option on",
+      a == ["run", "--concurrency", "1", "--regex", r"^octavia_tempest_plugin\.tests\.api\.", "--subunit"], a)
+c, d, a = wrapper("run", "--regex", "tempest.api.compute")
+check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
+shutil.rmtree(W)
+
 shutil.rmtree(T)
 
 print("all passed" if not fail else "%d FAILED" % fail)

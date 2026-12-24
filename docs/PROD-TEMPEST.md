@@ -3,7 +3,7 @@
 Tempest is the OpenStack project's own test suite: it uses the cloud's public APIs the way a user would, creating
 servers, networks, volumes and images and deleting them again. This page says what Orphera sets up for it on the prod
 cloud, how to run it, how to read the result, and what each skipped test means. The core services (Keystone, Glance,
-Nova, Neutron, Cinder) are covered; the Octavia, Designate, Magnum and Trove plugins are not set up yet.
+Nova, Neutron, Cinder) and the Designate and Octavia plugins' API tests are covered; the Magnum and Trove plugins are not set up yet.
 
 What was run on prod0:
 
@@ -41,7 +41,7 @@ Everything is on the first control node (prod0).
 
 It is made by two descriptions, applied in this order:
 
-    orphera apply manifests/prod_tempest_account.scala     # the Keystone projects `tempest` and `tempest-alt` and their users (and, for the Designate plugin, three more users of `tempest`)
+    orphera apply manifests/prod_tempest_account.scala     # the Keystone projects `tempest` and `tempest-alt` and their users (and the further users the Designate and Octavia plugins ask for)
     orphera apply manifests/prod_tempest_install.scala     # the install, the fixtures and the configuration
 
 Both are safe to run again; a second run changes nothing. The install description needs the secret
@@ -92,7 +92,10 @@ From scala0, as the operator:
 
     orphera run --nodes prod0 --timeout 1800 -- /usr/local/sbin/orphera-tempest smoke
 
-`smoke` runs the tests Tempest itself marks as smoke tests: about 80 across the five services, around five minutes.
+`smoke` runs the tests Tempest itself marks as smoke tests: about 80 across the five services, around five minutes. The plugins
+mark some of their own tests as smoke tests too (Designate's and Octavia's); `smoke` leaves them out, because they ask
+for accounts that `workspace/etc` does not have and would fail there. (After the Designate plugin was installed and before this
+was fixed, `smoke` would have included Designate's.)
 Run it after anything that changes the cloud, and after a cold start (`PROD-CLOUD.md`, *Cold start*).
 
 For the API tests of Nova, Glance, Neutron and Cinder (several hundred; expect an hour or more), start it detached
@@ -318,10 +321,51 @@ IPs, in the all-zero project). Zones named `rand-...` are the plugin's; delete t
 A Designate run takes about 30 minutes (283 tests). Do not start a second Tempest run while one is going: the second cannot get
 accounts and fails in setup, and a run killed half way can leave account locks in `/tmp/tempest-lock`.
 
+## The Octavia plugin
+
+`octavia-tempest-plugin` 3.0.0 (the release for 2025.1, 2025-03-25) is installed in the same virtualenv. `tempest.conf` has
+`[service_available] load_balancer = true` and `[load_balancer] test_with_ipv6 = false` (the cloud has no IPv6; the plugin's other
+settings are its defaults, which match the cloud: the provider `octavia` (an alias of `amphora`), the topology `SINGLE`, and the
+Keystone default roles `admin`, `member` and `reader` for its RBAC tests).
+
+    orphera run --nodes prod0 --timeout 3000 -- /usr/local/sbin/orphera-tempest octavia
+
+runs its API tests (`octavia_tempest_plugin.tests.api`, about 600 tests), one at a time. A word after `octavia` keeps only the tests
+whose names contain it: `orphera-tempest octavia test_flavor`, `... test_load_balancer`. The scenario tests (about 200, which send traffic
+through an amphora to member servers) are not run: they need validation over SSH and the plugin's test web server on the member
+servers, which are not set up (*Not covered yet*).
+
+**Every load balancer the tests make is a real amphora**, a virtual machine that has to boot, so this run is much longer than
+Designate's, and how long has not been measured: start with the narrow runs (`test_flavor`, `test_flavor_profile`, `test_provider` and
+`test_availability_zone` make no load balancer; `test_load_balancer` and `test_amphora` do) and read the times before starting the whole run.
+
+The accounts. Every class asks for seven credentials: `admin`, `primary`, an administrator, two readers (an observer and a global
+observer) and two members, and Tempest gives each its own account. `workspace/etc-octavia/accounts.yaml` has:
+
+| Request | Accounts that match it | Notes |
+|---|---|---|
+| `primary` | `tempest` (the first in the file) | the only account of the normal projects here: `tempest-alt` is not in this file, so every request below chooses among accounts of the same kind |
+| `admin` and the plugin's administrator | the cloud's `admin` and `tempest-lb-admin` | two are needed: with one, the second request fails with `Insufficient number of users provided`. Which of the two answers which request changes from run to run, which does not matter: both are administrators |
+| observer, global observer | `tempest-lb-observer`, `tempest-lb-global-observer` (role `reader` only) | each in a project of its own |
+| member, second member | `tempest-lb-member`, `tempest-lb-member2` (role `member`) | each in a project of its own: the tests check that one member cannot see another's load balancers. Which is first changes from run to run, which does not matter |
+
+`tempest-lb-admin` is an administrator of the whole cloud, because Keystone here does not limit the role `admin` to a project.
+It is made by `prod_tempest_account.scala` with the one password of the other test users, and only `orphera-tempest octavia`
+signs in as it; remove it with the commands in that file's header when the tests are no longer run. The plugin also makes projects
+and users of its own through the `admin` account while it runs, and removes them again.
+
+The allocation was checked as for Designate, with Tempest 43.0.0's own code and the plugin's list of credentials under eight values
+of `PYTHONHASHSEED`: no run failed to get an account, and the only differences were the two harmless swaps in the table.
+
+To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the five users and their projects), then
+`orphera apply manifests/prod_tempest_install.scala`.
+
+Not run yet.
+
 ## Not covered yet
 
-- the Octavia, Magnum and Trove plugins (`octavia-tempest-plugin` and the others, installed into the same
-  virtualenv, each with a section of its own in `tempest.conf`), one at a time;
+- the Magnum and Trove plugins (installed into the same virtualenv, each with a section of its own in `tempest.conf`), one at a
+  time, and the Octavia scenario tests;
 - validation over SSH;
 - running Tempest on a schedule, and keeping the results.
 

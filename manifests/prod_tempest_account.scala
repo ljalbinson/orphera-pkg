@@ -4,13 +4,18 @@ import orphera.orchestrator.*
 
 // The Keystone project and user that Tempest runs as on the prod cloud, as a declarative description (OrpheraApply).
 // Tempest creates and deletes real servers, networks, volumes and images, so on the prod cloud it runs in a project of
-// its own, as a user that is not an administrator, never as `admin`. This makes three projects and five users, and
-// nothing else: `tempest`, `tempest-alt` and `tempest-demo`, each with a user of the same name and the role `member` in
+// its own, as a user that is not an administrator, never as `admin`, except for the one account the Octavia plugin needs (below). This makes eight
+// projects and ten users, and nothing else: `tempest`, `tempest-alt` and `tempest-demo`, each with a user of the same name and the role `member` in
 // its project (`tempest` is the account Tempest uses; `tempest-alt` is the second account some test classes ask for:
 // Tempest hands out one pre-provisioned account per request; `tempest-demo` is a third project, which the Designate
 // plugin shares a zone with, and a zone cannot be shared with its own project); and, in the project `tempest`,
 // `tempest-member` (role `member`) and `tempest-reader` (role `reader` only), which the Designate plugin's classes ask
-// for as a project member and a project reader next to the primary user. All users have the one password
+// for as a project member and a project reader next to the primary user. The Octavia plugin asks for five more accounts,
+// each in a project of its own, named like the user: `tempest-lb-member` and `tempest-lb-member2` (role `member`),
+// `tempest-lb-observer` and `tempest-lb-global-observer` (role `reader` only) and `tempest-lb-admin` (role `admin`). The
+// last one is an administrator of the whole cloud, because Keystone here does not limit the role `admin` to a project:
+// the plugin's classes ask for an administrator besides the one it uses for Nova and Neutron, and Tempest hands out one
+// account per request. Only `orphera-tempest octavia` signs in as it. All users have the one password
 // prod/tempest/password. Quotas for the projects and the Tempest installation come next.
 //
 //   orphera secrets generate prod/tempest/password
@@ -22,8 +27,9 @@ import orphera.orchestrator.*
 // prod descriptions, with the prod CA from the secret store (prod/keystone/ca-crt).
 //
 // It does not remove the project or the user, and it does not touch any other project. To remove them, use the
-// OpenStack client as admin: `openstack user delete tempest tempest-alt tempest-member tempest-demo tempest-reader` and
-// `openstack project delete tempest tempest-alt tempest-demo`, after the resources the projects own have been deleted.
+// OpenStack client as admin: `openstack user delete tempest tempest-alt tempest-member tempest-demo tempest-reader tempest-lb-member
+// tempest-lb-member2 tempest-lb-observer tempest-lb-global-observer tempest-lb-admin` and `openstack project delete tempest
+// tempest-alt tempest-demo tempest-lb-member tempest-lb-member2 tempest-lb-observer tempest-lb-global-observer tempest-lb-admin`, after the resources the projects own have been deleted.
 //
 // Prerequisites, not checked here: the prod Keystone (prod_keystone_cluster.scala, secrets from
 // utils/prod-keystone-secrets.sh). Not compiled or run where this was written.
@@ -57,13 +63,18 @@ object prod_tempest_account extends OrpheraApply:
   private val helperPath = "/usr/local/sbin/orphera-tempest-account"
   private val present = s"$helperPath check >/dev/null 2>&1"
 
-  // (project, user, role): three users are named like their projects; the other two are users of `tempest`
+  // (project, user, role): all but two users are named like their projects; those two are users of `tempest`
   private val accounts = List(
     ("tempest", "tempest", "member"),
     ("tempest-alt", "tempest-alt", "member"),
     ("tempest", "tempest-member", "member"),
     ("tempest-demo", "tempest-demo", "member"),
-    ("tempest", "tempest-reader", "reader")
+    ("tempest", "tempest-reader", "reader"),
+    ("tempest-lb-member", "tempest-lb-member", "member"),
+    ("tempest-lb-member2", "tempest-lb-member2", "member"),
+    ("tempest-lb-observer", "tempest-lb-observer", "reader"),
+    ("tempest-lb-global-observer", "tempest-lb-global-observer", "reader"),
+    ("tempest-lb-admin", "tempest-lb-admin", "admin")
   )
   private val projectList = accounts.map(_._1).distinct.mkString(", ")
 
