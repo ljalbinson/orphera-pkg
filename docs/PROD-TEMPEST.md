@@ -301,6 +301,20 @@ If another plugin asks for more accounts than the two of `workspace/etc`, work o
 To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the three users and the project `tempest-demo`), then
 `orphera apply manifests/prod_tempest_install.scala`.
 
+Result with all of this in place (2026-12-24): 283 tests in 30 minutes, 269 passed, 14 skipped, 0 failed. The 14 skips are the
+plugin's own: tests for the quotas API, which this cloud does not enable, and tests it skips for named bugs.
+
+**Check for leftover zones after a run.** The run left three zones named `rand-...BaseRecordsetsTest...test.` in the project
+`tempest`, although no test failed and the log shows no error for them; the cause was not found. Designate does not list another
+project's zones without the admin header, so list them with the SDK in the virtualenv (the `openstack` client there has no
+Designate commands):
+
+    orphera run --nodes prod0 --timeout 180 -- sh -c "set -a; . /etc/orphera-tempest/env; set +a; /opt/orphera-tempest/venv/bin/python -c \"import openstack; c=openstack.connect(); [print(z['name'], z['project_id'], z['status']) for z in c.dns.get('/zones', headers={'X-Auth-All-Projects': 'true'}).json()['zones']]\""
+
+Only `prod.ljalbinson.com.` and `100.51.198.in-addr.arpa.` should be there (the second is the PTR zone Designate keeps for floating
+IPs, in the all-zero project). Zones named `rand-...` are the plugin's; delete them by replacing the `print` with
+`c.dns.delete('/zones/' + z['id'], headers=H)` for the names that start with `rand-`, with `H={'X-Auth-All-Projects': 'true'}`.
+
 A Designate run takes about 30 minutes (283 tests). Do not start a second Tempest run while one is going: the second cannot get
 accounts and fails in setup, and a run killed half way can leave account locks in `/tmp/tempest-lock`.
 
