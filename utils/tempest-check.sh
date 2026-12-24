@@ -7,7 +7,7 @@
 # Usage:  utils/tempest-check.sh
 #
 # It checks, and prints one line each:
-#   - the two Tempest units are not running (a second run at the same time shares the accounts and breaks both)
+#   - no Tempest unit is running (full, rerun, designate, octavia) (a second run at the same time shares the accounts and breaks both)
 #   - every Nova, Cinder and Neutron service is up, with at least the number each of them has on this cloud
 #     (TEMPEST_NEED, "binary:count ..."; the default is the prod cloud: 3 schedulers, 3 conductors, 2 computes,
 #     3 cinder-volume, 3 cinder-backup, 3 L3 and 3 DHCP agents)
@@ -71,7 +71,7 @@ def guarded(what, fn):
 
 def units():
     live = []
-    for u in ('orphera-tempest-full', 'orphera-tempest-rerun'):
+    for u in ('orphera-tempest-full', 'orphera-tempest-rerun', 'orphera-tempest-designate', 'orphera-tempest-octavia'):
         s = subprocess.run(['systemctl', 'is-active', u], capture_output=True, text=True).stdout.strip()
         if s in ('active', 'activating', 'reloading'):
             live.append('%s is %s' % (u, s))

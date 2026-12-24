@@ -83,9 +83,14 @@ result.
     utils/tempest-start.sh       # checks, asks, then starts the full run detached in a log of its own (full3.log, ...)
     utils/tempest-progress.sh    # tests done, failed so far, time left (a guess); at the end the Totals and the failing tests
 
+`--verb designate` or `--verb octavia` on `tempest-start.sh` and `tempest-progress.sh` runs and follows that plugin's API tests
+instead (the unit `orphera-tempest-octavia`, the logs `octavia.log`, `octavia2.log`, ...). Only one run can go at a time, whatever
+its verb: the start is refused while any of the units is running, and the check says so.
+
 `tempest-start.sh` refuses to start when the check fails, when the run is already going, or when the log exists;
 `--yes` skips the question, `--log NAME` chooses the log, `--skip-check` skips the check. `tempest-progress.sh --log
-NAME` reads another log and `--expected N` sets the number of tests for the percentage (default 764, the last full run). `--help` on each
+NAME` reads another log and `--expected N` sets the number of tests for the percentage (default 764, the last full run; 283 for
+`designate`; about 600 for `octavia`). `--help` on each
 shows the rest. The commands they run on prod0 are the ones written out below.
 
 From scala0, as the operator:
@@ -360,7 +365,13 @@ of `PYTHONHASHSEED`: no run failed to get an account, and the only differences w
 To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the five users and their projects), then
 `orphera apply manifests/prod_tempest_install.scala`.
 
-Not run yet.
+Runs so far (2026-12-24): `test_flavor`, `test_flavor_profile` and `test_flavor_capabilities` (11 tests, 23 s, all passed);
+`test_provider` (1 test, passed); `test_availability_zone` (3 tests, 1 passed, 2 skipped, 8 s); `test_load_balancer_ipv4_create`
+(1 test, passed, **464 s**: one amphora booted, then deleted again). Many classes make a load balancer of their own, so the whole
+run takes several hours. Run it detached:
+
+    utils/tempest-start.sh --verb octavia
+    utils/tempest-progress.sh --verb octavia
 
 ## Not covered yet
 
