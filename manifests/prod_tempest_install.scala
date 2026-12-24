@@ -84,7 +84,8 @@ object prod_tempest_install extends OrpheraApply:
   private val workspace = s"$state/workspace"
   private val tempestVersion = "43.0.0" // the tag for OpenStack 2025.1
   private val designatePluginVersion = "0.25.0" // the release of 2025.1 (Epoxy)
-  private val octaviaPluginVersion = "3.0.0" // the release of 2025.1 (Epoxy), 2025-03-25
+  private val octaviaPluginVersion =
+    "3.0.0" // the release of 2025.1 (Epoxy), 2025-03-25
   private val fixturesPath = "/usr/local/sbin/orphera-tempest-fixtures"
   private val wrapperPath = "/usr/local/sbin/orphera-tempest"
 
@@ -577,7 +578,16 @@ if __name__ == '__main__':
       s"$fixturesPath ensure",
       unless = s"$fixturesPath check >/dev/null 2>&1",
       timeout = 900
-    ).after(installed, designatePlugin, octaviaPlugin, fixturesFile, env, ca, confDir, logDir)
+    ).after(
+      installed,
+      designatePlugin,
+      octaviaPlugin,
+      fixturesFile,
+      env,
+      ca,
+      confDir,
+      logDir
+    )
 
     List(
       python,
