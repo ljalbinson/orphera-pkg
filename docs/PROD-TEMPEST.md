@@ -373,8 +373,8 @@ and seven `lb-*`), so the cloud could hold about seven load balancers at a time.
 20 cores) would have been the next limit. `manifests/prod_octavia_cluster.scala` now raises the quotas of `service` (security
 groups 200, rules 4000, ports 1000, servers 200, cores 200, RAM 200 GB: 100 load balancers of two amphorae) on the writer node, and
 `orphera-octavia-api plumbing-ok` checks them. The other failures were deletes that stayed in `PENDING_DELETE` for more than the
-plugin's 120 s while the worker had no room; whether any remain is for the next run to show. Its failures and the tests that were
-not reached are in `octavia.log` on prod0 until the next run with that name.
+plugin's 120 s (the load balancer that was timed alone took 464 s to make and delete); their cause is not established, and the
+next run shows whether they remain once the quota is no longer in the way. The log of this run is `octavia.log` on prod0.
 
 Runs so far (2026-12-24): `test_flavor`, `test_flavor_profile` and `test_flavor_capabilities` (11 tests, 23 s, all passed);
 `test_provider` (1 test, passed); `test_availability_zone` (3 tests, 1 passed, 2 skipped, 8 s); `test_load_balancer_ipv4_create`
