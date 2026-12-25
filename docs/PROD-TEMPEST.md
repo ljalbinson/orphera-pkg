@@ -365,6 +365,17 @@ of `PYTHONHASHSEED`: no run failed to get an account, and the only differences w
 To set it up: `orphera apply manifests/prod_tempest_account.scala` (makes the five users and their projects), then
 `orphera apply manifests/prod_tempest_install.scala`.
 
+**The first long run found a limit of the cloud, not of the tests.** The run was stopped at 214 of about 600 tests: 154 passed, 42
+skipped, 18 failed. Every load balancer that went to `ERROR` within 11 to 16 s of its creation did so because Neutron answered the
+Octavia worker `409 Quota exceeded for resources: ['security_group'...`: the worker makes a security group for each load balancer
+in the project `service`, and that project had Neutron's default limit of 10 (9 in use: the default group, the management group
+and seven `lb-*`), so the cloud could hold about seven load balancers at a time. Nova's defaults for that project (10 servers,
+20 cores) would have been the next limit. `manifests/prod_octavia_cluster.scala` now raises the quotas of `service` (security
+groups 200, rules 4000, ports 1000, servers 200, cores 200, RAM 200 GB: 100 load balancers of two amphorae) on the writer node, and
+`orphera-octavia-api plumbing-ok` checks them. The other failures were deletes that stayed in `PENDING_DELETE` for more than the
+plugin's 120 s while the worker had no room; whether any remain is for the next run to show. Its failures and the tests that were
+not reached are in `octavia.log` on prod0 until the next run with that name.
+
 Runs so far (2026-12-24): `test_flavor`, `test_flavor_profile` and `test_flavor_capabilities` (11 tests, 23 s, all passed);
 `test_provider` (1 test, passed); `test_availability_zone` (3 tests, 1 passed, 2 skipped, 8 s); `test_load_balancer_ipv4_create`
 (1 test, passed, **464 s**: one amphora booted, then deleted again). Many classes make a load balancer of their own, so the whole

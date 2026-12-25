@@ -705,6 +705,49 @@ def wait_base():
     die('the amphora network, security groups or flavor do not exist after 15 min: the writer node has not made them (see its apply)')
 
 
+# Every load balancer is a virtual machine (two with the topology ACTIVE_STANDBY), a security group and some ports in the
+# project service, so the quotas of that project limit the load balancers of the whole cloud: the defaults (10 security
+# groups, 10 servers) allow about 7. These allow 100 load balancers of two amphorae each. The writer node sets them (only
+# upwards: a larger limit, or -1, is left as it is) and plumbing-ok checks them. (neutron or nova, path, key, wanted)
+SERVICE_QUOTAS = (
+    ('neutron', '/quotas/', 'quota', {'security_group': 200, 'security_group_rule': 4000, 'port': 1000}),
+    ('nova', '/os-quota-sets/', 'quota_set', {'instances': 200, 'cores': 200, 'ram': 204800}),
+)
+
+
+def quota_calls(cl, which):
+    return cl.n if which == 'neutron' else cl.c
+
+
+def quotas_short(cl, pid):
+    # What the quotas of the project service lack: ['neutron security_group is 10, wanted 200', ...]
+    short = []
+    for which, path, key, want in SERVICE_QUOTAS:
+        s, p, _ = quota_calls(cl, which)('GET', path + pid)
+        if s != 200:
+            die('the %s quotas of the project service: HTTP %s %s' % (which, s, p))
+        have = p.get(key, {})
+        for name, value in sorted(want.items()):
+            limit = have.get(name)
+            if limit is None or (limit != -1 and limit < value):
+                short.append('%s %s is %s, wanted %s' % (which, name, limit, value))
+    return short
+
+
+def ensure_quotas(cl, pid):
+    for which, path, key, want in SERVICE_QUOTAS:
+        s, p, _ = quota_calls(cl, which)('GET', path + pid)
+        if s != 200:
+            die('the %s quotas of the project service: HTTP %s %s' % (which, s, p))
+        have = p.get(key, {})
+        change = {n: v for n, v in want.items() if have.get(n) is None or (have[n] != -1 and have[n] < v)}
+        if change:
+            s, p, _ = quota_calls(cl, which)('PUT', path + pid, {key: change})
+            if s != 200:
+                die('setting the %s quotas of the project service failed: HTTP %s %s' % (which, s, p))
+            print('quotas of the project service (%s): %s' % (which, ', '.join('%s %s' % (n, v) for n, v in sorted(change.items()))))
+
+
 def plumbing():
     wait_base()
     cl = Clients()
@@ -726,6 +769,8 @@ def plumbing():
     s, _, _ = cl.c('GET', '/flavors/' + FLAVOR_ID)
     if s != 200:
         die('flavor %s is missing (HTTP %s): the description makes it before the plumbing' % (FLAVOR_ID, s))
+    if WRITER:
+        ensure_quotas(cl, pid)
     host = ovs_host(cl)
     port = first(cl, '/ports?name=%s&network_id=%s' % (HM_PORT, net['id']), 'ports', 'port')
     if port is None:
@@ -942,6 +987,10 @@ def plumbing_ok():
     s, _, _ = cl.c('GET', '/flavors/' + FLAVOR_ID)
     if s != 200:
         die('flavor %s is missing (HTTP %s)' % (FLAVOR_ID, s))
+    if WRITER:
+        short = quotas_short(cl, pid)
+        if short:
+            die('the quotas of the project service are below what load balancers need: ' + '; '.join(short))
     host = ovs_host(cl)
     port = first(cl, '/ports?name=%s&network_id=%s' % (HM_PORT, net['id']), 'ports', 'port')
     if port is None or port.get('binding:host_id') != host or port.get('binding:vif_type') == 'binding_failed' or port.get('security_groups') != [hm_sg]:
