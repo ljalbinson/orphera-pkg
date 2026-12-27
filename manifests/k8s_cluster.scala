@@ -173,6 +173,10 @@ object k8s_cluster extends OrpheraClusterPlaybook:
        |    extraArgs:
        |    - name: listen-metrics-urls
        |      value: http://0.0.0.0:2381
+       |    - name: heartbeat-interval
+       |      value: "500"
+       |    - name: election-timeout
+       |      value: "5000"
        |EOF
        |chmod 600 $stateDir/kubeadm-init.yaml
        |kubeadm init --config $stateDir/kubeadm-init.yaml --upload-certs \\
