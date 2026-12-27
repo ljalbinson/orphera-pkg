@@ -209,6 +209,7 @@ check-vm-scripts:
 check-prod-build:
 	utils/test-prod-build.sh
 	python3 utils/test-tempest-manifests.py
+	python3 utils/test-etcd-timeouts.py
 	utils/test-tempest-utils.sh
 	python3 utils/test-octavia-quotas.py
 	utils/test-prod-startup.sh
