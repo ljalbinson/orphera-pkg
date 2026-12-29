@@ -271,6 +271,20 @@ change and look at it.
   made.
 - **The password of the `tempest` user was changed** (`orphera secrets set prod/tempest/password ...`): apply both
   descriptions, the account first.
+- **`Insufficient number of users provided` at the start of a run, with no other Tempest running**: the run before was killed (an
+  `orphera run` that reached its `--timeout`, a closed terminal) and its account allocations stayed in `/tmp/tempest-lock` on prod0.
+  With no tempest process running, delete the files whose names are 32 hex characters (the locks of the accounts) and nothing else:
+  `find /tmp/tempest-lock -maxdepth 1 -type f -regextype posix-extended -regex '.*/[0-9a-f]{32}' -print -delete`.
+- **A load balancer stays in `PENDING_DELETE` for good** (a run killed in the middle of a delete; its amphora server may be `SHUTOFF`):
+  the API refuses to change it. In the Octavia database, set `provisioning_status` of that one load balancer to `ERROR` (what Octavia
+  does itself when a delete fails: `update load_balancer set provisioning_status='ERROR' where id='<id>' and provisioning_status=
+  'PENDING_DELETE'`; the connection string is in `/etc/octavia/octavia.conf` inside the `octavia-worker` container on prod0, which has
+  `pymysql` in `/var/lib/kolla/venv/bin/python`), then delete it through the API with `cascade` as admin
+  (`c.load_balancer.delete_load_balancer(id, cascade=True)` with the SDK). Octavia then removes the amphora, its server and the VIP port itself.
+  This was done on 2026-12-29 for one load balancer left by an earlier run: it was gone in 10 s, with its server.
+- **Networks and ports left after an Octavia run** (`tempest-lb_member_vip_network-*`, ports in the project `tempest-lb-member2`):
+  list them as admin (`openstack network list`, `openstack port list`; the project names start with `tempest-lb`), delete the ports that
+  are not DHCP ports, then the networks. Check that no load balancer or server is left in those projects first.
 
 ## The Designate plugin
 
@@ -341,8 +355,11 @@ through an amphora to member servers) are not run: they need validation over SSH
 servers, which are not set up (*Not covered yet*).
 
 **Every load balancer the tests make is a real amphora**, a virtual machine that has to boot, so this run is much longer than
-Designate's, and how long has not been measured: start with the narrow runs (`test_flavor`, `test_flavor_profile`, `test_provider` and
-`test_availability_zone` make no load balancer; `test_load_balancer` and `test_amphora` do) and read the times before starting the whole run.
+Designate's: the whole suite took 5 h 8 min on 2026-12-29 (590 tests). Start with the narrow runs (`test_flavor`, `test_flavor_profile`,
+`test_provider` and `test_availability_zone` make no load balancer; `test_load_balancer` and `test_amphora` do) and read the times before
+starting the whole run. Run the whole suite, and any class that makes load balancers, detached (the commands are at the end of this
+section): `orphera run` kills the command at its `--timeout`, a foreground `test_load_balancer` was killed that way after 7 tests, and a
+killed run leaves account locks behind (*When something fails*).
 
 The accounts. Every class asks for seven credentials: `admin`, `primary`, an administrator, two readers (an observer and a global
 observer) and two members, and Tempest gives each its own account. `workspace/etc-octavia/accounts.yaml` has:
@@ -373,16 +390,78 @@ and seven `lb-*`), so the cloud could hold about seven load balancers at a time.
 20 cores) would have been the next limit. `manifests/prod_octavia_cluster.scala` now raises the quotas of `service` (security
 groups 200, rules 4000, ports 1000, servers 200, cores 200, RAM 200 GB: 100 load balancers of two amphorae) on the writer node, and
 `orphera-octavia-api plumbing-ok` checks them. The other failures were deletes that stayed in `PENDING_DELETE` for more than the
-plugin's 120 s (the load balancer that was timed alone took 464 s to make and delete); their cause is not established, and the
-next run shows whether they remain once the quota is no longer in the way. The log of this run is `octavia.log` on prod0.
+plugin's 120 s (the load balancer that was timed alone took 464 s to make and delete); they remained after the quota was raised, and
+*Why a delete took five minutes* below has the cause. The log of this run is `octavia.log` on prod0.
 
-Runs so far (2026-12-24): `test_flavor`, `test_flavor_profile` and `test_flavor_capabilities` (11 tests, 23 s, all passed);
-`test_provider` (1 test, passed); `test_availability_zone` (3 tests, 1 passed, 2 skipped, 8 s); `test_load_balancer_ipv4_create`
-(1 test, passed, **464 s**: one amphora booted, then deleted again). Many classes make a load balancer of their own, so the whole
-run takes several hours. Run it detached:
+Runs of the API tests:
 
+| Date | Run | Result |
+|---|---|---|
+| 2026-12-24 | `test_flavor`, `test_flavor_profile`, `test_flavor_capabilities` | 11 tests, 23 s, all passed |
+| 2026-12-24 | `test_provider`; `test_availability_zone` | 1 passed; 3 tests, 1 passed and 2 skipped, 8 s |
+| 2026-12-24 | `test_load_balancer_ipv4_create` | 1 test, passed, 464 s (one amphora booted, then deleted) |
+| 2026-12-24 | whole suite, stopped at 214 tests | 154 passed, 42 skipped, 18 failed: the quota above |
+| 2026-12-27 | whole suite, quota raised (`octavia2.log`) | 598 tests in 6 h 34 min: 418 passed, 164 skipped, **16 failed**, every one the 120 s wait for a delete |
+| 2026-12-29 | whole suite, delete fixed (`octavia3.log`) | 590 tests in 5 h 8 min: **426 passed, 164 skipped, 0 failed** |
+
+The 8 fewer tests of the last run are probably the class cleanups (`tearDownClass`), which the run before counted as failed tests; the
+logs were not compared one by one. The 164 skips of the run of 2026-12-27 (the last run has the same number) all have a reason in the cloud or the plugin: 118 tests
+need a load balancing algorithm (`SOURCE_IP_PORT`) that the amphora provider does not have, 26 need IPv6 (`test_with_ipv6 = false`), 9 are
+skipped by the plugin for named upstream bugs, 8 use `TERMINATED_HTTPS` listeners, which need Barbican (the prod cloud has none), 1 needs log offloading, which is off, and 2 need availability zones, which are not configured. If the number of skips
+changes, treat it as a change and look at it.
+
+Run the suite detached, and look at it from time to time:
+
+    utils/tempest-check.sh
     utils/tempest-start.sh --verb octavia
     utils/tempest-progress.sh --verb octavia
+
+`utils/tempest-check.sh` says whether the cloud is ready (no Tempest unit running, services up in the numbers needed, the accounts
+there). After the run, look for what it left: networks named `tempest-lb_member_vip_network-*` and ports in the project
+`tempest-lb-member2` stayed behind after the full run of 2026-12-27 (8 networks and about 26 ports); whether the clean run of
+2026-12-29 left any was not checked. Only the fixture networks, routers and ports of `tempest` and `tempest-alt` and the `default`
+security groups should be left (*When something fails*).
+
+## Why a delete took five minutes
+
+Deleting a load balancer took about 5 minutes (a test that makes and deletes one took 6 min 54 s), and the plugin's cleanups wait 120 s
+for the status to become `DELETED`, so every class and test that ended with a delete failed with `_show_object provisioning_status
+failed to update to DELETED or become not found (404) within the required time 120. Current status of _show_object: PENDING_DELETE`.
+The 16 failures of the run of 2026-12-27 were all this, and the delete tests themselves passed because they wait longer. At the usual
+log level the worker says nothing for those 5 minutes. With `debug = True` under `[DEFAULT]` of `/etc/kolla/octavia-worker/octavia.conf`
+(and `systemctl restart orphera-octavia-worker`) the worker log, `/var/log/kolla/octavia/octavia-worker.log` on the node that took the
+delete, shows the wait, and the logs of the other services show why:
+
+| Time after the delete | Where | What |
+|---|---|---|
+| +2 s | Octavia worker | asks Nova to detach the VIP port from the amphora (`DELETE /v2.1/servers/<id>/os-interface/<port>`); Nova answers 202 |
+| +4 s | nova-compute (the compute node) | libvirt detached the device and Open vSwitch unplugged it |
+| +4 s | nova-compute and the Neutron API | Nova asks Neutron to clear the port's `device_id`, owner and binding (`PUT /v2.0/ports/<port>`) as the user `neutron`, and Neutron answers **403**; nova-compute logs `Unable to clear device ID for port ...: nova.exception.Forbidden: ... is disallowed by policy` |
+| +303 s | Octavia worker | `WARNING ... Ports (<port>) still attached to compute <server> after 300 seconds`; the port still says it belongs to the server |
+| +304 s | Octavia worker | removes the security group, the VIP and the amphora server, and marks the load balancer `DELETED` (the rest takes 1 s) |
+
+Nova clears the port with its own Neutron account, the user `neutron` of the section `[neutron]` of `nova.conf`, not with the token of
+the caller. That user held `admin` in the project `service` but not the role `service`; `nova` and `octavia` held both. The role
+is given by the Keystone registration (`keystoneEntries`) since 2026-12-22, and a service registered before that has it only when its
+manifest is applied again. Neutron's default policy then refuses the update. The rule that failed was not identified (the message names five
+rules for the fields together); that the role was missing follows from the fix below. The checks that find it:
+
+    orphera apply manifests/prod_neutron_cluster.scala --check
+
+says `neutron does not hold the role service in project service` for the service that lacks the role, and a list of the roles of the
+users of the project `service` (as admin, with the SDK in the virtualenv) shows every service user with `admin,service`.
+
+The fix is to apply the manifest of the service again (`orphera apply manifests/prod_<service>_cluster.scala`). Roles are part of a
+token and nova-compute keeps its token until it expires, so restart `orphera-nova-compute` on each compute node (prod4) for the
+change to count at once. On 2026-12-27 `prod_neutron_cluster.scala` was applied and `nova-compute` on prod4 restarted; the same test,
+`test_load_balancer_delete_cascade`, then took 1 min 52 s instead of 6 min 54 s, the error was not logged again, and the whole suite of
+2026-12-29 had no failure. On 2026-12-29 the manifests of the eight other services that lacked the role (cinder, designate, glance,
+magnum, placement, rgw, skyline, trove) were applied too, and all eleven service users now hold `admin,service`. The plugin's
+`check_timeout` (120 s) was not raised: the delay was the fault.
+
+Two things to know when applying them again: `prod_rgw_cluster.scala` redeploys `rgw.prod` and `prod_skyline_cluster.scala` restarts
+Skyline on each node, both when the registration changes; and the S3 test at the end of the rgw manifest failed once with
+`SignatureDoesNotMatch` immediately after the redeploy and passed when the manifest was applied a second time.
 
 ## Not covered yet
 
