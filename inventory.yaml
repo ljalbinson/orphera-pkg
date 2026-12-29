@@ -325,6 +325,11 @@ nodes:
     vars:
       cluster_ip: "10.10.5.64"
 
+  - name: tst53
+    host: tst53.ljalbinson.com
+    vars:
+      cluster_ip: "10.10.5.65"
+
   - name: runner0
     host: runner0.ljalbinson.com
     vars:
@@ -334,6 +339,12 @@ nodes:
     host: runner1.ljalbinson.com
     vars:
       cluster_ip: "10.10.8.21"
+
+  - name: gs0
+    host: gs0.ljalbinson.com
+    never-reboot: true
+    vars:
+      cluster_ip: "192.168.1.12"
 
   - name: gs1
     host: gs1.ljalbinson.com
@@ -593,7 +604,7 @@ groups:
   - name: prod-capi
     members: [prod5]
   - name: hypervisors
-    members: [gs1, gs2, gs3, gs9, st0]
+    members: [gs0, gs1, gs2, gs3, gs9, st0]
   - name: dl380p
     members: [tst23]
   - name: all
