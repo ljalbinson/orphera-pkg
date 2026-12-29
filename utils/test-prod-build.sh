@@ -23,7 +23,7 @@ mkdir -p "$T/repo/utils" "$T/repo/config" "$T/repo/manifests" "$T/bin" "$T/state
 cp "$repo/utils/prod-build.sh" "$repo/utils/orphera-sources.sh" "$repo/utils/prod-site.sh" "$repo/utils/prod-site-check.sh" "$T/repo/utils/"
 cp "$repo/config/"prod*.yaml "$repo/config/prod-site.env" "$T/repo/config/"
 cp "$repo/inventory.yaml" "$T/repo/"
-for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-octavia-secrets.sh utils/prod-rgw-secrets.sh utils/prod-capi-kubeconfig.sh utils/prod-cloud-test.sh; do
+for s in manifests/mk-new-and-empty.sh utils/prod-keystone-secrets.sh utils/prod-designate-secrets.sh utils/prod-octavia-secrets.sh utils/prod-nova-ssh-secrets.sh utils/prod-rgw-secrets.sh utils/prod-capi-kubeconfig.sh utils/prod-cloud-test.sh; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$STATE/calls"\n%s\n' "$(basename "$s")" "${STUB_EXTRA:-}" > "$T/repo/$s"
   chmod +x "$T/repo/$s"
 done
@@ -182,6 +182,7 @@ calls | grep -qx "generate prod/trove/rabbit"; ok "the Trove secrets are made" $
 calls | grep -qx "prod-keystone-secrets"; ok "the Keystone key secrets are made" $?
 calls | grep -qx "generate prod/octavia/heartbeat-key"; ok "the Octavia secrets are made" $?
 calls | grep -qx "prod-octavia-secrets"; ok "the Octavia certificates are made" $?
+calls | grep -qx "prod-nova-ssh-secrets.sh "; ok "the compute nodes' SSH key pair is made" $?
 calls | grep -qx "generate prod/rgw/service"; ok "the RGW service password is made" $?
 calls | grep -qx "prod-rgw-secrets.sh "; ok "the object store's certificate is made" $?
 [ "$(calls | grep -nx 'prod-keystone-secrets' | cut -d: -f1)" -lt "$(calls | grep -nx 'prod-rgw-secrets.sh ' | cut -d: -f1)" ]; ok "the object store's certificate is made after the prod CA" $?
@@ -229,6 +230,12 @@ first=$(calls | sed -n 's#^apply manifests/\(.*\)\.scala$#\1#p' | head -1)
 fresh_state
 out=$(VIP_DOWN=1 build --yes --from messaging); rc=$?
 [ $rc -eq 1 ] && has "$out" "answers on port"; ok "a VIP port that does not answer stops the build" $? "$out"
+
+# a partial pair of nova SSH key secrets
+fresh_state prod/nova/ssh-key
+out=$(build --yes --only secrets); rc=$?
+[ $rc -eq 1 ] && has "$out" "only 1 of the 2 prod/nova SSH key secrets exist"; ok "a half pair of SSH key secrets stops the build" $? "$out"
+! calls | grep -qx "prod-nova-ssh-secrets.sh "; ok "and is not made again over the half that exists" $?
 
 # a partial pair of object store certificate secrets
 fresh_state prod/rgw/server-crt

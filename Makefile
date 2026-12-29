@@ -208,6 +208,7 @@ check-vm-scripts:
 # utils/prod-build.sh against a stand-in orphera: options, dry run, order of the manifests, VMs, secrets, resume.
 check-prod-build:
 	utils/test-prod-build.sh
+	utils/test-prod-nova-ssh-secrets.sh
 	python3 utils/test-tempest-manifests.py
 	python3 utils/test-etcd-timeouts.py
 	utils/test-tempest-utils.sh

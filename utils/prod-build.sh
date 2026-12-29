@@ -21,6 +21,7 @@
 #   secrets     every secret the manifests read that does not exist yet: random passwords, the Keystone CA,
 #               certificate and keys (utils/prod-keystone-secrets.sh), the Designate secrets
 #               (utils/prod-designate-secrets.sh), the Octavia certificate authorities (utils/prod-octavia-secrets.sh), the
+#               SSH key pair the compute nodes use for resize (utils/prod-nova-ssh-secrets.sh), the
 #               object store's certificate (utils/prod-rgw-secrets.sh) and the two cephx keys. A secret that exists
 #               is left alone
 #   ceph        the pools and users for Cinder and Glance on the Ceph cluster
@@ -275,7 +276,8 @@ step_secrets() {
   for k in ca-crt ca-key server-crt server-key fernet-key credential-key; do have "prod/keystone/$k" && kfound=$((kfound + 1)); done
   local dfound=0
   for k in db service rndc-key; do have "prod/designate/$k" && dfound=$((dfound + 1)); done
-  local ofound=0 rfound=0
+  local ofound=0 rfound=0 nfound=0
+  for k in ssh-key ssh-pub; do have "prod/nova/$k" && nfound=$((nfound + 1)); done
   for k in server-crt server-key; do have "prod/rgw/$k" && rfound=$((rfound + 1)); done
   for k in ca-passphrase server-ca-crt server-ca-key client-ca-crt client-ca-key client-pem; do have "prod/octavia/$k" && ofound=$((ofound + 1)); done
   if [ -n "$DRY" ]; then
@@ -283,6 +285,7 @@ step_secrets() {
     log "Keystone CA, certificate and keys: $kfound of 6 exist$([ "$kfound" -eq 0 ] && echo " (would run utils/prod-keystone-secrets.sh)")"
     log "Designate secrets: $dfound of 3 exist$([ "$dfound" -lt 3 ] && echo " (would run utils/prod-designate-secrets.sh)")"
     log "Octavia certificates: $ofound of 6 exist$([ "$ofound" -eq 0 ] && echo " (would run utils/prod-octavia-secrets.sh)")"
+    log "nova SSH key pair: $nfound of 2 exist$([ "$nfound" -eq 0 ] && echo " (would run utils/prod-nova-ssh-secrets.sh)")"
     log "object store certificate: $rfound of 2 exist$([ "$rfound" -eq 0 ] && echo " (would run utils/prod-rgw-secrets.sh)")"
     for k in cinder/ceph-key glance/ceph-key cinder/backup-ceph-key; do have "prod/$k" && log "prod/$k exists" || log "would make prod/$k"; done
     return 0
@@ -299,6 +302,11 @@ step_secrets() {
     die "only $ofound of the 6 prod/octavia certificate secrets exist: remove them all (orphera secrets rm prod/octavia/<name>) to make them again"
   fi
   utils/prod-designate-secrets.sh || die "utils/prod-designate-secrets.sh failed"
+  if [ "$nfound" -eq 0 ]; then
+    utils/prod-nova-ssh-secrets.sh || die "utils/prod-nova-ssh-secrets.sh failed"
+  elif [ "$nfound" -ne 2 ]; then
+    die "only $nfound of the 2 prod/nova SSH key secrets exist: remove it (orphera secrets rm prod/nova/<name>) to make the pair again"
+  fi
   # After the Keystone secrets: the object store's certificate is signed by the prod CA.
   if [ "$rfound" -eq 0 ]; then
     utils/prod-rgw-secrets.sh || die "utils/prod-rgw-secrets.sh failed"

@@ -30,6 +30,14 @@ import orphera.orchestrator.conf.*
 //     secret's UUID is the rbd_secret_uuid of prod_cinder_cluster.scala (keep the two in step). Cinder
 //     hands QEMU the monitors and the user name when a volume is attached, so no ceph.conf is needed here.
 //   - No metadata agent: nova.conf forces a config drive.
+//   - Resize and cold migration need SSH between the compute nodes. The instances' disks are files in
+//     /var/lib/nova/instances, and to move a server Nova copies them to the other node: nova-compute (as the
+//     nova user in its container) runs `ssh <the other node's IP> mkdir -p ...` and `scp`. Each node therefore
+//     holds one shared key pair (utils/prod-nova-ssh-secrets.sh makes it: prod/nova/ssh-key and
+//     prod/nova/ssh-pub): the private key and an ssh config in /var/lib/nova/.ssh, which the container sees as
+//     the nova user's home, and the public key in the authorized_keys of the host account nova-kolla (the same
+//     uid, 42436) with its home there, a /bin/sh shell, and the options from=<the compute nodes' addresses>
+//     and `restrict` (no pty, no forwarding). A resize onto the same node does not use SSH.
 //
 // Check it with (on a compute node, as root; both are run for this node by the last step of the
 // description, which waits up to three minutes):
@@ -111,6 +119,26 @@ object prod_nova_compute extends OrpheraApply:
     )
     Secret(text)
 
+  // The key pair of utils/prod-nova-ssh-secrets.sh. A name that was never stored would be made up as a random
+  // password by the store, so what comes back is checked.
+  private val sshAccount = "nova-kolla"
+  private val sshDir = s"$novaStateDir/.ssh"
+  private val sshKey: Secret =
+    val text = Secrets.get("prod/nova/ssh-key").replace("\\n", "\n")
+    require(
+      text.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----") &&
+        text.endsWith("\n"),
+      "secret prod/nova/ssh-key is not an SSH private key: run utils/prod-nova-ssh-secrets.sh first"
+    )
+    Secret(text)
+  private val sshPub: String =
+    val text = Secrets.get("prod/nova/ssh-pub").trim
+    require(
+      text.startsWith("ssh-ed25519 ") && !text.contains("\n"),
+      "secret prod/nova/ssh-pub is not an SSH public key: run utils/prod-nova-ssh-secrets.sh first"
+    )
+    text
+
   // nova-compute runs privileged in the host's process table with the libvirt and Open vSwitch sockets,
   // the kernel modules and /dev (the guest consoles are ptys that Nova must see). It wants libvirtd.
   private val novaCompute = Container(
@@ -179,7 +207,8 @@ object prod_nova_compute extends OrpheraApply:
       "libvirt-clients",
       "qemu-system-x86",
       "qemu-block-extra",
-      "qemu-utils"
+      "qemu-utils",
+      "openssh-server"
     )
 
   // Hardware virtualization must be visible in the VM. The command only runs (and fails) when /dev/kvm is
@@ -366,6 +395,8 @@ object prod_nova_compute extends OrpheraApply:
     s"""podman run --rm --entrypoint sh $computeImage -c 'command -v nova-compute >/dev/null && test -f /etc/nova/rootwrap.conf'"""
   private val isoToolOk =
     s"""podman run --rm --entrypoint sh $computeImage -c 'command -v genisoimage >/dev/null || command -v mkisofs >/dev/null'"""
+  private val sshImageOk =
+    s"""podman run --rm --entrypoint sh $computeImage -c 'command -v ssh >/dev/null && command -v scp >/dev/null && [ "$$(getent passwd nova | cut -d: -f6)" = $novaStateDir ]'"""
   private val ovsRootwrapOk =
     s"""podman run --rm --entrypoint sh $ovsAgentImage -c 'test -f /etc/neutron/rootwrap.conf'"""
   private def failWith(message: String): String =
@@ -442,11 +473,14 @@ object prod_nova_compute extends OrpheraApply:
     // libvirtd looks the caller's uid up to build its identity. The socket's mode is set in a drop-in for
     // libvirtd.socket (Ubuntu's systemd creates the socket), and polkit is off (auth_unix_rw/ro = "none").
     val kollaGroup = group("nova-kolla", gid = 42436, system = true)
+    // Its home is the nova user's home in the container, and it has a shell, so that the other compute node's
+    // `ssh ... mkdir` and `scp` can log in as it (see the SSH resources below); the account has no password.
     val kollaUser = user(
-      "nova-kolla",
+      sshAccount,
       uid = 42436,
       group = "nova-kolla",
-      shell = "/usr/sbin/nologin",
+      home = novaStateDir,
+      shell = "/bin/sh",
       system = true
     ).after(kollaGroup)
     val socketDir = directory(
@@ -647,6 +681,58 @@ object prod_nova_compute extends OrpheraApply:
     val novaResources =
       List(novaDirRes, novaConfFile, novaCa, novaJson, novaUnitFile)
 
+    // ---- SSH between the compute nodes (resize and cold migration) ----
+    // The container sees /var/lib/nova as the nova user's home, so ~/.ssh there is the client's; on the host the
+    // same directory is the home of nova-kolla, whose authorized_keys the other node's nova logs in with. sshd
+    // wants the files owned by the account (uid 42436 either way) and not readable by others.
+    val computeIps = members.map(_._2)
+    val peers = computeIps.filter(_ != ip)
+    val authorizedLine =
+      s"""from="${computeIps.mkString(",")}",restrict $sshPub"""
+    val sshConfigText =
+      s"""Host ${computeIps.mkString(" ")}
+         |    User $sshAccount
+         |    IdentityFile $sshDir/id_ed25519
+         |    IdentitiesOnly yes
+         |    BatchMode yes
+         |    StrictHostKeyChecking accept-new
+         |    ConnectTimeout 10
+         |""".stripMargin
+    val sshHome = directory(
+      sshDir,
+      mode = "0700",
+      owner = sshAccount,
+      group = sshAccount
+    ).after(novaState, kollaUser)
+    val sshPrivate = secretFile(
+      s"$sshDir/id_ed25519",
+      sshKey,
+      mode = "0600",
+      owner = sshAccount,
+      group = sshAccount
+    ).after(sshHome)
+    val sshAuthorized = secretFile(
+      s"$sshDir/authorized_keys",
+      Secret(authorizedLine + "\n"),
+      mode = "0600",
+      owner = sshAccount,
+      group = sshAccount
+    ).after((sshHome :: tools)*)
+    val sshConfig = file(
+      s"$sshDir/config",
+      sshConfigText,
+      mode = "0600",
+      owner = sshAccount,
+      group = sshAccount
+    ).after(sshHome)
+    val sshImage = command(
+      s"$computeImage has ssh and scp, and the nova user's home is $novaStateDir",
+      failWith(
+        s"ssh or scp is missing in $computeImage, or its nova user's home is not $novaStateDir: resize between compute nodes needs both - see prod_nova_compute.scala"
+      ),
+      unless = sshImageOk
+    ).after(pulled)
+
     val helperFile = secretFile(
       helperPath,
       Secret(helper), // it holds the admin password
@@ -669,6 +755,19 @@ object prod_nova_compute extends OrpheraApply:
           novaUnitFile
         ))*
     )
+
+    // What this node can check alone (the other node may not have been applied yet): the nova user in the
+    // container can read its key, and the ssh config names the account for the other nodes. The login itself is
+    // tried by hand, from each node to the other (docs/PROD-CLOUD.md).
+    val sshReady = command(
+      "the nova user in the nova-compute container can use its SSH key and config",
+      failWith(
+        s"the nova user in the nova-compute container cannot read $sshDir/id_ed25519 or its ssh config does not name the account $sshAccount for ${peers.mkString(", ")}: resize between compute nodes needs both"
+      ),
+      unless =
+        s"""podman exec --user nova ${novaCompute.name.value} sh -c 'ssh-keygen -y -f $sshDir/id_ed25519 >/dev/null && ssh -G ${peers.headOption.getOrElse(ip)} | grep -qx "user $sshAccount"'""",
+      timeout = 60
+    ).after(sshPrivate, sshConfig, novaRunning)
 
     val reporting = command(
       "nova-compute and the OVS agent report in",
@@ -704,6 +803,12 @@ object prod_nova_compute extends OrpheraApply:
       isoTool,
       ovsImage
     ) ++ ovsResources ++ novaResources ++ List(
+      sshHome,
+      sshPrivate,
+      sshAuthorized,
+      sshConfig,
+      sshImage,
+      sshReady,
       helperFile,
       ovsRunning,
       novaRunning,
