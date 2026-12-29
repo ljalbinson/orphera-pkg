@@ -7,12 +7,14 @@
 # Usage:  utils/tempest-start.sh [--verb VERB] [--yes] [--log NAME] [--skip-check]
 #
 #   --verb VERB   what to run: full (the default: concurrency 1, the API tests of compute, image, network and
-#                 volume, about an hour), designate (the Designate plugin's API tests, about 30 minutes) or octavia
-#                 (the Octavia plugin's API tests: every load balancer is an amphora that has to boot, several hours)
+#                 volume, about an hour), designate (the Designate plugin's API tests, about 30 minutes), octavia
+#                 (the Octavia plugin's API tests: every load balancer is an amphora that has to boot, several hours) or
+#                 trove (the Trove plugin's MySQL scenario tests: every test class makes a database instance, a guest
+#                 that has to boot and pull the database image)
 #   --yes         do not ask before starting (a run makes load: servers, volumes, networks and load balancers are
 #                 created and deleted)
 #   --log NAME    the log file in /var/lib/orphera-tempest (default: the next free one: full.log, full2.log, ... or
-#                 octavia.log, octavia2.log, ...). The log is opened in append mode, so an existing name is refused:
+#                 octavia.log, trove.log, ...). The log is opened in append mode, so an existing name is refused:
 #                 the Totals of an earlier run would stay in it
 #   --skip-check  do not run utils/tempest-check.sh first
 #
@@ -36,9 +38,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-case "$VERB" in full|designate|octavia) : ;; *) die "--verb is full, designate or octavia, not '$VERB'" ;; esac
+case "$VERB" in full|designate|octavia|trove) : ;; *) die "--verb is full, designate, octavia or trove, not '$VERB'" ;; esac
 case "$VERB" in
   octavia) LOAD="several hours of load: every load balancer is an amphora that has to boot" ;;
+  trove) LOAD="every test class makes a database instance, which has to boot: up to an hour of load" ;;
   designate) LOAD="about 30 minutes of load" ;;
   *) LOAD="about an hour of load" ;;
 esac
@@ -66,7 +69,7 @@ fi
 
 # on prod0: pick the log, refuse a running unit and an existing log, leave the start time, start the unit
 REMOTE="STATE='$STATE'; SBIN='$SBIN'; WANT='$LOG'; VERB='$VERB'
-for u in full rerun designate octavia; do
+for u in full rerun designate octavia trove; do
   if systemctl is-active --quiet orphera-tempest-\$u; then echo \"START-REFUSED orphera-tempest-\$u is already running\"; exit 1; fi
 done
 cd \"\$STATE\" || { echo \"START-REFUSED no \$STATE\"; exit 1; }

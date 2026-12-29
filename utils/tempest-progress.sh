@@ -5,11 +5,11 @@
 #
 # Usage:  utils/tempest-progress.sh [--verb VERB] [--log NAME] [--expected N]
 #
-#   --verb VERB   which run: full (the default), designate or octavia: the unit orphera-tempest-VERB and the logs
+#   --verb VERB   which run: full (the default), designate, octavia or trove: the unit orphera-tempest-VERB and the logs
 #                 VERB.log, VERB2.log, ...
 #   --log NAME    the log to read (default: the newest of the verb's logs)
 #   --expected N  how many tests the run has, for the percentage (default: full 764, the last full run; designate 283,
-#                 the last run; octavia 600, the plugin's count, which is not exact)
+#                 the last run; octavia 590, the last run; trove 21, the tests the verb lists)
 #
 # While the run is going it prints: the unit's state, the log and how long it has run, the tests done so far
 # (passed, skipped, failed) with a rough percentage and time left, the failed tests so far, and the last line of the log.
@@ -35,9 +35,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$LOG" in "") : ;; *[!A-Za-z0-9._-]*|.*|*/*) die "'$LOG' is not a plain file name" ;; esac
-case "$VERB" in full|designate|octavia) : ;; *) die "--verb is full, designate or octavia, not '$VERB'" ;; esac
+case "$VERB" in full|designate|octavia|trove) : ;; *) die "--verb is full, designate, octavia or trove, not '$VERB'" ;; esac
 if [ -z "$EXPECTED" ]; then
-  case "$VERB" in designate) EXPECTED=283 ;; octavia) EXPECTED=600 ;; *) EXPECTED=764 ;; esac
+  case "$VERB" in designate) EXPECTED=283 ;; octavia) EXPECTED=590 ;; trove) EXPECTED=21 ;; *) EXPECTED=764 ;; esac
 fi
 case "$EXPECTED" in *[!0-9]*) die "--expected needs a number" ;; esac
 

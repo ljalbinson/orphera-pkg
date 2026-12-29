@@ -34,12 +34,20 @@ import orphera.orchestrator.*
 //     [dns] section in tempest.conf: the three BIND9 servers (the control nodes, port 53) it asks to see a change go live
 //   - the Octavia plugin (octavia-tempest-plugin 3.0.0, the 2025.1 release) in the same virtualenv, with
 //     `load_balancer = true` and a [load_balancer] section in tempest.conf (no IPv6 tests: the cloud has none)
+//   - the Trove plugin (trove-tempest-plugin 2.5.0, the 2025.1 release) in the same virtualenv, with `trove = true` and a
+//     [database] section in tempest.conf: the datastore mysql at the version of prod_trove_datastore.scala (TROVE_MYSQL_VERSION,
+//     default 8.0.29), the flavor orphera-trove for the guests (made by prod_trove_guest_image.scala), a second flavor
+//     orphera-trove-resize (2 vCPUs, 3 GB; made here) for the resize test, and the network tempest-net of the project tempest,
+//     which has a router to the provider network, for the instances' own port (Trove gives each a floating IP from it).
+//     `orphera-tempest trove [part of a test name]` runs the plugin's MySQL scenario classes (basic, actions, update access)
+//     with workspace/etc-admin (the plugin's classes ask for the admin account too). The backup, Cinder backup and replication
+//     classes are not run: prod Trove has neither backups to Swift nor replication yet (prod_trove_cluster.scala).
 //
 // A second run changes nothing. The script holds no password; they are in /etc/orphera-tempest/env (0600, root): the
 // admin password (secret prod/keystone/admin) and the tempest user's (prod/tempest/password).
 //
 // Not done here: validation over SSH (run_validation is false: it needs floating addresses reachable from prod0), the
-// Magnum and Trove plugins, the Octavia scenario tests (they need validation over SSH and a test web server on the
+// Magnum plugin, the Trove backup and replication tests, the Octavia scenario tests (they need validation over SSH and a test web server on the
 // member servers), a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
 // the fixtures script was run against a stand-in for the openstack client only.
 object prod_tempest_install extends OrpheraApply:
@@ -86,6 +94,15 @@ object prod_tempest_install extends OrpheraApply:
   private val designatePluginVersion = "0.25.0" // the release of 2025.1 (Epoxy)
   private val octaviaPluginVersion =
     "3.0.0" // the release of 2025.1 (Epoxy), 2025-03-25
+  private val trovePluginVersion =
+    "2.5.0" // the release of 2025.1 (Epoxy), 2025-03-21
+  // The MySQL version of the datastore (prod_trove_datastore.scala reads the same variable): the plugin makes its instances
+  // from the default version it is told, which has to be one the datastore has.
+  private val troveMysqlVersion = sys.env
+    .get("TROVE_MYSQL_VERSION")
+    .map(_.trim)
+    .filter(_.nonEmpty)
+    .getOrElse("8.0.29")
   private val fixturesPath = "/usr/local/sbin/orphera-tempest-fixtures"
   private val wrapperPath = "/usr/local/sbin/orphera-tempest"
 
@@ -102,6 +119,7 @@ object prod_tempest_install extends OrpheraApply:
       s"OS_CACERT=$caPath",
       s"TEMPEST_PASSWORD=${tempestPassword.reveal}",
       s"TEMPEST_DNS_NAMESERVERS=${ProdSite.dnsNameservers.mkString(",")}",
+      s"TEMPEST_TROVE_MYSQL_VERSION=$troveMysqlVersion",
       ""
     ).mkString("\n")
 
@@ -147,6 +165,11 @@ DIRS = [(CONF_DIR, ''), (ADMIN_DIR, 'etc-admin/'), (OCTAVIA_DIR, 'etc-octavia/')
 # the shared-zone tests need `demo` in another one. An account given by project id, not by name, has no project scope for
 # Tempest, so it matches only the request that asks for the role alone: tempest-alt and tempest-demo are named by id in
 # ETC_ADMIN, and the project member is then always tempest-member, and `demo` always tempest-demo.
+# What the Trove plugin's classes use: the flavor Trove boots its guests with (orphera-trove, made by prod_trove_guest_image.scala:
+# it is only named in tempest.conf) and a larger one for the resize test, made here: (id, name, vcpus, RAM in MB, disk in GB).
+# The disk is the same, so the guest's volume and root disk are not asked to grow.
+TROVE_FLAVOR = 'orphera-trove'
+TROVE_RESIZE = ('orphera-trove-resize', 'tempest.trove-resize', 2, 3072, 10)
 EXTERNAL = 'provider'
 NET, SUBNET, ROUTER = 'tempest-net', 'tempest-subnet', 'tempest-router'
 CIDR = '10.99.0.0/24'
@@ -247,6 +270,7 @@ def gather():
     # the id of the project of tempest-demo, which etc-admin/accounts.yaml names by id (see render)
     s['demo_project_id'] = osc('project', 'show', DEMO_PROJECT, '-f', 'json')['id']
     s['flavors'] = {n: flavor(n) for n, _, _ in FLAVORS}
+    s['trove_resize'] = flavor(TROVE_RESIZE[1])
     s['images'] = {n: image(n) for n in IMAGES}
     return s
 
@@ -275,6 +299,8 @@ def router_gateway(r):
 def missing(s):
     # What is not as wanted, by name; empty when everything is there.
     out = ['flavor ' + n for n, v in s['flavors'].items() if v is None]
+    if s['trove_resize'] is None:
+        out.append('flavor ' + TROVE_RESIZE[1])
     out += ['image ' + n for n, v in s['images'].items() if v is None]
     for p, r in s['projects'].items():
         out += ['%s: quota %s is %s' % (p, k, r['quotas'].get(k)) for k, v in QUOTAS.items() if r['quotas'].get(k) != v]
@@ -302,7 +328,7 @@ def render(s, conf_dir=CONF_DIR):
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
-        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', '',
+        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', 'trove = true', '',
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
@@ -317,6 +343,15 @@ def render(s, conf_dir=CONF_DIR):
         # Designate plugin: the servers it asks for the zones and records it made (without them its tests that look
         # at the name servers are skipped).
         lines += ['[dns]', 'nameservers = %s' % ENV['TEMPEST_DNS_NAMESERVERS'], '']
+    if ENV.get('TEMPEST_TROVE_MYSQL_VERSION'):
+        # Trove plugin: the one datastore prod has, its default version, the flavors of the guest and of the resize test,
+        # and the project's own network (it has a router to the provider network: Trove gives an instance with public
+        # access a floating IP from there). The Cinder type for the instances' volumes is the one every Cinder has;
+        # no Swift account is removed after a test (the classes that use Swift are not run).
+        lines += ['[database]', 'enabled_datastores = mysql',
+                  'default_datastore_versions = mysql:%s' % ENV['TEMPEST_TROVE_MYSQL_VERSION'],
+                  'flavor_id = %s' % TROVE_FLAVOR, 'resize_flavor_id = %s' % TROVE_RESIZE[0],
+                  'volume_type = __DEFAULT__', 'shared_network = %s' % NET, 'remove_swift_account = false', '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
     rows = []
@@ -404,6 +439,10 @@ def ensure():
         if s['flavors'][name] is None:
             osc('flavor', 'create', '--vcpus', '1', '--ram', str(ram), '--disk', str(disk), '--public', name, '-f', 'json')
             changed.append('flavor ' + name)
+    if s['trove_resize'] is None:
+        fid, fname, cpus, ram, disk = TROVE_RESIZE
+        osc('flavor', 'create', '--id', fid, '--vcpus', str(cpus), '--ram', str(ram), '--disk', str(disk), '--public', fname, '-f', 'json')
+        changed.append('flavor ' + fname)
     no_images = [n for n in IMAGES if s['images'][n] is None]
     if no_images:
         path = download_cirros()
@@ -475,7 +514,7 @@ if __name__ == '__main__':
        |  printf '[DEFAULT]\\ntest_path=%s/tempest/test_discover\\ntop_dir=%s\\n' "$$top" "$$top" > .stestr.conf
        |fi
        |case "$$1" in
-       |  smoke) shift; set -- run --smoke --exclude-regex '^(designate|octavia)_tempest_plugin\\.' --concurrency 1 "$$@" ;;
+       |  smoke) shift; set -- run --smoke --exclude-regex '^(designate|octavia|trove)_tempest_plugin\\.' --concurrency 1 "$$@" ;;
        |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
        |  designate) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
@@ -483,6 +522,10 @@ if __name__ == '__main__':
        |    re='^octavia_tempest_plugin\\.tests\\.api\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
+       |  trove) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
+       |    re='^trove_tempest_plugin\\.tests\\.scenario\\.'
+       |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
+       |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
@@ -559,6 +602,14 @@ if __name__ == '__main__':
       timeout = 600
     ).after(designatePlugin)
 
+    val trovePlugin = command(
+      s"the Trove tempest plugin $trovePluginVersion is installed in $venv",
+      s"$venv/bin/pip install --disable-pip-version-check -c $constraints trove-tempest-plugin==$trovePluginVersion",
+      unless =
+        s"$venv/bin/pip show trove-tempest-plugin 2>/dev/null | grep -q '^Version: $trovePluginVersion$$'",
+      timeout = 600
+    ).after(octaviaPlugin)
+
     val fixturesFile = file(
       fixturesPath,
       fixturesPython,
@@ -582,6 +633,7 @@ if __name__ == '__main__':
       installed,
       designatePlugin,
       octaviaPlugin,
+      trovePlugin,
       fixturesFile,
       env,
       ca,
@@ -604,6 +656,7 @@ if __name__ == '__main__':
       installed,
       designatePlugin,
       octaviaPlugin,
+      trovePlugin,
       fixturesFile,
       wrapper,
       fixtures

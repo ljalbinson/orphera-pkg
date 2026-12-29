@@ -353,6 +353,33 @@ conf = open(T + "/var/workspace/etc/tempest.conf").read()
 check("with it, tempest.conf has [dns] nameservers, and check says yes",
       c == 0 and "[dns]\nnameservers = 10.10.1.20:53,10.10.1.21:53,10.10.1.22:53\n" in conf and fix("check")[0] == 0, o + e + conf)
 
+# the Trove plugin: `trove = true` always, the [database] section only with the datastore version, and a flavor for the resize test
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("without TEMPEST_TROVE_MYSQL_VERSION tempest.conf has trove = true and no [database] section",
+      "trove = true" in conf and "[database]" not in conf, conf)
+with open(T + "/env", "a") as f:
+    f.write("TEMPEST_TROVE_MYSQL_VERSION=8.0.29\n")
+c, o, e = fix("ensure")
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+want_db = ("[database]\nenabled_datastores = mysql\ndefault_datastore_versions = mysql:8.0.29\nflavor_id = orphera-trove\n"
+           "resize_flavor_id = orphera-trove-resize\nvolume_type = __DEFAULT__\nshared_network = tempest-net\nremove_swift_account = false\n")
+check("with it, tempest.conf has the [database] section of the plugin, and check says yes",
+      c == 0 and want_db in conf and fix("check")[0] == 0, o + e + conf)
+check("the other directories have the same [database] section",
+      all(want_db in open(T + "/var/workspace/" + d + "/tempest.conf").read() for d in ("etc-admin", "etc-octavia")))
+check("the flavor for the resize test exists once the fixtures are ensured",
+      state()["flavor"].count("tempest.trove-resize") == 1, state()["flavor"])
+st = state()
+st["flavor"].remove("tempest.trove-resize")
+json.dump(st, open(T + "/state.json", "w"))
+check("with that flavor missing, check says no", fix("check")[0] == 1)
+open(T + "/log", "w").close()
+c, o, e = fix("ensure")
+log = open(T + "/log").read()
+check("ensure then makes that flavor and nothing else",
+      c == 0 and "flavor tempest.trove-resize" in o and log.count(" create ") == 1
+      and "flavor create --id orphera-trove-resize --vcpus 2 --ram 3072 --disk 10 --public tempest.trove-resize -f json" in log, o + e + log)
+
 # a project that does not exist: the failure is provoked, captured and asserted
 fresh(["tempest"])
 for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempest.conf"):
@@ -385,9 +412,10 @@ def wrapper(*args):
 
 c, d, a = wrapper("smoke")
 check("smoke runs the smoke tests of Tempest itself, not those of the plugins (which ask for accounts etc does not have)",
-      c == 0 and d == ws + "/etc" and a == ["run", "--smoke", "--exclude-regex", r"^(designate|octavia)_tempest_plugin\.", "--concurrency", "1"], (d, a))
+      c == 0 and d == ws + "/etc" and a == ["run", "--smoke", "--exclude-regex", r"^(designate|octavia|trove)_tempest_plugin\.", "--concurrency", "1"], (d, a))
 check("the exclusion matches the plugins' tests and not Tempest's",
       re.search(a[3], "octavia_tempest_plugin.tests.scenario.v2.test_traffic_ops.X.test[smoke]") and re.search(a[3], "designate_tempest_plugin.tests.api.v2.t")
+      and re.search(a[3], "trove_tempest_plugin.tests.scenario.test_instance_basic.TestInstanceBasicMySQL.test_database_access")
       and not re.search(a[3], "tempest.api.compute.servers.test_x.X.test[id-1,smoke]"), a)
 c, d, a = wrapper("designate")
 check("designate uses etc-admin and the Designate API tests", d == ws + "/etc-admin" and a[-2:] == ["--regex", r"^designate_tempest_plugin\.tests\.api\."], (d, a))
@@ -400,6 +428,30 @@ check("octavia with a word narrows the tests to those whose name contains it",
 c, d, a = wrapper("octavia", "--subunit")
 check("octavia with an option and no word keeps all the tests and passes the option on",
       a == ["run", "--concurrency", "1", "--regex", r"^octavia_tempest_plugin\.tests\.api\.", "--subunit"], a)
+c, d, a = wrapper("trove")
+check("trove uses etc-admin (the classes ask for the admin account), one test at a time, the plugin's scenario tests without "
+      "backup, Cinder backup and replication",
+      d == ws + "/etc-admin" and a[:5] == ["run", "--concurrency", "1", "--regex", r"^trove_tempest_plugin\.tests\.scenario\."]
+      and a[5] == "--exclude-regex" and len(a) == 7, (d, a))
+ex = a[6]
+ids = {"backup": "trove_tempest_plugin.tests.scenario.test_backup.TestBackupMySQL.test_backup_full",
+       "backup (incremental, PostgreSQL)": "trove_tempest_plugin.tests.scenario.test_backup.TestBackupPostgreSQL.test_backup_incremental",
+       "cinder backup": "trove_tempest_plugin.tests.scenario.test_cinder_backup.TestCinderBakcupMySQL.test_backup_cinder",
+       "replication": "trove_tempest_plugin.tests.scenario.test_replication.TestReplicationMySQL.test_replication"}
+kept = {"basic": "trove_tempest_plugin.tests.scenario.test_instance_basic.TestInstanceBasicMySQL.test_configuration",
+        "actions": "trove_tempest_plugin.tests.scenario.test_instance_actions.TestInstanceActionsMySQL.test_resize",
+        "update access": "trove_tempest_plugin.tests.scenario.test_instance_update_access.TestInstanceUpdateAccessMySQL.test_instance_update_access"}
+check("the exclusion matches the backup, Cinder backup and replication tests", all(re.search(ex, v) for v in ids.values()),
+      [k for k, v in ids.items() if not re.search(ex, v)])
+check("and none of the basic, actions and update access tests", not any(re.search(ex, v) for v in kept.values()),
+      [k for k, v in kept.items() if re.search(ex, v)])
+check("every test it runs is under the regex", all(re.search(a[4], v) for v in kept.values()))
+c, d, a = wrapper("trove", "test_resize")
+check("trove with a word narrows the tests to those whose name contains it, and keeps the exclusion",
+      d == ws + "/etc-admin" and a[3:5] == ["--regex", r"^trove_tempest_plugin\.tests\.scenario\..*test_resize"] and "--exclude-regex" in a, (d, a))
+c, d, a = wrapper("trove", "--subunit")
+check("trove with an option and no word keeps all the tests and passes the option on",
+      a[3:5] == ["--regex", r"^trove_tempest_plugin\.tests\.scenario\."] and a[-1] == "--subunit", a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)

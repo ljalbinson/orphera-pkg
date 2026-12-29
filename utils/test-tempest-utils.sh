@@ -208,7 +208,7 @@ out=$(prog --log ../x); rc=$?
 [ $rc -eq 2 ] && [[ $out == *"not a plain file name"* ]]; ok "a path as --log is refused" $? "$out"
 out=$("$repo/utils/tempest-progress.sh" --help); [[ $out == *"Usage:"* && $out != *"set -uo"* ]]; ok "--help prints the header" $? "$out"
 
-echo "the verbs (octavia, designate)"
+echo "the verbs (octavia, designate, trove)"
 mk; rm -f "$SDRUN_LOG" "$T"/state/*.log "$T"/state/*.started
 : > "$T/state/full9.log"
 out=$(start --verb octavia --yes); rc=$?
@@ -219,14 +219,20 @@ rm -f "$SDRUN_LOG"; out=$(start --verb octavia --yes); rc=$?
 [ $rc -eq 0 ] && [[ $out == *"octavia2.log"* ]]; ok "octavia: the next log is octavia2.log" $? "$out"
 rm -f "$SDRUN_LOG"; out=$(start --verb designate --yes); rc=$?
 [ $rc -eq 0 ] && [[ $out == *"designate.log"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-designate "* && $(cat "$SDRUN_LOG") == *"orphera-tempest designate" ]]; ok "designate: its own log and unit" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(start --verb trove --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"log $T/state/trove.log"* && $out == *"database instance"* && $out == *"tempest-progress.sh --verb trove"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-trove --collect"* && $(cat "$SDRUN_LOG") == *"orphera-tempest trove" ]]; ok "trove: its own log and unit, and it says how to look at it" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-trove start --verb octavia --yes --skip-check); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"orphera-tempest-trove is already running"* ]] && [ ! -e "$SDRUN_LOG" ]; ok "a running trove run blocks the octavia run (they share the accounts)" $? "$out"
+out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-trove check); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"orphera-tempest-trove is active"* ]]; ok "tempest-check.sh sees a running trove run" $? "$out"
 rm -f "$SDRUN_LOG"; out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-full start --verb octavia --yes --skip-check); rc=$?
 [ $rc -eq 1 ] && [[ $out == *"orphera-tempest-full is already running"* ]] && [ ! -e "$SDRUN_LOG" ]; ok "a running full run blocks the octavia run (they share the accounts)" $? "$out"
 out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia check); rc=$?
 [ $rc -eq 1 ] && [[ $out == *"orphera-tempest-octavia is active"* ]]; ok "tempest-check.sh sees a running octavia run" $? "$out"
 out=$(start --verb magnum --yes); rc=$?
-[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate or octavia"* ]]; ok "start: another verb is refused" $? "$out"
+[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate, octavia or trove"* ]]; ok "start: another verb is refused" $? "$out"
 out=$(prog --verb magnum); rc=$?
-[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate or octavia"* ]]; ok "progress: another verb is refused" $? "$out"
+[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate, octavia or trove"* ]]; ok "progress: another verb is refused" $? "$out"
 rm -f "$T"/state/*.log "$T"/state/*.started
 : > "$T/state/full9.log"
 out=$(prog --verb octavia); rc=$?
@@ -238,9 +244,16 @@ cat > "$T/state/octavia2.log" <<'LOG'
 LOG
 echo $(( $(date +%s) - 600 )) > "$T/state/octavia2.log.started"
 out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia prog --verb octavia); rc=$?
-[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"octavia2.log"* && $out == *"tests: 3 of about 600 (0%): 2 passed, 1 skipped, 0 failed"* ]]; ok "progress octavia: reads its newest log and its unit, expects 600 tests by default" $? "$out"
+[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"octavia2.log"* && $out == *"tests: 3 of about 590 (0%): 2 passed, 1 skipped, 0 failed"* ]]; ok "progress octavia: reads its newest log and its unit, expects 590 tests by default" $? "$out"
 out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-full prog --verb octavia); rc=$?
 [[ $out == *"not running"* ]]; ok "progress octavia: a running full unit is not the octavia run" $? "$out"
+cat > "$T/state/trove.log" <<'LOG'
+{0} trove_tempest_plugin.tests.scenario.test_instance_basic.TestInstanceBasicMySQL.test_database_access [96.4s] ... ok
+{0} setUpClass (trove_tempest_plugin.tests.scenario.test_instance_basic.TestInstanceBasicMariaDB) ... SKIPPED: Datastore mariadb is not enabled.
+LOG
+echo $(( $(date +%s) - 300 )) > "$T/state/trove.log.started"
+out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-trove prog --verb trove); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"trove.log"* && $out == *"tests: 2 of about 21 (9%): 1 passed, 1 skipped, 0 failed"* ]]; ok "progress trove: reads its log and its unit, expects 21 tests by default" $? "$out"
 
 if [ "$fails" -eq 0 ]; then echo "test-tempest-utils: all $passes checks passed"; else echo "test-tempest-utils: $fails of $((passes + fails)) checks FAILED"; fi
 [ "$fails" -eq 0 ]

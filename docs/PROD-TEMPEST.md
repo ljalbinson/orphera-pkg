@@ -463,10 +463,57 @@ Two things to know when applying them again: `prod_rgw_cluster.scala` redeploys 
 Skyline on each node, both when the registration changes; and the S3 test at the end of the rgw manifest failed once with
 `SignatureDoesNotMatch` immediately after the redeploy and passed when the manifest was applied a second time.
 
+## The Trove plugin
+
+`trove-tempest-plugin` 2.5.0 (the release for 2025.1, 2025-03-21) is installed in the same virtualenv. `tempest.conf` has
+`[service_available] trove = true` and a `[database]` section (written when `/etc/orphera-tempest/env` has
+`TEMPEST_TROVE_MYSQL_VERSION`, which `prod_tempest_install.scala` writes):
+
+| Setting | Value | Why |
+|---|---|---|
+| `enabled_datastores` | `mysql` | the one datastore prod has; the plugin's MariaDB and PostgreSQL classes skip themselves (`Datastore ... is not enabled`) |
+| `default_datastore_versions` | `mysql:8.0.29` | the version `prod_trove_datastore.scala` registers; both read `TROVE_MYSQL_VERSION`, so set it the same for both manifests |
+| `flavor_id` | `orphera-trove` | the guests' flavor (1 vCPU, 2 GB, 10 GB), made by `prod_trove_guest_image.scala` |
+| `resize_flavor_id` | `orphera-trove-resize` | a second flavor for the resize test (2 vCPUs, 3 GB, the same disk), made by the fixtures script (named `tempest.trove-resize`) |
+| `volume_type` | `__DEFAULT__` | the volume type every Cinder has |
+| `shared_network` | `tempest-net` | the network of the project `tempest`, which has a router to the provider network; without it the plugin makes a network and a router for every class |
+| `remove_swift_account` | `false` | no Swift account is removed after a test: the classes that use Swift are not run |
+
+    orphera run --nodes prod0 --timeout 3000 -- /usr/local/sbin/orphera-tempest trove test_user_database
+
+runs the plugin's scenario tests (`trove_tempest_plugin.tests.scenario`), one at a time, with `workspace/etc-admin` (the classes
+ask for the admin account as well as the primary user): the three MySQL classes `TestInstanceBasicMySQL` (database access, users
+and databases, configuration groups), `TestInstanceActionsMySQL` (resize; the upgrade and rebuild tests skip themselves unless the
+plugin is given an older datastore version and a new guest image, which it is not) and `TestInstanceUpdateAccessMySQL` (public
+access off and on). The word after `trove` keeps only the tests whose names contain it. The whole verb lists 21 tests, most of
+them skipped (the MariaDB and PostgreSQL classes); run it detached, as the Octavia suite:
+
+    utils/tempest-check.sh
+    utils/tempest-start.sh --verb trove
+    utils/tempest-progress.sh --verb trove
+
+**What a class does.** Every class makes one database instance through the Trove API as the user `tempest`, on `tempest-net`
+with public access, waits for it to be `ACTIVE` and `HEALTHY` (up to `database_build_timeout`, 30 minutes; the guest boots, pulls
+the MySQL image from Docker Hub and starts it), and its tests then log in to the database at the instance's address with SQL
+from prod0. Trove makes the guest in the project `service`, on the management network, and gives the instance's own port on
+`tempest-net` a floating IP from the provider network; the floating IPs come from the pool `10.10.2.200-220` that the whole cloud shares.
+So the run needs three things from the cloud that nothing here checks, and which are the first places to look if the first class fails:
+prod0 must reach the floating addresses (and so the database port), the guests must reach RabbitMQ and Docker Hub (as in
+`prod_trove_cluster.scala`), and Nova must be able to resize a server (cold migration between prod3 and prod4 needs the compute
+nodes to reach each other over SSH).
+
+**What is not run.** The backup, Cinder backup and replication classes (`test_backup`, `test_cinder_backup`, `test_replication`)
+are left out of the verb: `prod_trove_cluster.scala` says that prod Trove has no backups to Swift and no replication yet, so
+they would fail for that reason alone. Add them back (delete the `--exclude-regex` of the `trove` verb in
+`prod_tempest_install.scala`) when Trove is given those. Results of runs: none yet.
+
+To set it up: `orphera apply manifests/prod_tempest_install.scala`; it installs the plugin, makes the resize flavor and writes the
+configuration in all three directories.
+
 ## Not covered yet
 
-- the Magnum and Trove plugins (installed into the same virtualenv, each with a section of its own in `tempest.conf`), one at a
-  time, and the Octavia scenario tests;
+- the Magnum plugin (installed into the same virtualenv, with a section of its own in `tempest.conf`), the Trove backup and
+  replication tests, and the Octavia scenario tests;
 - validation over SSH;
 - running Tempest on a schedule, and keeping the results.
 
