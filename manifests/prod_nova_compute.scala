@@ -765,7 +765,8 @@ object prod_nova_compute extends OrpheraApply:
         s"the nova user in the nova-compute container cannot read $sshDir/id_ed25519 or its ssh config does not name the account $sshAccount for ${peers.mkString(", ")}: resize between compute nodes needs both"
       ),
       unless =
-        s"""podman exec --user nova ${novaCompute.name.value} sh -c 'ssh-keygen -y -f $sshDir/id_ed25519 >/dev/null && ssh -G ${peers.headOption.getOrElse(ip)} | grep -qx "user $sshAccount"'""",
+        s"""podman exec --user nova ${novaCompute.name.value} sh -c 'ssh-keygen -y -f $sshDir/id_ed25519 >/dev/null && ssh -G ${peers.headOption
+            .getOrElse(ip)} | grep -qx "user $sshAccount"'""",
       timeout = 60
     ).after(sshPrivate, sshConfig, novaRunning)
 
