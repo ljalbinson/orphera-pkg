@@ -257,7 +257,12 @@ the other node, `allow_resize_to_same_host` is off). Nova refuses to make a root
 
 Tested on a stand-in sshd (`utils/test-prod-nova-ssh-secrets.sh` and a run of the same account, key options and
 config against OpenSSH 9.6): the login of a password-less account with the `from=`/`restrict` key, `ssh ... mkdir -p`
-and `scp` of a file work, and another source address is refused. Not yet run on the compute nodes.
+and `scp` of a file work, and another source address is refused.
+
+On the cloud (2026-12-29): the apply changed `nova-kolla` and made the four files on prod3 and prod4 without restarting
+nova-compute; `ssh -n` from the nova-compute container of each node to the other printed `... as nova-kolla`; and the
+Trove Tempest test `TestInstanceActionsMySQL.test_resize`, which had failed after 947 s with the old flavor, passed in
+245 s.
 
 ## Load balancers (Octavia)
 
