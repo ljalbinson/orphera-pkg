@@ -751,12 +751,13 @@ _vm_script_completions() {
   local cmd="${words[0]##*/}"
   cmd="${cmd%.sh}"
   case "$prev" in
-    --wait|--parallel) COMPREPLY=(); return 0 ;;
+    --wait|--parallel|--retries) COMPREPLY=(); return 0 ;;
     --nodes|--exclude-nodes) _vm_complete_list "$cur" $(_vmctl_vms); return 0 ;;
     --node-groups) _vm_complete_list "$cur" $(_orphera_groups); return 0 ;;
   esac
   local opts="--nodes --parallel --node-groups --exclude-nodes --help"
   case "$cmd" in
+    start-vm)  opts="--retries $opts" ;;
     stop-vm)   opts="--wait --force $opts" ;;
     reboot-vm) opts="--soft --hard --wait --force $opts" ;;
   esac
@@ -788,10 +789,42 @@ _scan_vm_sizes_completions() {
   if [[ "$prev" == --nodes ]]; then
     _vm_complete_list "$cur" $(_vmctl_vms)
   else
-    COMPREPLY=($(compgen -W "--nodes" -- "$cur"))
+    COMPREPLY=($(compgen -W "--nodes --help" -- "$cur"))
   fi
 }
 complete -F _scan_vm_sizes_completions $(_vm_names scan-vm-sizes)
+
+# vbmc-vm.sh ACTION: add, remove, start and stop take VM names (add and the others also --all, first); list takes
+# hypervisors; power takes a VM and a state; bootdev a VM and a device (the same lists as the script's own checks).
+_vbmc_vm_completions() {
+  local cur prev words cword
+  _init_completion || return
+  if [[ $cword -eq 1 ]]; then
+    COMPREPLY=($(compgen -W "add remove start stop list power bootdev --help" -- "$cur"))
+    return 0
+  fi
+  case "${words[1]}" in
+    add|remove|start|stop)
+      local first=""
+      [[ $cword -eq 2 ]] && first="--all"
+      COMPREPLY=($(compgen -W "$first $(_vmctl_vms)" -- "$cur")) ;;
+    list) COMPREPLY=($(compgen -W "$(_vmctl_hypervisors)" -- "$cur")) ;;
+    power)
+      case $cword in
+        2) COMPREPLY=($(compgen -W "$(_vmctl_vms)" -- "$cur")) ;;
+        3) COMPREPLY=($(compgen -W "on off soft cycle reset status" -- "$cur")) ;;
+        *) COMPREPLY=() ;;
+      esac ;;
+    bootdev)
+      case $cword in
+        2) COMPREPLY=($(compgen -W "$(_vmctl_vms)" -- "$cur")) ;;
+        3) COMPREPLY=($(compgen -W "pxe disk cdrom" -- "$cur")) ;;
+        *) COMPREPLY=() ;;
+      esac ;;
+    *) COMPREPLY=() ;;
+  esac
+}
+complete -F _vbmc_vm_completions $(_vm_names vbmc-vm)
 
 # hv-memory --nodes <hypervisors>, --vms.
 _hv_memory_completions() {
@@ -871,6 +904,16 @@ _prod_build_steps() {
   echo "${steps:-vms secrets ceph galera messaging keystone placement glance cinder designate neutron nova compute horizon skyline trove octavia capi magnum e2e}"
 }
 
+# The verbs of tempest-start.sh (--verb), read from the check in the script itself, so a new verb is offered without
+# touching this file; $1 is how the command was typed. tempest-progress.sh takes the same, from its sibling.
+_tempest_verbs() {
+  local script="$1" verbs=""
+  [ -r "$script" ] || script=$(command -v "$script" 2>/dev/null)
+  script="${script%/*}/tempest-start.sh"
+  [ -r "$script" ] && verbs=$(sed -n 's/^case "\$VERB" in \([a-z|]*\)) .*/\1/p' "$script" 2>/dev/null | tr '|' ' ')
+  echo "${verbs:-full designate octavia trove}"
+}
+
 # The scripts of utils/ that start and check the prod cloud, stop and start the lab stacks (Slurm, Kafka, Lustre),
 # shut the whole lab down (shutdown-all), run and watch Tempest (tempest-*), and the two that select nodes.
 _prod_script_completions() {
@@ -880,6 +923,9 @@ _prod_script_completions() {
   cmd="${cmd%.sh}"
   case "$prev" in
     --from|--only) COMPREPLY=($(compgen -W "$(_prod_build_steps "${words[0]}")" -- "$cur")); return 0 ;;
+    --verb) COMPREPLY=($(compgen -W "$(_tempest_verbs "${words[0]}")" -- "$cur")); return 0 ;;
+    --out-dir) _filedir -d; return 0 ;;
+    --user|--realm) COMPREPLY=(); return 0 ;;
     --bootstrap) COMPREPLY=($(compgen -W "$(_prod_control_nodes)" -- "$cur")); return 0 ;;
     --stacks) _vm_complete_list "$cur" slurm kafka lustre postgres ipa openbao; return 0 ;;
     --image|-I|--inventory) _filedir; return 0 ;;
@@ -896,8 +942,12 @@ _prod_script_completions() {
     lab-shutdown) opts="--yes --poweroff --stacks --allow-jobs" ;;
     lab-startup) opts="--yes --start-vms --stacks" ;;
     shutdown-all) opts="--yes --keep-ceph --allow-instances --allow-jobs --wait" ;;
-    tempest-start) opts="--yes --log --skip-check" ;;
-    tempest-progress) opts="--log --expected" ;;
+    tempest-start) opts="--verb --yes --log --skip-check" ;;
+    tempest-progress) opts="--verb --log --expected" ;;
+    ilo-cert) opts="--yes --dry-run --out-dir --user" ;;
+    set-agent-token) opts="--nodes" ;;
+    set-agent-kerberos) opts="--nodes --off --realm" ;;
+    rotate-lab-secrets) opts="--yes" ;;
     sync-never-reboot) opts="--apply --prune -I --inventory" ;;
     fping-nodes) opts="--nodes --node-groups --exclude-nodes --count --timeout --alive --unreachable --cluster-ip" ;;
   esac
@@ -906,4 +956,56 @@ _prod_script_completions() {
 complete -F _prod_script_completions $(_vm_names prod-build) $(_vm_names prod-startup) $(_vm_names prod-shutdown) \
   $(_vm_names prod-cloud-test) $(_vm_names lab-shutdown) $(_vm_names lab-startup) $(_vm_names sync-never-reboot) \
   $(_vm_names fping-nodes) $(_vm_names shutdown-all) $(_vm_names tempest-check) $(_vm_names tempest-start) \
-  $(_vm_names tempest-progress)
+  $(_vm_names tempest-progress) $(_vm_names ilo-cert) $(_vm_names set-agent-token) $(_vm_names set-agent-kerberos) \
+  $(_vm_names rotate-lab-secrets)
+
+# utils/ilo.py (power and certificates of an iLO) and utils/os10.py (a Dell OS10 switch): the action first, then the
+# address; the actions are read from the tool's own --help, so a new one is offered without touching this file.
+_py_tool_actions() {
+  local script="$1" tool="$2" found=""
+  [ -r "$script" ] || script=$(command -v "$script" 2>/dev/null)
+  [ -r "$script" ] && found=$(timeout 5 python3 "$script" -h 2>/dev/null | tr '\n' ' ' | grep -o '{[^}]*}' | head -1 | tr -d '{}' | tr ',' ' ')
+  if [ -z "$found" ]; then
+    case "$tool" in
+      ilo.py) found="status on off shutdown reset soft-reset cert csr install-cert" ;;
+      os10.py) found="interfaces vlans vlan port get operations schema save backup set-description set-mtu set-speed set-mode vlan-create vlan-delete vlan-add vlan-remove" ;;
+    esac
+  fi
+  echo "$found"
+}
+_py_tool_completions() {
+  local cur prev words cword
+  _init_completion || return
+  local tool="${words[0]##*/}" valued="" opts=""
+  case "$tool" in
+    ilo.py)
+      valued="-u --user --password-file --secret --cacert --timeout --cn --out-dir --cert --country --state --city --org --unit"
+      opts="-u --user --password-file --secret -k --insecure --cacert -y --yes -n --dry-run --no-wait --timeout --cn --out-dir --cert --country --state --city --org --unit -h --help" ;;
+    os10.py)
+      valued="-u --user --password-file --secret --cacert"
+      opts="--yes --untagged --dry-run -u --user --password-file --secret -k --insecure --cacert --json -h --help" ;;
+  esac
+  case "$prev" in
+    --password-file|--cacert|--cert) _filedir; return 0 ;;
+    --out-dir) _filedir -d; return 0 ;;
+    -u|--user|--secret|--timeout|--cn|--country|--state|--city|--org|--unit) COMPREPLY=(); return 0 ;;
+  esac
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=($(compgen -W "$opts" -- "$cur"))
+    return 0
+  fi
+  # The action is the first word that is not an option or an option's value.
+  local i w skip=0 npos=0
+  for ((i = 1; i < cword; i++)); do
+    w="${words[i]}"
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case " $valued " in *" $w "*) skip=1; continue ;; esac
+    [[ "$w" == -* ]] || npos=$((npos + 1))
+  done
+  if [ "$npos" -eq 0 ]; then
+    COMPREPLY=($(compgen -W "$(_py_tool_actions "${words[0]}" "$tool")" -- "$cur"))
+  else
+    COMPREPLY=()
+  fi
+}
+complete -F _py_tool_completions ilo.py ./ilo.py utils/ilo.py ./utils/ilo.py os10.py ./os10.py utils/os10.py ./utils/os10.py

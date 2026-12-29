@@ -122,8 +122,74 @@ eq "shutdown-all.sh: the options" "$(p 'utils/shutdown-all.sh --')" "--yes --kee
 eq "shutdown-all.sh: by prefix" "$(p 'utils/shutdown-all.sh --a')" "--allow-instances --allow-jobs"
 eq "shutdown-all.sh --wait takes a number" "$(p 'utils/shutdown-all.sh --wait ')" ""
 eq "shutdown-all.sh is registered" "$(complete -p ./utils/shutdown-all.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
-eq "tempest-start.sh: the options" "$(p 'utils/tempest-start.sh --')" "--yes --log --skip-check --help"
-eq "tempest-progress.sh: the options" "$(p 'utils/tempest-progress.sh --')" "--log --expected --help"
+eq "tempest-start.sh: the options" "$(p 'utils/tempest-start.sh --')" "--verb --yes --log --skip-check --help"
+eq "tempest-progress.sh: the options" "$(p 'utils/tempest-progress.sh --')" "--verb --log --expected --help"
+eq "tempest-start.sh --verb offers the verbs the script accepts" "$(p 'utils/tempest-start.sh --verb ')" "full designate octavia trove"
+eq "tempest-progress.sh --verb offers the same" "$(p 'utils/tempest-progress.sh --verb t')" "trove"
+# every verb offered is one the script accepts: the script's own check, run for each with an `orphera` that fails at
+# once, so that nothing is started
+mkdir -p "$tmp/nobin"; printf '#!/bin/sh\nexit 1\n' > "$tmp/nobin/orphera"; chmod +x "$tmp/nobin/orphera"
+for v in $(p 'utils/tempest-start.sh --verb '); do
+  out=$(PATH="$tmp/nobin:$PATH" utils/tempest-start.sh --verb "$v" --yes --skip-check 2>&1 </dev/null)
+  case "$out" in *"--verb is "*) bad "tempest-start.sh refuses the offered verb $v: $out" ;; *) ok "tempest-start.sh accepts the offered verb $v" ;; esac
+done
+out=$(utils/tempest-start.sh --verb nonsense 2>&1 </dev/null)
+case "$out" in *"--verb is "*) ok "tempest-start.sh refuses a verb that is not offered" ;; *) bad "tempest-start.sh did not refuse 'nonsense': $out" ;; esac
+eq "ilo-cert.sh: the options" "$(p 'utils/ilo-cert.sh --')" "--yes --dry-run --out-dir --user --help"
+eq "ilo-cert.sh --out-dir takes a directory" "$(p 'utils/ilo-cert.sh --out-dir ')" "FILEDIR -d"
+eq "ilo-cert.sh --user takes a name" "$(p 'utils/ilo-cert.sh --user ')" ""
+eq "set-agent-token.sh: the options" "$(p 'utils/set-agent-token.sh --')" "--nodes --help"
+eq "set-agent-kerberos.sh: the options" "$(p 'utils/set-agent-kerberos.sh --')" "--nodes --off --realm --help"
+eq "set-agent-kerberos.sh --realm takes a name" "$(p 'utils/set-agent-kerberos.sh --realm ')" ""
+eq "rotate-lab-secrets.sh: the options" "$(p 'utils/rotate-lab-secrets.sh --')" "--yes --help"
+for t in ilo-cert set-agent-token set-agent-kerberos rotate-lab-secrets; do
+  eq "$t.sh is registered" "$(complete -p ./utils/$t.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
+done
+
+# start-vm.sh has --retries of its own (a number); scan-vm-sizes.sh has --help
+v() { ORPHERA_CONFIG_DIR=$tmp/cfg comp "$1" "$2"; }
+eq "start-vm.sh: the options" "$(v 'utils/start-vm.sh --' _vm_script_completions)" "--retries --nodes --parallel --node-groups --exclude-nodes --help"
+eq "start-vm.sh --retries takes a number" "$(v 'utils/start-vm.sh --retries ' _vm_script_completions)" ""
+eq "stop-vm.sh does not offer --retries" "$(v 'utils/stop-vm.sh --r' _vm_script_completions)" ""
+eq "scan-vm-sizes.sh: the options" "$(v 'utils/scan-vm-sizes.sh --' _scan_vm_sizes_completions)" "--nodes --help"
+
+# vbmc-vm.sh: the action, then VM names, hypervisors, power states or boot devices (as the script's own checks)
+b() { ORPHERA_CONFIG_DIR=$tmp/cfg comp "$1" _vbmc_vm_completions; }
+eq "vbmc-vm.sh is registered" "$(complete -p ./utils/vbmc-vm.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_vbmc_vm_completions"
+eq "vbmc-vm.sh: the actions" "$(b 'utils/vbmc-vm.sh ')" "add remove start stop list power bootdev --help"
+eq "vbmc-vm.sh add: --all and the VMs" "$(b 'utils/vbmc-vm.sh add ')" "--all tst17 tst30"
+eq "vbmc-vm.sh add: only VMs after the first" "$(b 'utils/vbmc-vm.sh add tst17 ')" "tst17 tst30"
+eq "vbmc-vm.sh power: a VM, then a state" "$(b 'utils/vbmc-vm.sh power tst1')" "tst17"
+eq "vbmc-vm.sh power: the states" "$(b 'utils/vbmc-vm.sh power tst17 ')" "on off soft cycle reset status"
+eq "vbmc-vm.sh power: nothing after the state" "$(b 'utils/vbmc-vm.sh power tst17 on ')" ""
+eq "vbmc-vm.sh bootdev: the devices" "$(b 'utils/vbmc-vm.sh bootdev tst30 ')" "pxe disk cdrom"
+# the lists in the completion are the ones the script accepts
+for st in on off soft cycle reset status; do case " $(b 'utils/vbmc-vm.sh power tst17 ') " in *" $st "*) ;; *) bad "vbmc-vm.sh power $st is not completed" ;; esac; done
+grep -q 'on|off|soft|cycle|reset|status)' utils/vbmc-vm.sh && grep -q 'pxe|disk|cdrom)' utils/vbmc-vm.sh; eq "the script still accepts exactly those states and devices" "$?" "0"
+
+# utils/ilo.py and utils/os10.py: the actions come from the tool's own --help (run here), then the options and files
+q() { comp "$1" _py_tool_completions; }
+eq "ilo.py is registered" "$(complete -p ./utils/ilo.py | sed 's/.*-F \([^ ]*\) .*/\1/')" "_py_tool_completions"
+eq "os10.py is registered" "$(complete -p os10.py | sed 's/.*-F \([^ ]*\) .*/\1/')" "_py_tool_completions"
+eq "ilo.py: the actions" "$(q 'utils/ilo.py ')" "status on off shutdown reset soft-reset cert csr install-cert"
+eq "ilo.py: an action by its first letters" "$(q 'utils/ilo.py in')" "install-cert"
+eq "ilo.py: after the action comes the address, nothing to offer" "$(q 'utils/ilo.py status ')" ""
+eq "ilo.py: after an option and its value the action is still next" "$(q 'utils/ilo.py -u admin --timeout 60 s')" "status shutdown soft-reset"
+eq "ilo.py: --cert takes a file" "$(q 'utils/ilo.py install-cert --cert ')" "FILEDIR"
+eq "ilo.py: --out-dir takes a directory" "$(q 'utils/ilo.py csr --out-dir ')" "FILEDIR -d"
+eq "ilo.py: --user takes a name" "$(q 'utils/ilo.py --user ')" ""
+has "ilo.py: the options" "$(q 'utils/ilo.py --')" --password-file --secret --cacert --dry-run --no-wait --timeout --cn --out-dir --cert --country --state --city --org --unit --yes --insecure
+eq "os10.py: the actions" "$(q 'utils/os10.py ')" "interfaces vlans vlan port get operations schema save backup set-description set-mtu set-speed set-mode vlan-create vlan-delete vlan-add vlan-remove"
+eq "os10.py: the options" "$(q 'utils/os10.py --')" "--yes --untagged --dry-run --user --password-file --secret --insecure --cacert --json --help"
+# every action and option the two tools really have is offered: from their own --help
+for tool in ilo os10; do
+  help=$(python3 utils/$tool.py -h 2>&1 | tr '\n' ' ')
+  offered=" $(q "utils/$tool.py --") "
+  for o in $(grep -oE -- ' --[a-z][-a-z0-9]*' <<<"$help" | sort -u); do
+    case "$offered" in *" $o "*) ;; *) bad "$tool.py: the option $o is not completed" ;; esac
+  done
+done
+ok "every option of ilo.py and os10.py is completed"
 eq "tempest-progress.sh --expected takes a number" "$(p 'utils/tempest-progress.sh --expected ')" ""
 eq "tempest-check.sh offers only --help" "$(p 'utils/tempest-check.sh --')" "--help"
 eq "tempest-start.sh is registered" "$(complete -p ./utils/tempest-start.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
