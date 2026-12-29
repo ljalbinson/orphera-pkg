@@ -43,12 +43,12 @@ compiles, so a missing key would otherwise show at apply time.
 | Step | What it does |
 |---|---|
 | `vms` | creates the VMs whose agent does not answer (`manifests/mk-new-and-empty.sh`); an existing VM that does not answer is never replaced |
-| `secrets` | every secret the manifests read that does not exist yet: random passwords, the Keystone CA, certificate and keys, the Designate secrets, the two cephx keys. Existing secrets are left alone |
+| `secrets` | every secret the manifests read that does not exist yet: random passwords, the Keystone CA, certificate and keys, the Designate secrets, the compute nodes' SSH key pair (`utils/prod-nova-ssh-secrets.sh`), the two cephx keys. Existing secrets are left alone |
 | `ceph` | pools and users for Cinder and Glance |
 | `galera` | MariaDB Galera, then haproxy and keepalived (the VIP) |
 | `messaging` | etcd, memcached, RabbitMQ |
 | `keystone`, `placement`, `glance`, `cinder`, `designate`, `neutron`, `nova` | database, then service on the control nodes; API ports checked on every node and on the VIP |
-| `compute` | nova-compute and the Open vSwitch agent on prod3 and prod4, then host discovery |
+| `compute` | nova-compute and the Open vSwitch agent on prod3 and prod4, SSH between the two for resize, then host discovery |
 | `horizon` | dashboard with Apache and TLS on each control node, sessions in memcached |
 | `skyline` | its database, then the console with nginx and TLS on each control node |
 | `trove` | database as a service: database, the `trove` vhost and user on RabbitMQ, trove-api, taskmanager and conductor on each control node (the VIP's port 8779 through haproxy), the guest image built on tst21 and uploaded to the prod Glance, and the mysql datastore |
@@ -210,6 +210,59 @@ Known trouble spots:
 
 When it has finished, `utils/prod-cloud-test.sh` runs the full check (token, image, instance on the provider
 network, Ceph-backed volume, cleanup).
+
+## Resizing and moving servers (SSH between the compute nodes)
+
+The instances' disks are files in `/var/lib/nova/instances` on the compute node, not on Ceph. To resize a server (or
+cold-migrate it) onto the other compute node, Nova copies the disk: nova-compute, as the `nova` user in its container,
+runs `ssh <the other node's IP> mkdir -p ...` and `scp` (which with OpenSSH 9 uses the SFTP subsystem). Without SSH
+between the nodes the resize fails in a few seconds on the old node (`Resize error: not able to execute ssh command`),
+Nova puts the server back to active, and the user only sees the flavor unchanged; a Trove resize waits for its 900 s
+timeout first. A resize onto the same node does not use SSH.
+
+`prod_nova_compute.scala` sets it up on prod3 and prod4 with one shared ed25519 key pair, made once by
+`utils/prod-nova-ssh-secrets.sh` (run by `utils/prod-build.sh --only secrets`; it keeps `prod/nova/ssh-key` and
+`prod/nova/ssh-pub` in the secret store and does nothing if both exist):
+
+- in `/var/lib/nova/.ssh` (the `nova` user's home in the container, the same directory on the host): the private key
+  `id_ed25519` and an ssh `config` that names the other nodes' addresses, the account `nova-kolla`, the key,
+  `BatchMode yes` and `StrictHostKeyChecking accept-new`;
+- the host account `nova-kolla` (uid 42436, the uid of `nova` in the container; it already existed for libvirt) now has
+  `/var/lib/nova` as its home and `/bin/sh` as its shell (it was `nologin`); it has no password, and its
+  `authorized_keys` holds only this public key, as `from="10.10.1.23,10.10.1.24",restrict ssh-ed25519 ...`, so that
+  only the two compute nodes can use it and the login gets no terminal and no forwarding.
+
+To set it up on a cloud that exists:
+
+```
+utils/prod-nova-ssh-secrets.sh
+orphera apply manifests/prod_nova_compute.scala --check
+orphera apply manifests/prod_nova_compute.scala
+```
+
+nova-compute is not restarted (no file it reads changes). The apply checks that the image has `ssh` and `scp` and that
+the container's `nova` user has `/var/lib/nova` as its home, and that this user can read its key and finds the account
+in its ssh config. The login itself depends on both nodes, so it is tried by hand, in both directions (the first
+connection records the other node's host key in `/var/lib/nova/.ssh/known_hosts`):
+
+```
+orphera run --nodes prod3 --timeout 60 -- podman exec --user nova nova-compute ssh -n 10.10.1.24 'echo prod3 reaches prod4 as $(id -un)'
+orphera run --nodes prod4 --timeout 60 -- podman exec --user nova nova-compute ssh -n 10.10.1.23 'echo prod4 reaches prod3 as $(id -un)'
+```
+
+Each prints `... as nova-kolla`. To try a resize itself, as admin: `openstack server resize --flavor <bigger flavor>
+<server>` on a server that is running, wait for `VERIFY_RESIZE`, then `openstack server resize confirm <server>`;
+`openstack server show -c OS-EXT-SRV-ATTR:host <server>` shows the node it moved to (Nova's default is to resize onto
+the other node, `allow_resize_to_same_host` is off). Nova refuses to make a root disk smaller.
+
+Tested on a stand-in sshd (`utils/test-prod-nova-ssh-secrets.sh` and a run of the same account, key options and
+config against OpenSSH 9.6): the login of a password-less account with the `from=`/`restrict` key, `ssh ... mkdir -p`
+and `scp` of a file work, and another source address is refused.
+
+On the cloud (2026-12-29): the apply changed `nova-kolla` and made the four files on prod3 and prod4 without restarting
+nova-compute; `ssh -n` from the nova-compute container of each node to the other printed `... as nova-kolla`; and the
+Trove Tempest test `TestInstanceActionsMySQL.test_resize`, which had failed after 947 s with the old flavor, passed in
+245 s.
 
 ## Load balancers (Octavia)
 
