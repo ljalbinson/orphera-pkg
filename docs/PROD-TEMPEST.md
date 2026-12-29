@@ -3,7 +3,7 @@
 Tempest is the OpenStack project's own test suite: it uses the cloud's public APIs the way a user would, creating
 servers, networks, volumes and images and deleting them again. This page says what Orphera sets up for it on the prod
 cloud, how to run it, how to read the result, and what each skipped test means. The core services (Keystone, Glance,
-Nova, Neutron, Cinder) and the Designate and Octavia plugins' API tests are covered; the Magnum and Trove plugins are not set up yet.
+Nova, Neutron, Cinder) and the Designate Octavia and Trove plugins' tests are covered (the Octavia ones are its API tests, the Trove ones its MySQL scenario tests); the Magnum plugin is not set up yet.
 
 What was run on prod0:
 
@@ -485,8 +485,8 @@ runs the plugin's scenario tests (`trove_tempest_plugin.tests.scenario`), one at
 ask for the admin account as well as the primary user): the three MySQL classes `TestInstanceBasicMySQL` (database access, users
 and databases, configuration groups), `TestInstanceActionsMySQL` (resize; the upgrade and rebuild tests skip themselves unless the
 plugin is given an older datastore version and a new guest image, which it is not) and `TestInstanceUpdateAccessMySQL` (public
-access off and on). The word after `trove` keeps only the tests whose names contain it. The whole verb lists 21 tests, most of
-them skipped (the MariaDB and PostgreSQL classes); run it detached, as the Octavia suite:
+access off and on). The word after `trove` keeps only the tests whose names contain it. The whole verb lists 13 tests, 8 of them
+skipped (see below); run it detached, as the Octavia suite (about 21 minutes):
 
     utils/tempest-check.sh
     utils/tempest-start.sh --verb trove
@@ -497,23 +497,50 @@ with public access, waits for it to be `ACTIVE` and `HEALTHY` (up to `database_b
 the MySQL image from Docker Hub and starts it), and its tests then log in to the database at the instance's address with SQL
 from prod0. Trove makes the guest in the project `service`, on the management network, and gives the instance's own port on
 `tempest-net` a floating IP from the provider network; the floating IPs come from the pool `10.10.2.200-220` that the whole cloud shares.
-So the run needs three things from the cloud that nothing here checks, and which are the first places to look if the first class fails:
-prod0 must reach the floating addresses (and so the database port), the guests must reach RabbitMQ and Docker Hub (as in
-`prod_trove_cluster.scala`), and Nova must be able to resize a server (cold migration between prod3 and prod4 needs the compute
-nodes to reach each other over SSH).
+So the run needs three things from the cloud, which nothing here checks and which are the first places to look if the first class
+fails: prod0 must reach the floating addresses (and so the database port), the guests must reach RabbitMQ and Docker Hub (as in
+`prod_trove_cluster.scala`), and Nova must be able to resize a server, which needs SSH between the compute nodes (see
+*Resizing and moving servers* in `docs/PROD-CLOUD.md`; without it `test_resize` fails after Trove's 900 s timeout). All three
+held on 2026-12-29.
 
 **What is not run.** The backup, Cinder backup and replication classes (`test_backup`, `test_cinder_backup`, `test_replication`)
 are left out of the verb: `prod_trove_cluster.scala` says that prod Trove has no backups to Swift and no replication yet, so
 they would fail for that reason alone. Add them back (delete the `--exclude-regex` of the `trove` verb in
-`prod_tempest_install.scala`) when Trove is given those. Results of runs: none yet.
+`prod_tempest_install.scala`) when Trove is given those.
+
+**Results of runs.**
+
+| Run | Tests | Passed | Skipped | Failed | Time |
+|---|---|---|---|---|---|
+| 2026-12-29, one test (`test_database_access`) | 3 | 1 | 2 | 0 | 8 min |
+| 2026-12-29, the whole verb, first | 13 | 3 | 8 | 2 | 33 min 40 s |
+| 2026-12-29, the whole verb, after the SSH between the compute nodes | 13 | 5 | 8 | 0 | 20 min 55 s |
+
+The 8 skips are the MariaDB and PostgreSQL classes (6: `Datastore mariadb is not enabled`, `Datastore postgresql is not
+enabled`), `test_instance_upgrade` (`Datastore upgrade is disabled`: the plugin is given no older datastore version) and
+`test_rebuild` (`Image for rebuild not configured`). The five that pass are `test_database_access`, `test_user_database` and
+`test_configuration` (`TestInstanceBasicMySQL`), `test_resize` (`TestInstanceActionsMySQL`) and `test_instance_update_access`.
+
+The first whole run failed two tests:
+
+- `test_resize` (947 s, then `'orphera-trove-resize' != 'orphera-trove'`): Nova's resize failed in a few seconds on prod3
+  (`Resize error: not able to execute ssh command`, the server put back to active), Trove did not hear of it, waited its 900 s
+  `resize_time_out`, logged `Failed to resize instance` and `Restarting instance`, and the instance still had the old flavor.
+  Nothing set up SSH between the compute nodes. Fixed by `prod_nova_compute.scala` (`utils/prod-nova-ssh-secrets.sh`); the test
+  then passed in 245 s.
+- `test_user_database`: the plugin asks for the instance's users 1 s after the request that creates two of them (`202`) and
+  asserts that both are listed; the list had `foo_user` but not `bar_user` yet (`base_basic.py`, line 207, no wait in between).
+  The test passed in the next run, with nothing changed, so it is a timing problem of the plugin's test, not of Trove. If it
+  fails again, run it alone (`orphera-tempest trove test_user_database`) before looking for a cause.
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`; it installs the plugin, makes the resize flavor and writes the
 configuration in all three directories.
 
 ## Not covered yet
 
-- the Magnum plugin (installed into the same virtualenv, with a section of its own in `tempest.conf`), the Trove backup and
-  replication tests, and the Octavia scenario tests;
+- the Magnum plugin (installed into the same virtualenv, with a section of its own in `tempest.conf`), the Trove backup,
+  replication, upgrade and rebuild tests (the last two need an older datastore version and a second guest image), and the
+  Octavia scenario tests;
 - validation over SSH;
 - running Tempest on a schedule, and keeping the results.
 
