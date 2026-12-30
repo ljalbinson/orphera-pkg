@@ -625,6 +625,7 @@ The account quota tests (they ask for the role `ResellerAdmin`) are not among th
 |---|---|---|---|---|---|
 | 2026-12-30, `test_container_services` | 34 | 31 | 0 | 3 | 12 s |
 | 2026-12-30, the whole verb, first | 140 | 130 | 3 | 7 | 11 min 56 s |
+| 2026-12-30, the whole verb, without those seven | 133 | 130 | 3 | 0 | 1 min 43 s |
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 
