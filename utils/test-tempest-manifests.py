@@ -424,12 +424,15 @@ scala_text = open(root + "/manifests/prod_tempest_install.scala").read()
 m = re.search(r'private val wrapperText: String =\s+s"""(.*?)""".stripMargin', scala_text, re.S)
 check("the wrapper's text is in the manifest", m is not None)
 text = re.sub(r"(?m)^\s*\|", "", m.group(1))  # stripMargin
-text = text.replace("$workspace", ws).replace("$venv", venv).replace("$$", "$").replace("\\\\", "\\")  # the s interpolator
+text = text.replace("$workspace", ws).replace("$venv", venv).replace("$$", "$").replace("\\\\", "\\").replace("/etc/orphera-tempest/env", W + "/env")  # the s interpolator
 open(W + "/orphera-tempest", "w").write(text)
 os.chmod(W + "/orphera-tempest", 0o755)
 open(ws + "/.stestr.conf", "w").write("x")
 open(venv + "/bin/tempest", "w").write('#!/bin/sh\necho "dir=$TEMPEST_CONFIG_DIR"\nfor a in "$@"; do echo "arg=$a"; done\n')
 os.chmod(venv + "/bin/tempest", 0o755)
+open(W + "/env", "w").write("TEMPEST_PASSWORD='tp-secret'\n")
+open(venv + "/bin/openstack", "w").write('#!/bin/sh\necho "$OS_USERNAME $OS_PROJECT_NAME $OS_PASSWORD: $*" >> ' + W + '/os.log\nexit 1\n')  # fails: the wrapper must go on
+os.chmod(venv + "/bin/openstack", 0o755)
 
 
 def wrapper(*args):
@@ -483,17 +486,22 @@ check("trove with an option and no word keeps all the tests and passes the optio
       a[3:5] == ["--regex", r"^trove_tempest_plugin\.tests\.scenario\."] and a[-1] == "--subunit", a)
 c, d, a = wrapper("magnum")
 check("magnum uses etc-admin, one test at a time, and all the Magnum API tests",
-      d == ws + "/etc-admin" and a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes$"], (d, a))
+      d == ws + "/etc-admin" and a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes(\[|$)"], (d, a))
 check("magnum makes /tmp/magnum-nodes, which the cluster test writes to, and leaves out the zero-nodes test only",
       os.path.isdir("/tmp/magnum-nodes") and re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_nodes")
       and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_masters")
-      and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_list_sign_delete_clusters"), a)
+      and re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_nodes[id-6201ac61,positive,slow]")
+      and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_masters[id-1,negative]")
+      and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_list_sign_delete_clusters[id-82bd,positive,slow]"), a)
+check("magnum deletes the key pair magnum-test as the tempest user first (the plugin deletes it when it finds it, so every second run fails), "
+      "and goes on when there is none",
+      open(W + "/os.log").read().splitlines()[0] == "tempest tempest tp-secret: keypair delete magnum-test" and c == 0, open(W + "/os.log").read())
 c, d, a = wrapper("magnum", "ClusterTemplateTest")
 check("magnum with a word narrows the tests to those whose name contains it",
       d == ws + "/etc-admin" and a[-4:-2] == ["--regex", r"^magnum_tempest_plugin\.tests\.api\..*ClusterTemplateTest"], (d, a))
 c, d, a = wrapper("magnum", "--subunit")
 check("magnum with an option and no word keeps all the tests and passes the option on",
-      a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes$", "--subunit"], a)
+      a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes(\[|$)", "--subunit"], a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)
