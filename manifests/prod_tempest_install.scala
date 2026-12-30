@@ -667,7 +667,8 @@ if __name__ == '__main__':
          |chmod 755 $base/bin/kubectl.part
          |mv $base/bin/kubectl.part $base/bin/kubectl
          |ln -sf $base/bin/kubectl /opt/stack/bin/kubectl""".stripMargin,
-      unless = s"test -x $base/bin/kubectl && test -L /opt/stack/bin/kubectl && $base/bin/kubectl version --client >/dev/null 2>&1",
+      unless =
+        s"test -x $base/bin/kubectl && test -L /opt/stack/bin/kubectl && $base/bin/kubectl version --client >/dev/null 2>&1",
       timeout = 300
     ).after(baseDir)
 
