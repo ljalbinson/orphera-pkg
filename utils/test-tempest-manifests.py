@@ -514,6 +514,12 @@ check("swift uses the normal configuration, one test at a time, and Tempest's ob
 check("the regex of swift matches those tests and not the compute tests",
       re.search(a[-1], "tempest.api.object_storage.test_object_services.ObjectTest.test_create_object[id-1,smoke]")
       and not re.search(a[-1], "tempest.api.compute.servers.test_x.X.test"), a)
+c, d, a = wrapper("swift", "test_container_services")
+check("swift with a word narrows the tests to those whose name contains it",
+      d == ws + "/etc" and a[-2:] == ["--regex", r"^tempest\.api\.object_storage\..*test_container_services"], (d, a))
+c, d, a = wrapper("swift", "--subunit")
+check("swift with an option and no word keeps all the tests and passes the option on",
+      a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\.", "--subunit"], a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)

@@ -603,7 +603,7 @@ To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 
 `swift = true` is in `tempest.conf` (every directory) and `[object-storage-feature-enabled] container_sync = false`: the object
 store is the Ceph RADOS Gateway's Swift API (`prod_rgw_cluster.scala`, `PROD-OBJECT-STORAGE.md`), which has no container sync.
-`orphera-tempest swift [more tempest arguments]` runs Tempest's own `tempest.api.object_storage` tests, one at a time, with the
+`orphera-tempest swift [part of a test name]` runs Tempest's own `tempest.api.object_storage` tests, one at a time, with the
 normal configuration (`etc`: the accounts `tempest` and `tempest-alt` have the role `member`, which is what the tests ask for as
 the operator). `utils/tempest-start.sh --verb swift` and `utils/tempest-progress.sh --verb swift` run and follow them detached.
 The smoke run (`orphera-tempest smoke`) now includes the object storage tests that Tempest marks as smoke tests.

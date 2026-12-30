@@ -558,7 +558,10 @@ if __name__ == '__main__':
        |    re='^trove_tempest_plugin\\.tests\\.scenario\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
-       |  swift) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.object_storage\\.' "$$@" ;;
+       |  swift) shift
+       |    re='^tempest\\.api\\.object_storage\\.'
+       |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
+       |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
        |  magnum) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    # The cluster test writes what it finds in the cluster to /tmp/magnum-nodes (plugin 2.7.0 does not make it) and
        |    # runs /opt/stack/bin/kubectl on it; test_create_cluster_with_zero_nodes asks Magnum for a cluster of no nodes
