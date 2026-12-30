@@ -559,9 +559,12 @@ if __name__ == '__main__':
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
        |  swift) shift
+       |    # Seven tests are left out because the Ceph gateway answers differently from Swift (docs/PROD-TEMPEST.md, *The object
+       |    # storage tests*): account metadata headers, listing an account with another project's token, the metadata limits
+       |    # (not in its capabilities), versioning with X-Versions-Location, and container sync (a 10 minute wait).
        |    re='^tempest\\.api\\.object_storage\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
-       |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
+       |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_list_no_account_metadata|test_list_containers_with_non_authorized_user|test_create_container_metadata_(exceeds_overall_metadata_count|name_exceeds_max_length|value_exceeds_max_length)|test_versioned_container)(\\[|$$)|\\.test_container_sync_middleware\\.' "$$@" ;;
        |  magnum) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    # The cluster test writes what it finds in the cluster to /tmp/magnum-nodes (plugin 2.7.0 does not make it) and
        |    # runs /opt/stack/bin/kubectl on it; test_create_cluster_with_zero_nodes asks Magnum for a cluster of no nodes

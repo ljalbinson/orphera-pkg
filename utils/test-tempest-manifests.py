@@ -510,16 +510,30 @@ check("magnum with an option and no word keeps all the tests and passes the opti
       a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes(\[|$)", "--subunit"], a)
 c, d, a = wrapper("swift")
 check("swift uses the normal configuration, one test at a time, and Tempest's object storage API tests",
-      d == ws + "/etc" and a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\."], (d, a))
+      d == ws + "/etc" and a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\.", "--exclude-regex", r"\.(test_list_no_account_metadata|test_list_containers_with_non_authorized_user|test_create_container_metadata_(exceeds_overall_metadata_count|name_exceeds_max_length|value_exceeds_max_length)|test_versioned_container)(\[|$)|\.test_container_sync_middleware\."], (d, a))
+OS = "tempest.api.object_storage."
+gone = ["test_account_services.AccountTest.test_list_no_account_metadata[id-b904]", "test_account_services_negative.AccountNegativeTest.test_list_containers_with_non_authorized_user[id-070e,negative]",
+        "test_container_services_negative.ContainerNegativeTest.test_create_container_metadata_exceeds_overall_metadata_count[id-ac66,negative]",
+        "test_container_services_negative.ContainerNegativeTest.test_create_container_metadata_name_exceeds_max_length[id-41e6,negative]",
+        "test_container_services_negative.ContainerNegativeTest.test_create_container_metadata_value_exceeds_max_length[id-81e3,negative]",
+        "test_container_sync_middleware.ContainerSyncMiddlewareTest.test_container_synchronization[id-ea46,slow]", "test_object_version.ContainerTest.test_versioned_container[id-a151]"]
+kept = ["test_account_services.AccountTest.test_list_account_metadata[id-1]", "test_account_services.AccountTest.test_list_no_containers[id-2]",
+        "test_account_services_negative.AccountNegativeTest.test_list_containers_with_invalid_token[id-3,negative]",
+        "test_container_services_negative.ContainerNegativeTest.test_create_container_name_exceeds_max_length[id-4,negative]",
+        "test_container_services.ContainerTest.test_create_container_with_metadata_key[id-5]", "test_container_sync.ContainerSyncTest.test_container_synchronization[id-6]",
+        "test_object_version.ContainerTest.test_versioned_container_object[id-7]"]
+check("swift leaves out exactly the seven tests the gateway answers differently",
+      all(re.search(a[-1], OS + g) for g in gone) and not any(re.search(a[-1], OS + k) for k in kept),
+      [g for g in gone if not re.search(a[-1], OS + g)] + [k for k in kept if re.search(a[-1], OS + k)])
 check("the regex of swift matches those tests and not the compute tests",
-      re.search(a[-1], "tempest.api.object_storage.test_object_services.ObjectTest.test_create_object[id-1,smoke]")
-      and not re.search(a[-1], "tempest.api.compute.servers.test_x.X.test"), a)
+      re.search(a[4], "tempest.api.object_storage.test_object_services.ObjectTest.test_create_object[id-1,smoke]")
+      and not re.search(a[4], "tempest.api.compute.servers.test_x.X.test"), a)
 c, d, a = wrapper("swift", "test_container_services")
 check("swift with a word narrows the tests to those whose name contains it",
-      d == ws + "/etc" and a[-2:] == ["--regex", r"^tempest\.api\.object_storage\..*test_container_services"], (d, a))
+      d == ws + "/etc" and a[-4:-2] == ["--regex", r"^tempest\.api\.object_storage\..*test_container_services"], (d, a))
 c, d, a = wrapper("swift", "--subunit")
 check("swift with an option and no word keeps all the tests and passes the option on",
-      a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\.", "--subunit"], a)
+      a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\.", "--exclude-regex", r"\.(test_list_no_account_metadata|test_list_containers_with_non_authorized_user|test_create_container_metadata_(exceeds_overall_metadata_count|name_exceeds_max_length|value_exceeds_max_length)|test_versioned_container)(\[|$)|\.test_container_sync_middleware\.", "--subunit"], a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)

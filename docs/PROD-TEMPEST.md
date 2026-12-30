@@ -608,8 +608,23 @@ normal configuration (`etc`: the accounts `tempest` and `tempest-alt` have the r
 the operator). `utils/tempest-start.sh --verb swift` and `utils/tempest-progress.sh --verb swift` run and follow them detached.
 The smoke run (`orphera-tempest smoke`) now includes the object storage tests that Tempest marks as smoke tests.
 
-The tests that ask for the role `ResellerAdmin` (account quotas) have no account with that role and are expected to fail or skip
-until one is made. Results of runs: none yet.
+The first whole run (140 tests, 11 min 56 s) passed 130, skipped 3 and failed 7. All seven are differences between the Ceph
+gateway and Swift, and the verb leaves them out (`--exclude-regex`):
+
+| Test | What happens | Why |
+|---|---|---|
+| `test_create_container_metadata_exceeds_overall_metadata_count`, `..._name_exceeds_max_length`, `..._value_exceeds_max_length` | `KeyError: 'max_meta_count'` (and the name and value lengths) | the tests read the limits from the gateway's capabilities (`/swift/info`), which does not list them; the gateway enforces limits of its own |
+| `test_list_no_account_metadata` | the account's HEAD has `X-Account-Meta-Quota-Containers: 1000` | the gateway's default container quota is shown as account metadata |
+| `test_list_containers_with_non_authorized_user` | 200 where the test expects 403 | the gateway ignores the project in the URL for the account list and answers with the account of the token. Checked by hand on 2026-12-30: with the `tempest-alt` token and the `tempest` URL the list showed `tempest-alt`'s own container, creating a container in the other project's account gave 403, and so did reading one of its containers |
+| `test_versioned_container` | 412 on creating a container with `X-Versions-Location` | the gateway has no Swift object versioning by that header |
+| `ContainerSyncMiddlewareTest.test_container_synchronization` | waits 10 minutes, then the two containers differ | the gateway has no container sync (the older `ContainerSyncTest` skips itself: `container_sync = false`) |
+
+The account quota tests (they ask for the role `ResellerAdmin`) are not among the failures. Results of runs:
+
+| Run | Tests | Passed | Skipped | Failed | Time |
+|---|---|---|---|---|---|
+| 2026-12-30, `test_container_services` | 34 | 31 | 0 | 3 | 12 s |
+| 2026-12-30, the whole verb, first | 140 | 130 | 3 | 7 | 11 min 56 s |
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 
