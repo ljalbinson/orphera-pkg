@@ -580,6 +580,13 @@ What the first whole run showed, and what was done about it:
   and its helper script fails the test when any pod of the cluster is in a state other than Running (a pod that has finished,
   such as a completed Job, counts).
 
+- The second run failed the cluster test in 4 s with `404 Unable to find keypair magnum-test`: the plugin's `ClusterTest` deletes
+  the key pair `magnum-test` of the tempest user when it finds one and creates it when it does not, and never deletes it at the
+  end, so every second run finds none for its cluster. The verb deletes the key pair first (as the tempest user; no error if
+  there is none). The plugin makes it again for that run.
+- The exclusion of the zero-nodes test must match test ids that end in `[id-...,positive,slow]`; the first version, anchored at
+  the end of the name, matched nothing and the test ran again.
+
 Results of runs:
 
 | Run | Tests | Passed | Skipped | Failed | Time |

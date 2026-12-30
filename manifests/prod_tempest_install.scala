@@ -559,10 +559,14 @@ if __name__ == '__main__':
        |    # The cluster test writes what it finds in the cluster to /tmp/magnum-nodes (plugin 2.7.0 does not make it) and
        |    # runs /opt/stack/bin/kubectl on it; test_create_cluster_with_zero_nodes asks Magnum for a cluster of no nodes
        |    # without a microversion that allows it, which Magnum 2025.1 refuses (400), so it can only fail.
+       |    # The plugin's ClusterTest deletes the key pair magnum-test of the tempest user when it finds it and makes it when it
+       |    # does not, and leaves it behind: every second run would find no key pair for its cluster (404). It is deleted first.
+       |    ( set -a; . /etc/orphera-tempest/env; set +a
+       |      OS_USERNAME=tempest OS_PASSWORD="$$TEMPEST_PASSWORD" OS_PROJECT_NAME=tempest $venv/bin/openstack keypair delete magnum-test >/dev/null 2>&1 ) || true
        |    mkdir -p /tmp/magnum-nodes
        |    re='^magnum_tempest_plugin\\.tests\\.api\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
-       |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.test_create_cluster_with_zero_nodes$$' "$$@" ;;
+       |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.test_create_cluster_with_zero_nodes(\\[|$$)' "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
