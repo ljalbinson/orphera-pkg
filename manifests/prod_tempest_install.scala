@@ -556,9 +556,13 @@ if __name__ == '__main__':
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
        |  magnum) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
+       |    # The cluster test writes what it finds in the cluster to /tmp/magnum-nodes (plugin 2.7.0 does not make it) and
+       |    # runs /opt/stack/bin/kubectl on it; test_create_cluster_with_zero_nodes asks Magnum for a cluster of no nodes
+       |    # without a microversion that allows it, which Magnum 2025.1 refuses (400), so it can only fail.
+       |    mkdir -p /tmp/magnum-nodes
        |    re='^magnum_tempest_plugin\\.tests\\.api\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
-       |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
+       |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.test_create_cluster_with_zero_nodes$$' "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
@@ -653,6 +657,20 @@ if __name__ == '__main__':
       timeout = 600
     ).after(trovePlugin)
 
+    // The plugin's cluster test runs /opt/stack/bin/kubectl (a path of the plugin's own gate) on the cluster it made.
+    val kubectl = command(
+      s"kubectl is in $base/bin and linked from /opt/stack/bin/kubectl",
+      s"""set -e
+         |ver=$$(curl -fsSL https://dl.k8s.io/release/stable.txt)
+         |mkdir -p $base/bin /opt/stack/bin
+         |curl -fsSL -o $base/bin/kubectl.part https://dl.k8s.io/release/$$ver/bin/linux/amd64/kubectl
+         |chmod 755 $base/bin/kubectl.part
+         |mv $base/bin/kubectl.part $base/bin/kubectl
+         |ln -sf $base/bin/kubectl /opt/stack/bin/kubectl""".stripMargin,
+      unless = s"test -x $base/bin/kubectl && test -L /opt/stack/bin/kubectl && $base/bin/kubectl version --client >/dev/null 2>&1",
+      timeout = 300
+    ).after(baseDir)
+
     val fixturesFile = file(
       fixturesPath,
       fixturesPython,
@@ -702,6 +720,7 @@ if __name__ == '__main__':
       octaviaPlugin,
       trovePlugin,
       magnumPlugin,
+      kubectl,
       fixturesFile,
       wrapper,
       fixtures

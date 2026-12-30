@@ -553,13 +553,12 @@ the fixtures read the cluster template of that name, which `prod_magnum_cluster.
 | `cluster_creation_timeout` | 45 (minutes) | the manifest's own test cluster takes 15 to 40 minutes |
 | `copy_logs`, `copy_logs_success` | `false` | copying logs needs SSH to the cluster nodes |
 
-The classes: `ClusterTemplateTest` (19 tests: create, show, list, update and delete templates, with and without the optional
-fields), `ClusterTemplateAdminTest` (2), `MagnumServiceTest` (2: the list of Magnum services) and `ClusterTest` (7). Six of the
-`ClusterTest` tests ask for clusters that must be refused (a template that does not exist, zero nodes, zero masters, a flavor
-that does not exist, update and delete of a cluster that does not exist); `test_create_list_sign_delete_clusters` builds a real
-Kubernetes cluster, waits for it, signs a certificate and deletes it. It makes two servers and a load balancer in the project
-`tempest` and takes 15 to 40 minutes; the test is stopped after an hour. The `rbac` classes skip themselves, as prod Magnum does
-not enforce scope. Run the cluster test detached:
+The classes: `ClusterTemplateTest` (19 tests: create, show, list, update and delete templates), `ClusterTemplateAdminTest` (2),
+`MagnumServiceTest` (2: the list of Magnum services) and `ClusterTest` (7). Four classes of RBAC tests skip themselves, as prod
+Magnum does not enforce scope. Six of the `ClusterTest` tests ask for clusters that must be refused or a cluster that is not there;
+`test_create_list_sign_delete_clusters` builds a real Kubernetes cluster in the project `tempest` (two servers and a load balancer),
+waits for it, signs a certificate, lists the nodes and pods through the Kubernetes API, runs `kubectl` on it, and deletes it. The
+cluster takes about 24 minutes to come up on prod, and the plugin then waits 5 minutes for the pods to start. Run it detached:
 
     utils/tempest-start.sh --verb magnum
     utils/tempest-progress.sh --verb magnum
@@ -569,8 +568,25 @@ Narrow runs, for the API tests that make no cluster (a few minutes):
     orphera run --nodes prod0 --timeout 900 -- /usr/local/sbin/orphera-tempest magnum ClusterTemplateTest
     orphera run --nodes prod0 --timeout 300 -- /usr/local/sbin/orphera-tempest magnum MagnumServiceTest
 
-The plugin looks up a key pair (`keypair_name`, `magnum-test` by default) and creates it when it is not there. Results of runs:
-none yet.
+What the first whole run showed, and what was done about it:
+
+- `test_create_cluster_with_zero_nodes` fails with `400 Resizing a nodegroup to zero is not supported in the provided
+  microversion`: the plugin asks for a cluster of no nodes without a microversion header, and Magnum refuses that. The test
+  cannot pass against this Magnum, so the `magnum` verb leaves it out (`--exclude-regex`).
+- `test_create_list_sign_delete_clusters` built the cluster and reached its Kubernetes API from prod0, then failed with
+  `FileNotFoundError: /tmp/magnum-nodes/api-list-nodes`: plugin 2.7.0 expects the directory to be there (the plugin's own gate
+  makes it). The verb now makes it. The plugin then runs `/opt/stack/bin/kubectl` (the path of the plugin's gate), so
+  `prod_tempest_install.scala` installs the current stable `kubectl` into `/opt/orphera-tempest/bin` and links it from there;
+  and its helper script fails the test when any pod of the cluster is in a state other than Running (a pod that has finished,
+  such as a completed Job, counts).
+
+Results of runs:
+
+| Run | Tests | Passed | Skipped | Failed | Time |
+|---|---|---|---|---|---|
+| 2026-12-30, `ClusterTemplateTest` | 20 | 19 | 1 | 0 | 57 s |
+| 2026-12-30, `MagnumServiceTest` | 3 | 2 | 1 | 0 | 3 s |
+| 2026-12-30, the whole verb, first | 34 | 28 | 4 | 2 | 25 min 50 s |
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 

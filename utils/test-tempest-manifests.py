@@ -483,13 +483,17 @@ check("trove with an option and no word keeps all the tests and passes the optio
       a[3:5] == ["--regex", r"^trove_tempest_plugin\.tests\.scenario\."] and a[-1] == "--subunit", a)
 c, d, a = wrapper("magnum")
 check("magnum uses etc-admin, one test at a time, and all the Magnum API tests",
-      d == ws + "/etc-admin" and a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\."], (d, a))
+      d == ws + "/etc-admin" and a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes$"], (d, a))
+check("magnum makes /tmp/magnum-nodes, which the cluster test writes to, and leaves out the zero-nodes test only",
+      os.path.isdir("/tmp/magnum-nodes") and re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_nodes")
+      and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_cluster_with_zero_masters")
+      and not re.search(a[-1], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_list_sign_delete_clusters"), a)
 c, d, a = wrapper("magnum", "ClusterTemplateTest")
 check("magnum with a word narrows the tests to those whose name contains it",
-      d == ws + "/etc-admin" and a[-2:] == ["--regex", r"^magnum_tempest_plugin\.tests\.api\..*ClusterTemplateTest"], (d, a))
+      d == ws + "/etc-admin" and a[-4:-2] == ["--regex", r"^magnum_tempest_plugin\.tests\.api\..*ClusterTemplateTest"], (d, a))
 c, d, a = wrapper("magnum", "--subunit")
 check("magnum with an option and no word keeps all the tests and passes the option on",
-      a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--subunit"], a)
+      a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes$", "--subunit"], a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)
