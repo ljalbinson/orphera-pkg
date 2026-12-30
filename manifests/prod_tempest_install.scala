@@ -346,7 +346,10 @@ def render(s, conf_dir=CONF_DIR):
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
-        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', 'trove = true', 'magnum = true', '',
+        'swift = true', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', 'trove = true', 'magnum = true', '',
+        # Object storage is the Ceph RADOS Gateway's Swift API (prod_rgw_cluster.scala). Container sync is a Swift feature
+        # the gateway does not have.
+        '[object-storage-feature-enabled]', 'container_sync = false', '',
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
@@ -555,6 +558,7 @@ if __name__ == '__main__':
        |    re='^trove_tempest_plugin\\.tests\\.scenario\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
+       |  swift) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.object_storage\\.' "$$@" ;;
        |  magnum) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    # The cluster test writes what it finds in the cluster to /tmp/magnum-nodes (plugin 2.7.0 does not make it) and
        |    # runs /opt/stack/bin/kubectl on it; test_create_cluster_with_zero_nodes asks Magnum for a cluster of no nodes

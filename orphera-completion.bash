@@ -911,7 +911,7 @@ _tempest_verbs() {
   [ -r "$script" ] || script=$(command -v "$script" 2>/dev/null)
   script="${script%/*}/tempest-start.sh"
   [ -r "$script" ] && verbs=$(sed -n 's/^case "\$VERB" in \([a-z|]*\)) .*/\1/p' "$script" 2>/dev/null | tr '|' ' ')
-  echo "${verbs:-full designate octavia trove magnum}"
+  echo "${verbs:-full designate octavia trove magnum swift}"
 }
 
 # The scripts of utils/ that start and check the prod cloud, stop and start the lab stacks (Slurm, Kafka, Lustre),

@@ -408,6 +408,12 @@ check("with the template, tempest.conf has the [magnum] section made from it, an
 check("the other directories have the same [magnum] section",
       all(want_mg in open(T + "/var/workspace/" + d + "/tempest.conf").read() for d in ("etc-admin", "etc-octavia")))
 
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("tempest.conf has swift = true and container sync off (the gateway has none), in every directory",
+      all("swift = true" in open(T + "/var/workspace/" + d + "/tempest.conf").read()
+          and "[object-storage-feature-enabled]\ncontainer_sync = false\n" in open(T + "/var/workspace/" + d + "/tempest.conf").read()
+          for d in ("etc", "etc-admin", "etc-octavia")), conf)
+
 # a project that does not exist: the failure is provoked, captured and asserted
 fresh(["tempest"])
 for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempest.conf"):
@@ -502,6 +508,12 @@ check("magnum with a word narrows the tests to those whose name contains it",
 c, d, a = wrapper("magnum", "--subunit")
 check("magnum with an option and no word keeps all the tests and passes the option on",
       a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--exclude-regex", r"\.test_create_cluster_with_zero_nodes(\[|$)", "--subunit"], a)
+c, d, a = wrapper("swift")
+check("swift uses the normal configuration, one test at a time, and Tempest's object storage API tests",
+      d == ws + "/etc" and a == ["run", "--concurrency", "1", "--regex", r"^tempest\.api\.object_storage\."], (d, a))
+check("the regex of swift matches those tests and not the compute tests",
+      re.search(a[-1], "tempest.api.object_storage.test_object_services.ObjectTest.test_create_object[id-1,smoke]")
+      and not re.search(a[-1], "tempest.api.compute.servers.test_x.X.test"), a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)

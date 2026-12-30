@@ -124,7 +124,7 @@ eq "shutdown-all.sh --wait takes a number" "$(p 'utils/shutdown-all.sh --wait ')
 eq "shutdown-all.sh is registered" "$(complete -p ./utils/shutdown-all.sh | sed 's/.*-F \([^ ]*\) .*/\1/')" "_prod_script_completions"
 eq "tempest-start.sh: the options" "$(p 'utils/tempest-start.sh --')" "--verb --yes --log --skip-check --help"
 eq "tempest-progress.sh: the options" "$(p 'utils/tempest-progress.sh --')" "--verb --log --expected --help"
-eq "tempest-start.sh --verb offers the verbs the script accepts" "$(p 'utils/tempest-start.sh --verb ')" "full designate octavia trove magnum"
+eq "tempest-start.sh --verb offers the verbs the script accepts" "$(p 'utils/tempest-start.sh --verb ')" "full designate octavia trove magnum swift"
 eq "tempest-progress.sh --verb offers the same" "$(p 'utils/tempest-progress.sh --verb t')" "trove"
 # every verb offered is one the script accepts: the script's own check, run for each with an `orphera` that fails at
 # once, so that nothing is started

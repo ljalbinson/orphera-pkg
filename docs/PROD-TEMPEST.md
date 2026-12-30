@@ -179,7 +179,7 @@ A skip is not a failure; each says why in its line (`SKIPPED: ...`). The 24 in t
 | `Missing Identity Admin API credentials in configuration` (the Identity admin tests and three scenario tests) | Tempest has no admin account, on purpose. These tests are not run against prod. |
 | `IPv6 Tests are disabled` | The provider network is IPv4 only (`ipv6 = false`). |
 | `Validation should be enabled ...` | Tests that log into the guest need `run_validation = true`: floating IPs that prod0 can reach, and an SSH key. Not set up. |
-| `... skipped as swift is not available` | `swift = false` in the configuration. The object store (`PROD-OBJECT-STORAGE.md`) is tested by `manifests/test_rgw.sh`. |
+| `... skipped as swift is not available` | `swift = false` in the configuration (it has been `true` since the object storage tests were added: see *The object storage tests*). |
 | `Horizon support is required` | `horizon = false`. |
 
 ## What the first full run found
@@ -596,6 +596,20 @@ Results of runs:
 | 2026-12-30, the whole verb, first | 34 | 28 | 4 | 2 | 25 min 50 s |
 | 2026-12-30, the whole verb, second (key pair missing) | 34 | 28 | 4 | 2 | 1 min 32 s |
 | 2026-12-30, the whole verb, third (after the fixes above) | 33 | 29 | 4 | 0 | 26 min 22 s |
+
+To set it up: `orphera apply manifests/prod_tempest_install.scala`.
+
+## The object storage tests
+
+`swift = true` is in `tempest.conf` (every directory) and `[object-storage-feature-enabled] container_sync = false`: the object
+store is the Ceph RADOS Gateway's Swift API (`prod_rgw_cluster.scala`, `PROD-OBJECT-STORAGE.md`), which has no container sync.
+`orphera-tempest swift [more tempest arguments]` runs Tempest's own `tempest.api.object_storage` tests, one at a time, with the
+normal configuration (`etc`: the accounts `tempest` and `tempest-alt` have the role `member`, which is what the tests ask for as
+the operator). `utils/tempest-start.sh --verb swift` and `utils/tempest-progress.sh --verb swift` run and follow them detached.
+The smoke run (`orphera-tempest smoke`) now includes the object storage tests that Tempest marks as smoke tests.
+
+The tests that ask for the role `ResellerAdmin` (account quotas) have no account with that role and are expected to fail or skip
+until one is made. Results of runs: none yet.
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 

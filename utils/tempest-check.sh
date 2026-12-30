@@ -71,7 +71,7 @@ def guarded(what, fn):
 
 def units():
     live = []
-    for u in ('orphera-tempest-full', 'orphera-tempest-rerun', 'orphera-tempest-designate', 'orphera-tempest-octavia', 'orphera-tempest-trove', 'orphera-tempest-magnum'):
+    for u in ('orphera-tempest-full', 'orphera-tempest-rerun', 'orphera-tempest-designate', 'orphera-tempest-octavia', 'orphera-tempest-trove', 'orphera-tempest-magnum', 'orphera-tempest-swift'):
         s = subprocess.run(['systemctl', 'is-active', u], capture_output=True, text=True).stdout.strip()
         if s in ('active', 'activating', 'reloading'):
             live.append('%s is %s' % (u, s))

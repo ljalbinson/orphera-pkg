@@ -231,10 +231,12 @@ out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia check); rc=$
 [ $rc -eq 1 ] && [[ $out == *"orphera-tempest-octavia is active"* ]]; ok "tempest-check.sh sees a running octavia run" $? "$out"
 rm -f "$SDRUN_LOG"; out=$(start --verb magnum --yes); rc=$?
 [ $rc -eq 0 ] && [[ $out == *"log $T/state/magnum.log"* && $out == *"Kubernetes cluster"* && $out == *"tempest-progress.sh --verb magnum"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-magnum --collect"* && $(cat "$SDRUN_LOG") == *"orphera-tempest magnum" ]]; ok "magnum: the unit orphera-tempest-magnum runs orphera-tempest magnum and the log is magnum.log" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(start --verb swift --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"log $T/state/swift.log"* && $out == *"tempest-progress.sh --verb swift"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-swift --collect"* && $(cat "$SDRUN_LOG") == *"orphera-tempest swift" ]]; ok "swift: the unit orphera-tempest-swift runs orphera-tempest swift and the log is swift.log" $? "$out"
 out=$(start --verb nova --yes); rc=$?
-[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate, octavia, trove or magnum"* ]]; ok "start: another verb is refused" $? "$out"
+[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate, octavia, trove, magnum or swift"* ]]; ok "start: another verb is refused" $? "$out"
 out=$(prog --verb nova); rc=$?
-[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate, octavia, trove or magnum"* ]]; ok "progress: another verb is refused" $? "$out"
+[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate, octavia, trove, magnum or swift"* ]]; ok "progress: another verb is refused" $? "$out"
 rm -f "$T"/state/*.log "$T"/state/*.started
 : > "$T/state/full9.log"
 out=$(prog --verb octavia); rc=$?

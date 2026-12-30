@@ -12,7 +12,8 @@
 #                 trove (the Trove plugin's MySQL scenario tests: every test class makes a database instance, a guest
 #                 that has to boot and pull the database image, about 20 minutes) or magnum (the Magnum plugin's API tests;
 #                 one of them builds a real Kubernetes cluster, 15 to 40 minutes, and every test that makes a cluster
-#                 template or cluster uses the project tempest)
+#                 template or cluster uses the project tempest) or swift (Tempest's own object storage API tests against the
+#                 Ceph gateway's Swift API)
 #   --yes         do not ask before starting (a run makes load: servers, volumes, networks and load balancers are
 #                 created and deleted)
 #   --log NAME    the log file in /var/lib/orphera-tempest (default: the next free one: full.log, full2.log, ... or
@@ -40,10 +41,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-case "$VERB" in full|designate|octavia|trove|magnum) : ;; *) die "--verb is full, designate, octavia, trove or magnum, not '$VERB'" ;; esac
+case "$VERB" in full|designate|octavia|trove|magnum|swift) : ;; *) die "--verb is full, designate, octavia, trove, magnum or swift, not '$VERB'" ;; esac
 case "$VERB" in
   octavia) LOAD="several hours of load: every load balancer is an amphora that has to boot" ;;
   trove) LOAD="every test class makes a database instance, which has to boot: up to an hour of load" ;;
+  swift) LOAD="Tempest's object storage API tests against the Ceph gateway: containers and objects are made and deleted in the project tempest, little load" ;;
   magnum) LOAD="one test builds a Kubernetes cluster (two servers and a load balancer): up to an hour of load" ;;
   designate) LOAD="about 30 minutes of load" ;;
   *) LOAD="about an hour of load" ;;
@@ -72,7 +74,7 @@ fi
 
 # on prod0: pick the log, refuse a running unit and an existing log, leave the start time, start the unit
 REMOTE="STATE='$STATE'; SBIN='$SBIN'; WANT='$LOG'; VERB='$VERB'
-for u in full rerun designate octavia trove magnum; do
+for u in full rerun designate octavia trove magnum swift; do
   if systemctl is-active --quiet orphera-tempest-\$u; then echo \"START-REFUSED orphera-tempest-\$u is already running\"; exit 1; fi
 done
 cd \"\$STATE\" || { echo \"START-REFUSED no \$STATE\"; exit 1; }
