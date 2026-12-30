@@ -594,6 +594,8 @@ Results of runs:
 | 2026-12-30, `ClusterTemplateTest` | 20 | 19 | 1 | 0 | 57 s |
 | 2026-12-30, `MagnumServiceTest` | 3 | 2 | 1 | 0 | 3 s |
 | 2026-12-30, the whole verb, first | 34 | 28 | 4 | 2 | 25 min 50 s |
+| 2026-12-30, the whole verb, second (key pair missing) | 34 | 28 | 4 | 2 | 1 min 32 s |
+| 2026-12-30, the whole verb, third (after the fixes above) | 33 | 29 | 4 | 0 | 26 min 22 s |
 
 To set it up: `orphera apply manifests/prod_tempest_install.scala`.
 
