@@ -201,6 +201,11 @@ if cmd in ("flavor", "image"):
         out({"id": cmd + "-" + a[2]})
     st[cmd].append(a[-3] if a[-2] == "-f" else a[-1]); out({"id": "x"})
 if cmd == "network" and a[1] == "show": out({"id": "ext-1"})
+if cmd == "coe":
+    if a[:4] != ["coe", "cluster", "template", "show"]: err("fake openstack: unhandled " + " ".join(a))
+    if a[4] not in st.get("templates", []): err("Cluster template %s could not be found (HTTP 404)" % a[4])
+    out({"uuid": "tpl-uuid-1", "name": a[4], "image_id": "img-k8s", "external_network_id": "ext-net-1", "flavor_id": "orphera.k8s",
+         "master_flavor_id": "orphera.k8s", "dns_nameserver": "10.10.1.5", "coe": "kubernetes", "network_driver": "calico", "labels": {}})
 if cmd in ("network", "subnet", "router") and a[1] == "list":
     p = project_of(a)
     out([{"ID": o["id"], "Name": o["name"]} for o in st[cmd] if o["project"] == p])
@@ -380,6 +385,29 @@ check("ensure then makes that flavor and nothing else",
       c == 0 and "flavor tempest.trove-resize" in o and log.count(" create ") == 1
       and "flavor create --id orphera-trove-resize --vcpus 2 --ram 3072 --disk 10 --public tempest.trove-resize -f json" in log, o + e + log)
 
+# the Magnum plugin: `magnum = true` always; the [magnum] section is made from the cluster template, and only with the env variable
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+check("without TEMPEST_MAGNUM_TEMPLATE tempest.conf has magnum = true and no [magnum] section",
+      "magnum = true" in conf and "[magnum]" not in conf, conf)
+with open(T + "/env", "a") as f:
+    f.write("TEMPEST_MAGNUM_TEMPLATE=orphera-k8s\n")
+fresh(["tempest", "tempest-alt", "tempest-demo"])
+c, o, e = fix("check")
+check("with the variable and no such cluster template, check says no", c == 1 and o == "" and e == "", o + e)
+c, o, e = fix("ensure")
+check("ensure then refuses and names the template and what makes it (the failure is provoked and asserted here)",
+      c == 1 and "cluster template orphera-k8s" in e and "prod_magnum_cluster.scala" in e and "still missing" in e, o + e)
+st = state(); st["templates"] = ["orphera-k8s"]; json.dump(st, open(T + "/state.json", "w"))
+c, o, e = fix("ensure")
+conf = open(T + "/var/workspace/etc/tempest.conf").read()
+want_mg = ("[magnum]\nimage_id = img-k8s\nnic_id = ext-net-1\nflavor_id = orphera.k8s\nmaster_flavor_id = orphera.k8s\n"
+           "dns_nameserver = 10.10.1.5\ncoe = kubernetes\nnetwork_driver = calico\ncluster_template_id = tpl-uuid-1\n"
+           "cluster_creation_timeout = 45\ncopy_logs = false\ncopy_logs_success = false\n")
+check("with the template, tempest.conf has the [magnum] section made from it, and check says yes",
+      c == 0 and want_mg in conf and "magnum = true" in conf and fix("check")[0] == 0, o + e + conf)
+check("the other directories have the same [magnum] section",
+      all(want_mg in open(T + "/var/workspace/" + d + "/tempest.conf").read() for d in ("etc-admin", "etc-octavia")))
+
 # a project that does not exist: the failure is provoked, captured and asserted
 fresh(["tempest"])
 for f in (T + "/var/workspace/etc/accounts.yaml", T + "/var/workspace/etc/tempest.conf"):
@@ -412,10 +440,11 @@ def wrapper(*args):
 
 c, d, a = wrapper("smoke")
 check("smoke runs the smoke tests of Tempest itself, not those of the plugins (which ask for accounts etc does not have)",
-      c == 0 and d == ws + "/etc" and a == ["run", "--smoke", "--exclude-regex", r"^(designate|octavia|trove)_tempest_plugin\.", "--concurrency", "1"], (d, a))
+      c == 0 and d == ws + "/etc" and a == ["run", "--smoke", "--exclude-regex", r"^(designate|octavia|trove|magnum)_tempest_plugin\.", "--concurrency", "1"], (d, a))
 check("the exclusion matches the plugins' tests and not Tempest's",
       re.search(a[3], "octavia_tempest_plugin.tests.scenario.v2.test_traffic_ops.X.test[smoke]") and re.search(a[3], "designate_tempest_plugin.tests.api.v2.t")
       and re.search(a[3], "trove_tempest_plugin.tests.scenario.test_instance_basic.TestInstanceBasicMySQL.test_database_access")
+      and re.search(a[3], "magnum_tempest_plugin.tests.api.v1.test_cluster.ClusterTest.test_create_list_sign_delete_clusters")
       and not re.search(a[3], "tempest.api.compute.servers.test_x.X.test[id-1,smoke]"), a)
 c, d, a = wrapper("designate")
 check("designate uses etc-admin and the Designate API tests", d == ws + "/etc-admin" and a[-2:] == ["--regex", r"^designate_tempest_plugin\.tests\.api\."], (d, a))
@@ -452,6 +481,15 @@ check("trove with a word narrows the tests to those whose name contains it, and 
 c, d, a = wrapper("trove", "--subunit")
 check("trove with an option and no word keeps all the tests and passes the option on",
       a[3:5] == ["--regex", r"^trove_tempest_plugin\.tests\.scenario\."] and a[-1] == "--subunit", a)
+c, d, a = wrapper("magnum")
+check("magnum uses etc-admin, one test at a time, and all the Magnum API tests",
+      d == ws + "/etc-admin" and a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\."], (d, a))
+c, d, a = wrapper("magnum", "ClusterTemplateTest")
+check("magnum with a word narrows the tests to those whose name contains it",
+      d == ws + "/etc-admin" and a[-2:] == ["--regex", r"^magnum_tempest_plugin\.tests\.api\..*ClusterTemplateTest"], (d, a))
+c, d, a = wrapper("magnum", "--subunit")
+check("magnum with an option and no word keeps all the tests and passes the option on",
+      a == ["run", "--concurrency", "1", "--regex", r"^magnum_tempest_plugin\.tests\.api\.", "--subunit"], a)
 c, d, a = wrapper("run", "--regex", "tempest.api.compute")
 check("anything else goes to tempest as given, with the normal configuration", d == ws + "/etc" and a == ["run", "--regex", "tempest.api.compute"], (d, a))
 shutil.rmtree(W)

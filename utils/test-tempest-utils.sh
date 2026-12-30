@@ -208,7 +208,7 @@ out=$(prog --log ../x); rc=$?
 [ $rc -eq 2 ] && [[ $out == *"not a plain file name"* ]]; ok "a path as --log is refused" $? "$out"
 out=$("$repo/utils/tempest-progress.sh" --help); [[ $out == *"Usage:"* && $out != *"set -uo"* ]]; ok "--help prints the header" $? "$out"
 
-echo "the verbs (octavia, designate, trove)"
+echo "the verbs (octavia, designate, trove, magnum)"
 mk; rm -f "$SDRUN_LOG" "$T"/state/*.log "$T"/state/*.started
 : > "$T/state/full9.log"
 out=$(start --verb octavia --yes); rc=$?
@@ -229,10 +229,12 @@ rm -f "$SDRUN_LOG"; out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-
 [ $rc -eq 1 ] && [[ $out == *"orphera-tempest-full is already running"* ]] && [ ! -e "$SDRUN_LOG" ]; ok "a running full run blocks the octavia run (they share the accounts)" $? "$out"
 out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-octavia check); rc=$?
 [ $rc -eq 1 ] && [[ $out == *"orphera-tempest-octavia is active"* ]]; ok "tempest-check.sh sees a running octavia run" $? "$out"
-out=$(start --verb magnum --yes); rc=$?
-[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate, octavia or trove"* ]]; ok "start: another verb is refused" $? "$out"
-out=$(prog --verb magnum); rc=$?
-[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate, octavia or trove"* ]]; ok "progress: another verb is refused" $? "$out"
+rm -f "$SDRUN_LOG"; out=$(start --verb magnum --yes); rc=$?
+[ $rc -eq 0 ] && [[ $out == *"log $T/state/magnum.log"* && $out == *"Kubernetes cluster"* && $out == *"tempest-progress.sh --verb magnum"* && $(cat "$SDRUN_LOG") == *"--unit=orphera-tempest-magnum --collect"* && $(cat "$SDRUN_LOG") == *"orphera-tempest magnum" ]]; ok "magnum: the unit orphera-tempest-magnum runs orphera-tempest magnum and the log is magnum.log" $? "$out"
+out=$(start --verb nova --yes); rc=$?
+[ $rc -eq 1 ] && [[ $out == *"--verb is full, designate, octavia, trove or magnum"* ]]; ok "start: another verb is refused" $? "$out"
+out=$(prog --verb nova); rc=$?
+[ $rc -eq 2 ] && [[ $out == *"--verb is full, designate, octavia, trove or magnum"* ]]; ok "progress: another verb is refused" $? "$out"
 rm -f "$T"/state/*.log "$T"/state/*.started
 : > "$T/state/full9.log"
 out=$(prog --verb octavia); rc=$?
@@ -253,7 +255,7 @@ cat > "$T/state/trove.log" <<'LOG'
 LOG
 echo $(( $(date +%s) - 300 )) > "$T/state/trove.log.started"
 out=$(SYSTEMCTL_STATE=active SYSTEMCTL_UNIT=orphera-tempest-trove prog --verb trove); rc=$?
-[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"trove.log"* && $out == *"tests: 2 of about 21 (9%): 1 passed, 1 skipped, 0 failed"* ]]; ok "progress trove: reads its log and its unit, expects 21 tests by default" $? "$out"
+[ $rc -eq 0 ] && [[ $out == *"unit: running"* && $out == *"trove.log"* && $out == *"tests: 2 of about 13 (15%): 1 passed, 1 skipped, 0 failed"* ]]; ok "progress trove: reads its log and its unit, expects 13 tests by default" $? "$out"
 
 if [ "$fails" -eq 0 ]; then echo "test-tempest-utils: all $passes checks passed"; else echo "test-tempest-utils: $fails of $((passes + fails)) checks FAILED"; fi
 [ "$fails" -eq 0 ]

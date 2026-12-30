@@ -43,11 +43,18 @@ import orphera.orchestrator.*
 //     with workspace/etc-admin (the plugin's classes ask for the admin account too). The backup, Cinder backup and replication
 //     classes are not run: prod Trove has neither backups to Swift nor replication yet (prod_trove_cluster.scala).
 //
+//   - the Magnum plugin (magnum-tempest-plugin 2.7.0, the 2025.1 release) and python-magnumclient (for `openstack coe ...`) in the
+//     same virtualenv, with `magnum = true` and a [magnum] section in tempest.conf made from the cluster template orphera-k8s
+//     that prod_magnum_cluster.scala makes (its image, flavors, DNS server, network driver and external network), so that the
+//     plugin's clusters are the ones that work on this cloud. `orphera-tempest magnum [part of a test name]` runs the plugin's
+//     API tests with the accounts of etc-admin: the cluster test builds a real Kubernetes cluster in the project tempest (15 to
+//     40 minutes); the RBAC classes skip themselves (Magnum does not enforce scope here).
+//
 // A second run changes nothing. The script holds no password; they are in /etc/orphera-tempest/env (0600, root): the
 // admin password (secret prod/keystone/admin) and the tempest user's (prod/tempest/password).
 //
 // Not done here: validation over SSH (run_validation is false: it needs floating addresses reachable from prod0), the
-// Magnum plugin, the Trove backup and replication tests, the Octavia scenario tests (they need validation over SSH and a test web server on the
+// Trove backup and replication tests, the Octavia scenario tests (they need validation over SSH and a test web server on the
 // member servers), a way to run it on a schedule. How to use it: docs/PROD-TEMPEST.md. Not compiled or run where this was written;
 // the fixtures script was run against a stand-in for the openstack client only.
 object prod_tempest_install extends OrpheraApply:
@@ -103,6 +110,10 @@ object prod_tempest_install extends OrpheraApply:
     .map(_.trim)
     .filter(_.nonEmpty)
     .getOrElse("8.0.29")
+  private val magnumPluginVersion =
+    "2.7.0" // the release of 2025.1 (Epoxy), 2025-03-21
+  // The cluster template prod_magnum_cluster.scala makes; the plugin's [magnum] settings are read from it.
+  private val magnumTemplate = "orphera-k8s"
   private val fixturesPath = "/usr/local/sbin/orphera-tempest-fixtures"
   private val wrapperPath = "/usr/local/sbin/orphera-tempest"
 
@@ -120,6 +131,7 @@ object prod_tempest_install extends OrpheraApply:
       s"TEMPEST_PASSWORD=${tempestPassword.reveal}",
       s"TEMPEST_DNS_NAMESERVERS=${ProdSite.dnsNameservers.mkString(",")}",
       s"TEMPEST_TROVE_MYSQL_VERSION=$troveMysqlVersion",
+      s"TEMPEST_MAGNUM_TEMPLATE=$magnumTemplate",
       ""
     ).mkString("\n")
 
@@ -197,6 +209,9 @@ def load_env():
 
 
 ENV = load_env()
+# What the Magnum plugin's classes use: the cluster template that prod_magnum_cluster.scala makes (named in the env file;
+# the plugin's image, flavors, DNS server, network driver and external network are read from it).
+MAGNUM_TEMPLATE = ENV.get('TEMPEST_MAGNUM_TEMPLATE')
 
 
 def osc(*args, check=True):
@@ -272,6 +287,7 @@ def gather():
     s['flavors'] = {n: flavor(n) for n, _, _ in FLAVORS}
     s['trove_resize'] = flavor(TROVE_RESIZE[1])
     s['images'] = {n: image(n) for n in IMAGES}
+    s['magnum'] = osc('coe', 'cluster', 'template', 'show', MAGNUM_TEMPLATE, '-f', 'json', check=False) if MAGNUM_TEMPLATE else None
     return s
 
 
@@ -302,6 +318,8 @@ def missing(s):
     if s['trove_resize'] is None:
         out.append('flavor ' + TROVE_RESIZE[1])
     out += ['image ' + n for n, v in s['images'].items() if v is None]
+    if MAGNUM_TEMPLATE and s['magnum'] is None:
+        out.append('cluster template %s (made by prod_magnum_cluster.scala)' % MAGNUM_TEMPLATE)
     for p, r in s['projects'].items():
         out += ['%s: quota %s is %s' % (p, k, r['quotas'].get(k)) for k, v in QUOTAS.items() if r['quotas'].get(k) != v]
         if not r['net']:
@@ -328,7 +346,7 @@ def render(s, conf_dir=CONF_DIR):
         '[identity]', 'auth_version = v3', 'uri_v3 = %s' % ENV['OS_AUTH_URL'],
         'ca_certificates_file = /etc/orphera-tempest/ca.crt', '',
         '[service_available]', 'nova = true', 'neutron = true', 'glance = true', 'cinder = true',
-        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', 'trove = true', '',
+        'swift = false', 'heat = false', 'horizon = false', 'designate = true', 'load_balancer = true', 'trove = true', 'magnum = true', '',
         '[compute]', 'image_ref = %s' % i1, 'image_ref_alt = %s' % i2, 'flavor_ref = %s' % f1,
         'flavor_ref_alt = %s' % f2, 'fixed_network_name = %s' % NET, 'build_timeout = 300', '',
         '[network]', 'public_network_id = %s' % s['external'], 'floating_network_name = %s' % EXTERNAL, '',
@@ -352,6 +370,17 @@ def render(s, conf_dir=CONF_DIR):
                   'default_datastore_versions = mysql:%s' % ENV['TEMPEST_TROVE_MYSQL_VERSION'],
                   'flavor_id = %s' % TROVE_FLAVOR, 'resize_flavor_id = %s' % TROVE_RESIZE[0],
                   'volume_type = __DEFAULT__', 'shared_network = %s' % NET, 'remove_swift_account = false', '']
+    if s.get('magnum'):
+        # Magnum plugin: the settings of the cluster template that works on this cloud. The plugin makes its own cluster
+        # templates from them (the ClusterTemplate classes) and builds its clusters from the template itself
+        # (cluster_template_id). No logs are copied from the nodes (that needs SSH to them); a cluster is waited for 45
+        # minutes (the test itself is stopped after an hour).
+        t = s['magnum']
+        wanted = [('image_id', 'image_id'), ('nic_id', 'external_network_id'), ('flavor_id', 'flavor_id'),
+                  ('master_flavor_id', 'master_flavor_id'), ('dns_nameserver', 'dns_nameserver'), ('coe', 'coe'),
+                  ('network_driver', 'network_driver'), ('cluster_template_id', 'uuid')]
+        lines += ['[magnum]'] + ['%s = %s' % (k, t[f]) for k, f in wanted if t.get(f)]
+        lines += ['cluster_creation_timeout = 45', 'copy_logs = false', 'copy_logs_success = false', '']
     conf = '\n'.join(lines)
     password = ENV['TEMPEST_PASSWORD'].replace("'", "''")
     rows = []
@@ -514,7 +543,7 @@ if __name__ == '__main__':
        |  printf '[DEFAULT]\\ntest_path=%s/tempest/test_discover\\ntop_dir=%s\\n' "$$top" "$$top" > .stestr.conf
        |fi
        |case "$$1" in
-       |  smoke) shift; set -- run --smoke --exclude-regex '^(designate|octavia|trove)_tempest_plugin\\.' --concurrency 1 "$$@" ;;
+       |  smoke) shift; set -- run --smoke --exclude-regex '^(designate|octavia|trove|magnum)_tempest_plugin\\.' --concurrency 1 "$$@" ;;
        |  full) shift; set -- run --concurrency 1 --regex '^tempest\\.api\\.(compute|image|network|volume)\\.' "$$@" ;;
        |  designate) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
        |    set -- run --concurrency 1 --regex '^designate_tempest_plugin\\.tests\\.api\\.' "$$@" ;;
@@ -526,6 +555,10 @@ if __name__ == '__main__':
        |    re='^trove_tempest_plugin\\.tests\\.scenario\\.'
        |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
        |    set -- run --concurrency 1 --regex "$$re" --exclude-regex '\\.(test_backup|test_cinder_backup|test_replication)\\.' "$$@" ;;
+       |  magnum) shift; export TEMPEST_CONFIG_DIR=$workspace/etc-admin
+       |    re='^magnum_tempest_plugin\\.tests\\.api\\.'
+       |    case "$$1" in ''|-*) ;; *) re="$$re.*$$1"; shift ;; esac
+       |    set -- run --concurrency 1 --regex "$$re" "$$@" ;;
        |  last) exec $venv/bin/stestr last ;;
        |  failing) exec $venv/bin/stestr failing --list ;;
        |esac
@@ -610,6 +643,16 @@ if __name__ == '__main__':
       timeout = 600
     ).after(octaviaPlugin)
 
+    // The plugin needs the `kubernetes` package (pulled in by its requirements); python-magnumclient gives the fixtures
+    // `openstack coe cluster template show`.
+    val magnumPlugin = command(
+      s"the Magnum tempest plugin $magnumPluginVersion and python-magnumclient are installed in $venv",
+      s"$venv/bin/pip install --disable-pip-version-check -c $constraints magnum-tempest-plugin==$magnumPluginVersion python-magnumclient",
+      unless =
+        s"$venv/bin/pip show magnum-tempest-plugin 2>/dev/null | grep -q '^Version: $magnumPluginVersion$$' && $venv/bin/pip show python-magnumclient >/dev/null 2>&1",
+      timeout = 600
+    ).after(trovePlugin)
+
     val fixturesFile = file(
       fixturesPath,
       fixturesPython,
@@ -634,6 +677,7 @@ if __name__ == '__main__':
       designatePlugin,
       octaviaPlugin,
       trovePlugin,
+      magnumPlugin,
       fixturesFile,
       env,
       ca,
@@ -657,6 +701,7 @@ if __name__ == '__main__':
       designatePlugin,
       octaviaPlugin,
       trovePlugin,
+      magnumPlugin,
       fixturesFile,
       wrapper,
       fixtures

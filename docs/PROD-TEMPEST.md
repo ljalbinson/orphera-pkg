@@ -83,7 +83,7 @@ result.
     utils/tempest-start.sh       # checks, asks, then starts the full run detached in a log of its own (full3.log, ...)
     utils/tempest-progress.sh    # tests done, failed so far, time left (a guess); at the end the Totals and the failing tests
 
-`--verb designate` or `--verb octavia` on `tempest-start.sh` and `tempest-progress.sh` runs and follows that plugin's API tests
+`--verb designate`, `--verb octavia`, `--verb trove` or `--verb magnum` on `tempest-start.sh` and `tempest-progress.sh` runs and follows that plugin's API tests
 instead (the unit `orphera-tempest-octavia`, the logs `octavia.log`, `octavia2.log`, ...). Only one run can go at a time, whatever
 its verb: the start is refused while any of the units is running, and the check says so.
 
@@ -536,11 +536,48 @@ The first whole run failed two tests:
 To set it up: `orphera apply manifests/prod_tempest_install.scala`; it installs the plugin, makes the resize flavor and writes the
 configuration in all three directories.
 
+## The Magnum plugin
+
+`magnum-tempest-plugin` 2.7.0 (the release for 2025.1, 2025-03-21) and `python-magnumclient` are installed in the same
+virtualenv. The plugin has API tests only; `orphera-tempest magnum [part of a test name]` runs them with the accounts of
+`etc-admin`, one test at a time. `tempest.conf` has `[service_available] magnum = true` in every case. The `[magnum]` section is
+written when `/etc/orphera-tempest/env` has `TEMPEST_MAGNUM_TEMPLATE` (`orphera-k8s`, written by `prod_tempest_install.scala`);
+the fixtures read the cluster template of that name, which `prod_magnum_cluster.scala` makes, and refuse to go on (`check` says no,
+`ensure` names the template) when it does not exist. Apply `prod_magnum_cluster.scala` first.
+
+| Setting | Value | Why |
+|---|---|---|
+| `image_id`, `flavor_id`, `master_flavor_id`, `dns_nameserver`, `coe`, `network_driver` | those of the template `orphera-k8s` | the combination that builds a cluster on this cloud (CAPI Helm driver) |
+| `nic_id` | the template's `external_network_id` | the plugin uses it as the external network of the templates it makes |
+| `cluster_template_id` | the template's id | the cluster test then uses that template and does not make one |
+| `cluster_creation_timeout` | 45 (minutes) | the manifest's own test cluster takes 15 to 40 minutes |
+| `copy_logs`, `copy_logs_success` | `false` | copying logs needs SSH to the cluster nodes |
+
+The classes: `ClusterTemplateTest` (19 tests: create, show, list, update and delete templates, with and without the optional
+fields), `ClusterTemplateAdminTest` (2), `MagnumServiceTest` (2: the list of Magnum services) and `ClusterTest` (7). Six of the
+`ClusterTest` tests ask for clusters that must be refused (a template that does not exist, zero nodes, zero masters, a flavor
+that does not exist, update and delete of a cluster that does not exist); `test_create_list_sign_delete_clusters` builds a real
+Kubernetes cluster, waits for it, signs a certificate and deletes it. It makes two servers and a load balancer in the project
+`tempest` and takes 15 to 40 minutes; the test is stopped after an hour. The `rbac` classes skip themselves, as prod Magnum does
+not enforce scope. Run the cluster test detached:
+
+    utils/tempest-start.sh --verb magnum
+    utils/tempest-progress.sh --verb magnum
+
+Narrow runs, for the API tests that make no cluster (a few minutes):
+
+    orphera run --nodes prod0 --timeout 900 -- /usr/local/sbin/orphera-tempest magnum ClusterTemplateTest
+    orphera run --nodes prod0 --timeout 300 -- /usr/local/sbin/orphera-tempest magnum MagnumServiceTest
+
+The plugin looks up a key pair (`keypair_name`, `magnum-test` by default) and creates it when it is not there. Results of runs:
+none yet.
+
+To set it up: `orphera apply manifests/prod_tempest_install.scala`.
+
 ## Not covered yet
 
-- the Magnum plugin (installed into the same virtualenv, with a section of its own in `tempest.conf`), the Trove backup,
-  replication, upgrade and rebuild tests (the last two need an older datastore version and a second guest image), and the
-  Octavia scenario tests;
+- the Trove backup, replication, upgrade and rebuild tests (the last two need an older datastore version and a second guest
+  image), and the Octavia scenario tests;
 - validation over SSH;
 - running Tempest on a schedule, and keeping the results.
 
