@@ -24,6 +24,11 @@ What was run on prod0:
   failed**, and the three are the expected ones below. The earlier run had 751 tests and 538 passed; the extra tests
   are the ones that need the reader account, which now run. Nothing else fails: volumes, snapshots, backups, Glance
   imports, server actions and networks all pass.
+- 2027-01-01, `full` (`full5.log`), after the `service` roles, the SSH between the compute nodes and the Octavia quotas:
+  764 tests in 3,821 s (64 minutes): 554 passed, 205 skipped, 5 failed. Three are the expected ones; the other two were
+  snapshot tests that ran while a Ceph node was being restarted (see *When something fails*).
+- 2027-01-01, the snapshot tests again (`tempest.api.volume.test_volumes_snapshots`), with Ceph steady: 25 tests in 172 s,
+  25 passed. So only the three expected failures remain.
 
 ## What is where
 
@@ -153,6 +158,12 @@ Go on only if:
 - no image named `tempest-test-...` is left in `queued` status. A failed import test leaves one; delete it with
   `openstack image delete <name>`.
 
+`utils/tempest-check.sh` does not look at Ceph. Look at it as well, and do not restart a Ceph node (tst0 to tst2) during a run:
+
+    orphera run --nodes tst0 --timeout 120 -- sh -c 'cephadm shell -- ceph -s 2>/dev/null'
+
+It should show three monitors in quorum, all six OSDs up and every placement group `active+clean`.
+
 If the project is not empty, see *Resources left behind* below.
 
 ## Reading the result
@@ -228,7 +239,7 @@ Delete them before the next run; they are no fault of the cloud.
 
 ## The failures that remain
 
-Three tests fail on every full run (2026-12-21 and 2026-12-22, the same three), and none is a fault of the cloud.
+Three tests fail on every full run (2026-12-21, 2026-12-22 and 2027-01-01, the same three), and none is a fault of the cloud.
 Each fails on something this site chose or on how the test is written, not on a service that does not work. They are
 the result to expect: **a full run is good when exactly these three fail and nothing else does.**
 
@@ -266,6 +277,16 @@ change and look at it.
   `openstack volume backup delete <id>`, which needs a working `cinder-backup` service; `--force` is refused for
   backups (HTTP 405). Resources of other projects (the `admin` and `service` projects) are not Tempest's: look
   before you delete (`openstack volume list --all-projects`).
+- **Snapshot tests fail with `snapshot ... failed to build and is in ERROR status`**, and `cinder-volume.log` on one of the
+  control nodes has `rbd.PermissionError: [errno 1] RBD permission error (error creating snapshot ...`: look for a restart of a
+  Ceph node before looking at the permissions. On 2027-01-01 tst0 was restarted at 17:28:20, during a full run, and two
+  snapshots failed (17:28:24 and 17:28:59). Each time the monitor that had just become leader logged `got unmanaged-snap pool op
+  from entity with insufficient privileges`, although the caps of `client.prod-cinder` were right and a snapshot of the same
+  volume worked in between. Why a new leader answers so was not found. Any volume snapshot can fail this way while a Ceph node
+  restarts, not only Tempest's. Wait until `ceph -s` is steady and run the tests again:
+  `orphera-tempest run --concurrency 1 --regex tempest.api.volume.test_volumes_snapshots` (3 minutes). To see it, on the Ceph nodes:
+  `journalctl --since ... | grep -E 'insufficient privileges|calling monitor election'`, and `uptime -s`. Use `grep -a` on the
+  Cinder logs: grep took the one on prod2 for a binary file and hid the error.
 - **The cloud was changed** (an image or flavor deleted, the network renamed): apply `prod_tempest_install.scala`
   again; `orphera-tempest-fixtures check` says nothing and exits 1 when something differs, and `ensure` says what it
   made.
