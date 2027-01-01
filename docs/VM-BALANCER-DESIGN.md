@@ -279,6 +279,14 @@ In the service `Agent`, both in the operation `apply-vm`:
 3. The source connects with TLS, accepts only the certificate with that SHA-256, sends the ticket, then the stream.
 4. The listener closes after one stream, or after 60 seconds with none.
 
+The ticket is 32 bytes from the system's secure random generator (`crypto/rand`), made by the destination's agent and
+held only in its memory, with the VM and snapshot it is for. It is compared in constant time, and:
+
+- a connection with a wrong ticket is refused and does not use up the real one, or anyone who can reach the port could
+  block a move;
+- it is never written to a log or an error message, by either agent or the orchestrator;
+- the destination stops receiving when the stream goes well beyond `expected_bytes`.
+
 The listener is separate for two reasons. Nodes with mutual TLS refuse a caller with no client certificate, and a
 hypervisor should not be given one. And the ticket then opens nothing but one receive, for one VM: a hypervisor never
 becomes a caller of another hypervisor's `Agent` service. gRPC's flow control holds the source back to the speed at which
