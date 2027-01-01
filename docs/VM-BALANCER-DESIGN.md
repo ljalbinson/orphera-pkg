@@ -3,7 +3,8 @@
 
 Status: design, for reading (2027-01-01). Nothing is built. Agreed so far: keeping the members of a cluster apart comes
 before an even load; the work goes through the agents' gRPC calls, with new ones added where they are needed; and disks
-are copied directly from agent to agent.
+are copied directly from agent to agent. What to keep apart and what not to move is said in each VM's config (`cluster:`,
+`pinned:`).
 
 ## What it is for
 
@@ -62,20 +63,21 @@ hypervisor and gives the same plan for the same input.
 | Disk: the VM's dataset + 10% fits in the pool's free space, above a reserve (10% of the pool) | agent |
 | Every bridge the VM uses exists (true of all the `br-net` bridges today; a check for a new or changed host) | agent, config |
 | Same CPU vendor, for a `host-passthrough` guest that is moved | agent |
-| The VM is not pinned, and is one that can be moved | rules, agent |
+| The VM is not `pinned`, and is one that can be moved | config, agent |
 
 The memory rule is the test `hv-memory.sh` marks `OVER`, with a reserve added. VMs that are shut off do not count
 towards it, because autostart is off and the lab is not all started at once; the report also shows the total as if all
 were started.
 
-**Keeping members apart.** For a quorum group of n members, a hypervisor may hold at most `n - (n/2 + 1)` (whole-number
-division): 1 of 3, 2 of 5. For a redundant pair it is 1. This is a strong preference, not a hard rule: where it cannot be met the
-plan gets as close as it can and says what stands in the way.
+**Keeping members apart.** VMs with the same `cluster:` in their configs are kept apart. Of a cluster of n members, a
+hypervisor may hold at most `n - (n/2 + 1)` (whole-number division) and never less than 1, so that a majority is left
+when it fails: 1 of 2, 3 or 4, and 2 of 5. This is a strong preference, not a hard rule: where it cannot be met the plan
+gets as close as it can and says what stands in the way.
 
 **Order of importance.** Plans are compared on these in turn, the first difference deciding:
 
 1. fewest broken hard rules (an overfull hypervisor is relieved first);
-2. fewest groups that lose quorum or all members with one hypervisor;
+2. fewest clusters that lose quorum or all members with one hypervisor;
 3. lowest memory use on the fullest hypervisor, as a share of its RAM, then the same for CPU;
 4. least data copied.
 
@@ -88,23 +90,50 @@ offered. This does not promise the best possible plan. It gives a short one in w
 
 ## The rules in git
 
-`config/placement.yaml`, with a JSON schema beside the others. Groups are the inventory's own groups:
+Two optional fields in the VM's own config, beside `hypervisor:`. There is no separate placement file.
 
 ```yaml
-spread:
-  quorum: [ceph, galera, k8s-control, kafka, postgres, openbao]
-  redundant: [k8s-infra, k8s-dns, ipa]
-  sets:                            # where no inventory group has just these VMs
-    prod-control: {kind: quorum, members: [prod0, prod1, prod2]}
-pinned:
-  scala0: control host             # the process that moves VMs cannot move its own
-  scala1: control host
-  prod3: runs OpenStack servers
-  prod4: runs OpenStack servers
-  tst17: runs OpenStack servers
-  tst18: runs OpenStack servers
-reserve: {memory_gb: 4, pool_percent: 10}
+params:
+  hostname: kf0
+  hypervisor: gs9
+  cluster: kafka        # keep apart from the other VMs of this cluster; absent: nothing to keep apart
+  pinned: false         # true: never moved by the balancer; absent: false
 ```
+
+- **`cluster`** is a name of letters, digits and hyphens. The members are the VMs that carry it. How many may share a
+  hypervisor follows from how many there are (above), so there is no kind or size to state. A VM is in one cluster at most.
+- **`pinned`** is strictly `true` or `false`. A pinned VM still counts towards its hypervisor's load and its cluster's
+  spread. `orphera place` still works for a VM that is not built yet, and `move-vm.sh` still moves a pinned VM, since
+  someone has asked for that by name. The reason for a pin goes in a comment.
+
+`cluster` is not taken from the inventory's groups. They are for choosing nodes on the command line, and some hold VMs
+that need not be apart (`prod` holds the controllers and the compute nodes).
+
+A cluster name on one VM only keeps nothing apart and is usually a typing error, so `orphera validate-schemas` and
+`orphera balance` warn about it.
+
+The fields need: `schemas/vm-config.schema.json` (it refuses unknown fields), `ConfigYaml.scala`, and two columns in the
+MariaDB copy with its load and export. `cluster` and `pinned` are optional everywhere, so existing configs stay valid.
+
+Proposed first values:
+
+| `cluster` | VMs | `pinned` |
+|---|---|---|
+| `ceph` | tst0, tst1, tst2 | |
+| `galera` | tst3, tst4, tst5 | |
+| `k8s-control` | tst30, tst31, tst32 | |
+| `k8s-infra` | tst33, tst34, tst35 | |
+| `k8s-dns` | tst40, tst41 | |
+| `kafka` | kf0, kf1, kf2 | |
+| `postgres` | pg0, pg1, pg2 | |
+| `openbao` | bao0, bao1, bao2 | |
+| `ipa` | ipa0, ipa1 | |
+| `prod-control` | prod0, prod1, prod2 | |
+| `prod-compute` | prod3, prod4 | true: they run OpenStack servers |
+| `openstack-compute` | tst17, tst18 | true: they run OpenStack servers |
+| none | scala1 | true: a control host |
+
+The reserves (4 GB of memory, 10% of the pool) are defaults in the code, with options to change them for a run.
 
 `hypervisor:` in the VM's config stays the source of truth. The balancer first compares it with what libvirt has defined
 and refuses to plan for a VM where they differ. VMs with no config (scala0) count towards the load and are never moved.
@@ -325,7 +354,7 @@ Each is its own branch, tested on the lab and merged before the next.
 
 | Stage | Contents | Changes anything |
 |---|---|---|
-| B1 | `ObserveHypervisor`, `placement.yaml` and its schema, the rules, `orphera balance` | no |
+| B1 | `ObserveHypervisor`, `cluster:` and `pinned:` in the configs, the rules, `orphera balance` | no |
 | B2 | `orphera place` | the config, with `--write` |
 | B3 | `ApplyVm`, the limit `vms`, the transfer, moving one VM | one VM at a time |
 | B4 | `balance --apply`, the health kinds, `--resume` | yes |
@@ -334,10 +363,13 @@ B1 is useful alone: its moves can be made with `move-vm.sh`.
 
 ## To decide
 
-1. The OpenStack compute nodes: pinned (proposed), since moving one stops every server on it. The cost is that each pair
-   stays on one hypervisor until one of them is moved by hand.
-2. Whether `kafka`, `postgres`, `openbao` and `ipa` should be separated at all. They were put on gs9 on purpose. Leaving
-   them out of `spread:` leaves three moves to separate the rest (`ceph`, `galera`, `prod`).
+Only the first values of the two fields (the table in *The rules in git*), and each can be changed later in the VM's
+config. The two that matter:
+
+1. `pinned: true` on the OpenStack compute nodes. Each pair then stays on one hypervisor until one is moved by hand; the
+   report shows that risk.
+2. `cluster:` on the Kafka, PostgreSQL, OpenBao and FreeIPA VMs, which were put on gs9 on purpose. Leaving it out leaves
+   three moves to separate the rest (`ceph`, `galera`, `prod-control`).
 
 ## Later
 
