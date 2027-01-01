@@ -8,6 +8,7 @@ Nova, Neutron, Cinder) and the Designate Octavia and Trove plugins' tests are co
 What was run on prod0:
 
 - 2026-12-20, `smoke`: 81 tests, 57 passed, 24 skipped, 0 failed, about 5 minutes.
+- 2027-01-01, `smoke`, with the object storage tests: 89 tests, 69 passed, 20 skipped, 0 failed, 4 min 41 s.
 - 2026-12-20, `full`: 679 tests in 10,755 s (about three hours): 425 passed, 209 skipped, 45 failed. The failures were
   the cloud's, not the tests': see *What the first full run found*.
 - 2026-12-20, a re-run of the failed groups after the first fixes: 310 tests, 215 passed, 81 skipped, 14 failed. The
@@ -183,7 +184,7 @@ the exception at the bottom first.
 
 ## The skipped tests
 
-A skip is not a failure; each says why in its line (`SKIPPED: ...`). The 24 in the smoke run are:
+A skip is not a failure; each says why in its line (`SKIPPED: ...`). The skips of the smoke run (24 on 2026-12-20, 20 on 2027-01-01, when `swift` was on) are:
 
 | Reason | What it means |
 |---|---|
@@ -192,6 +193,7 @@ A skip is not a failure; each says why in its line (`SKIPPED: ...`). The 24 in t
 | `Validation should be enabled ...` | Tests that log into the guest need `run_validation = true`: floating IPs that prod0 can reach, and an SSH key. Not set up. |
 | `... skipped as swift is not available` | `swift = false` in the configuration (it has been `true` since the object storage tests were added: see *The object storage tests*). |
 | `Horizon support is required` | `horizon = false`. |
+| `AccountQuotasTest skipped because the configured credential provider is not able to provide credentials with the ResellerAdmin role assigned` | The object storage account quota tests ask for an account with the role `ResellerAdmin`; there is none. |
 
 ## What the first full run found
 
