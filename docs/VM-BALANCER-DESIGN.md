@@ -2,7 +2,8 @@
 # Orphera: placing and balancing VMs across the hypervisors (design)
 
 Status: design, for reading (2027-01-01). Nothing is built. Agreed so far: keeping the members of a cluster apart comes
-before an even load, and the work goes through the agents' gRPC calls, with new ones added where they are needed.
+before an even load; the work goes through the agents' gRPC calls, with new ones added where they are needed; and disks
+are copied directly from agent to agent.
 
 ## What it is for
 
@@ -20,16 +21,16 @@ It is not a daemon and never moves a VM by itself. Live migration is not in this
 
 Memory and vCPUs of every VM that has a config, running or not (`config/*.yaml` at `ffe4992`):
 
-| Hypervisor | VMs | Memory (GB) | vCPUs | Bridges its VMs use (`br-net`) |
-|---|---|---|---|---|
-| gs0 | 1 | 32 | 4 | 105 |
-| gs1 | 9 | 96 | 34 | 103, 105, 106, 107 |
-| gs2 | 14 | 210 | 59 | 101, 103, 105, 106, 107 |
-| gs3 | 12 | 112 | 42 | 103, 105 |
-| gs9 | 26 | 256 | 88 | 101, 102, 104, 105 |
-| st0 | 19 | 176 | 60 | 101, 103, 105, 106, 108 |
+| Hypervisor | VMs | Memory (GB) | vCPUs |
+|---|---|---|---|
+| gs0 | 1 | 32 | 4 |
+| gs1 | 9 | 96 | 34 |
+| gs2 | 14 | 210 | 59 |
+| gs3 | 12 | 112 | 42 |
+| gs9 | 26 | 256 | 88 |
+| st0 | 19 | 176 | 60 |
 
-The physical memory, the running VMs and the bridges that exist are not in git. The agents have to be asked.
+The physical memory, the free disk space and which VMs are running are not in git. The agents have to be asked.
 
 | Group | Members on | Lost with one hypervisor |
 |---|---|---|
@@ -44,14 +45,8 @@ The physical memory, the running VMs and the bridges that exist are not in git. 
 | `k8s-dns` | st0, gs2 | nothing |
 
 Leaving out the two compute groups, ten moves are the fewest that separate every group: one each for `ceph`, `galera`,
-`prod` and `ipa`, two each for `kafka`, `postgres` and `openbao`. The networks limit where they can go:
-
-- Eight of the ten (all but `ceph` and `galera`) need `br-net101`, which the configs show only on gs2, gs9 and st0. That
-  is just enough for groups of three, if those hypervisors have the memory.
-- The Ceph monitors need `br-net107`, which the configs show only on gs1 and gs2. Unless another hypervisor already has
-  that bridge, VLAN 107 must be carried to a third one before the monitors can be separated.
-
-The report must name a missing bridge like this, not just fail to find a plan.
+`prod` and `ipa`, two each for `kafka`, `postgres` and `openbao`. Every `br-net` bridge is on every hypervisor, so the
+networks do not limit where a VM can go: memory and disk space do.
 
 ## The rules
 
@@ -65,7 +60,7 @@ hypervisor and gives the same plan for the same input.
 | The agent answers and has the calls below | agent |
 | Memory: running VMs + the ZFS cache limit + a reserve (4 GB) + this VM <= RAM | agent |
 | Disk: the VM's dataset + 10% fits in the pool's free space, above a reserve (10% of the pool) | agent |
-| Every bridge the VM uses exists | agent, config |
+| Every bridge the VM uses exists (true of all the `br-net` bridges today; a check for a new or changed host) | agent, config |
 | Same CPU vendor, for a `host-passthrough` guest that is moved | agent |
 | The VM is not pinned, and is one that can be moved | rules, agent |
 
@@ -208,7 +203,8 @@ and the command to remove it is printed, as `move-vm.sh` does without `--delete-
 
 ### 3. Copying the disks: agent to agent
 
-Today the copy is `zfs send | nc`, unencrypted and open to whoever connects to the port first. Two ways to replace it:
+Today the copy is `zfs send | nc`, unencrypted and open to whoever connects to the port first. Two ways to
+replace it were considered:
 
 | | Direct, from agent to agent | Through the control host |
 |---|---|---|
@@ -217,7 +213,7 @@ Today the copy is `zfs send | nc`, unencrypted and open to whoever connects to t
 | New trust | a one-time ticket | none |
 | New parts | a short-lived second listener in the agent | none |
 
-**Recommended: direct.** Disk images are large, and scala0 would be the slowest part of every move.
+**Decided (2027-01-01): direct.** Disk images are large, and scala0 would be the slowest part of every move.
 
 ```proto
 message PrepareReceiveRequest { string name = 1; string snapshot = 2; uint64 expected_bytes = 3; }
@@ -338,10 +334,9 @@ B1 is useful alone: its moves can be made with `move-vm.sh`.
 
 ## To decide
 
-1. The copy: direct between agents (recommended) or through the control host. Needed before B3, not before B1.
-2. The OpenStack compute nodes: pinned (proposed), since moving one stops every server on it. The cost is that each pair
+1. The OpenStack compute nodes: pinned (proposed), since moving one stops every server on it. The cost is that each pair
    stays on one hypervisor until one of them is moved by hand.
-3. Whether `kafka`, `postgres`, `openbao` and `ipa` should be separated at all. They were put on gs9 on purpose. Leaving
+2. Whether `kafka`, `postgres`, `openbao` and `ipa` should be separated at all. They were put on gs9 on purpose. Leaving
    them out of `spread:` leaves three moves to separate the rest (`ceph`, `galera`, `prod`).
 
 ## Later
