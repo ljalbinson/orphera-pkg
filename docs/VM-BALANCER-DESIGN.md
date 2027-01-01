@@ -70,8 +70,8 @@ towards it, because autostart is off and the lab is not all started at once; the
 were started.
 
 **Keeping members apart.** VMs with the same `cluster:` in their configs are kept apart. Of a cluster of n members, a
-hypervisor may hold at most `n - (n/2 + 1)` (whole-number division) and never less than 1, so that a majority is left
-when it fails: 1 of 2, 3 or 4, and 2 of 5. This is a strong preference, not a hard rule: where it cannot be met the plan
+hypervisor may hold at most `n - (n/2 + 1)` (whole-number division) and never less than 1: 1 of 2, 3 or 4, and 2 of 5.
+When it fails, a majority is left of three or more, and one of a pair. This is a strong preference, not a hard rule: where it cannot be met the plan
 gets as close as it can and says what stands in the way.
 
 **Order of importance.** Plans are compared on these in turn, the first difference deciding:
@@ -81,8 +81,8 @@ gets as close as it can and says what stands in the way.
 3. lowest memory use on the fullest hypervisor, as a share of its RAM, then the same for CPU;
 4. least data copied.
 
-So members are never brought together to even out the load, and a VM is moved for load alone only when the fullest hypervisor improves by at least 10
-points. Without that threshold, runs would move VMs back and forth for nothing.
+So the members of a cluster are never brought together to even out the load. A VM is moved for load alone only when the
+fullest hypervisor improves by at least 10 points. Without that threshold, runs would move VMs back and forth for nothing.
 
 **Search.** The best single move or swap of two VMs is taken repeatedly until none helps, or until `--max-moves` (default
 5). Every step must satisfy the hard rules by itself, and a swap is two moves, so a swap with no room for the first is not
