@@ -31,7 +31,20 @@ Memory and vCPUs of every VM that has a config, running or not (`config/*.yaml` 
 | gs9 | 26 | 256 | 88 |
 | st0 | 19 | 176 | 60 |
 
-The physical memory, the free disk space and which VMs are running are not in git. The agents have to be asked.
+The physical memory, the free disk space and which VMs are running are not in git; the balancer reads them through the
+agents. Most of the hypervisors have 128 GB, and the DL385p, when it joins, 192 GB. At 128 GB each, the VMs defined come
+to 200% of gs9's memory, 164% of gs2's and 138% of st0's, and 882 GB in all against 768 GB. So not everything can run at
+once on these six. With the DL385p there are 960 GB, before the ZFS caches and the reserves are taken off.
+
+In a simulation with those sizes, without caches and reserves, in 60 random choices of which VMs run:
+
+| Hypervisors | VMs running | None overfull after balancing |
+|---|---|---|
+| these six | half | 60 of 60 |
+| these six | three quarters | 57 of 60 |
+| these six | all | cannot fit |
+| with the DL385p | half or three quarters | 60 of 60 |
+| with the DL385p | all | fits |
 
 | Group | Members on | Lost with one hypervisor |
 |---|---|---|
@@ -63,7 +76,12 @@ hypervisor and gives the same plan for the same input.
 | Disk: the VM's dataset + 10% fits in the pool's free space, above a reserve (10% of the pool) | agent |
 | Every bridge the VM uses exists (true of all the `br-net` bridges today; a check for a new or changed host) | agent, config |
 | Same CPU vendor, for a `host-passthrough` guest that is moved | agent |
+| The CPU is new enough for the guest's system: x86-64-v3 for Rocky 10, v2 for the others | agent, config (`os:`) |
 | The VM is not `pinned`, and is one that can be moved | config, agent |
+
+The vendor is not enough by itself: a DL385p Gen8 has Opteron processors, from AMD as the Ryzens are, but without AVX2, so
+it reaches only x86-64-v2. Rocky 10 needs v3 and would not start there (today that is tst8 alone). Ubuntu and Rocky 9 run
+on v2. A program in a guest that needs AVX2 itself is not something the balancer can see; such a VM is given a pin.
 
 The memory rule is the test `hv-memory.sh` marks `OVER`, with a reserve added. VMs that are shut off do not count
 towards it, because autostart is off and the lab is not all started at once; the report also shows the total as if all
@@ -201,6 +219,7 @@ message HypervisorInfo {
   uint64 pool_size_bytes = 5;
   uint64 pool_available_bytes = 6;
   string cpu_vendor = 7;
+  uint32 cpu_level = 11;           // x86-64-v1 to v4, from the CPU's flags
   uint32 cpus = 8;
   repeated string bridges = 9;     // Linux and Open vSwitch
   repeated DomainInfo domains = 10;
