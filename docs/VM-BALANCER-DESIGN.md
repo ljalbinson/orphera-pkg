@@ -78,8 +78,9 @@ gets as close as it can and says what stands in the way.
 
 1. least memory over the limit, added up over the hypervisors (an overfull one is relieved first);
 2. fewest excess members: for each cluster and hypervisor, the members above what the hypervisor may hold, added up;
-3. the hypervisors' memory use as shares of their RAM, fullest first, compared one by one; then the same for CPU;
-4. least data copied.
+3. the memory of all the VMs defined on each hypervisor, running or not, as a share of its RAM, fullest first, compared
+   one by one; then the same for vCPUs;
+4. least data copied, which only chooses between steps that are otherwise equal.
 
 The second counts members, not clusters at risk. With all three Kafka VMs on gs9, moving one away leaves the cluster
 still at risk, so a count of clusters would show no gain and the search would stop before the second move. Counted as
@@ -92,11 +93,25 @@ move VMs back and forth for nothing.
 
 **Search.** This is vector bin packing with constraints, starting from an existing placement, which is NP-hard in general.
 The method is a greedy local search (steepest descent): every single move and every swap of two VMs is scored, the best
-is taken, and this repeats until none helps or until `--max-moves` (default 5). Each step must improve the score, so it
-always ends. With 81 VMs and 6 hypervisors a round is at most about 3,600 candidates. Every step must satisfy the hard
+is taken, and this repeats until none helps or until `--max-moves` (default 5). Each step must improve one of the first
+three, so it always ends. With 81 VMs and 6 hypervisors a round is at most about 3,600 candidates. Every step must satisfy the hard
 rules by itself, and a swap is two moves, so a swap with no room for the first is not offered. It can stop at a plan that
 is not the best possible, and then the report shows the risks that remain. In return the plan is short, the same every
 time, and each move can be explained.
+
+**Stability.** The first three depend only on the placement and the fleet, and every step improves them in strict order.
+So while the fleet does not change, no placement can come back, within a run or over several, and a run after the last
+one proposes nothing. What could make it swing is a changing fleet, so the score uses nothing that varies by itself:
+
+- Evenness counts all defined VMs, not the running ones, or stopping and starting a stack would move VMs to and fro. Only
+  the memory limit (1, and the hard rule) looks at what is running. Measured CPU is shown in the report, not scored.
+- A hypervisor that does not answer takes no moves, but its VMs still count in their clusters, from their configs.
+
+In a simulation (2027-01-02) of 3,000 random fleets that did not change, every one settled and no placement came back. With
+1,000 fleets alternating between two patterns of running VMs, 307 were still moving VMs after ten changes when evenness
+counted running VMs, and 14 when it counted all defined VMs. In those 14 a hypervisor was overfull in one of the patterns:
+VMs moved off it to relieve it and later back for evenness. The remedy there is less memory given to VMs or a pin, and the
+report says so when a plan would undo a recent move.
 
 ## The rules in git
 
@@ -358,7 +373,8 @@ Everything in the orchestrator is Scala (`Placement.scala` pure, `HypervisorRead
 `BalanceTool.scala`), and the agent side is Go. There is no Python and no embedded script.
 
 - `PlacementCheck.scala`: fixed fleets with the expected plan, and properties checked over generated fleets: no step breaks
-  a hard rule, no plan leaves a group worse off, a balanced fleet gives no moves, the same input gives the same plan.
+  a hard rule, no plan leaves a group worse off, a balanced fleet gives no moves, the same input gives the same plan, repeated runs settle and never return to
+  an earlier placement, and alternating patterns of running VMs cause no moves unless a hypervisor is overfull.
 - `VmMoverCheck.scala`: fake agents, with a failure at each step in turn. The state afterwards must be one defined,
   startable copy. The provoked errors are captured and asserted, and do not show in a passing run.
 - Go: the XML check (every refused element), names, the ticket (wrong, reused, expired), a stream that is cut off.
