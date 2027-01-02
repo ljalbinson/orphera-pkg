@@ -76,17 +76,27 @@ gets as close as it can and says what stands in the way.
 
 **Order of importance.** Plans are compared on these in turn, the first difference deciding:
 
-1. fewest broken hard rules (an overfull hypervisor is relieved first);
-2. fewest clusters that lose quorum or all members with one hypervisor;
-3. lowest memory use on the fullest hypervisor, as a share of its RAM, then the same for CPU;
+1. least memory over the limit, added up over the hypervisors (an overfull one is relieved first);
+2. fewest excess members: for each cluster and hypervisor, the members above what the hypervisor may hold, added up;
+3. the hypervisors' memory use as shares of their RAM, fullest first, compared one by one; then the same for CPU;
 4. least data copied.
 
-So the members of a cluster are never brought together to even out the load. A VM is moved for load alone only when the
-fullest hypervisor improves by at least 10 points. Without that threshold, runs would move VMs back and forth for nothing.
+The second counts members, not clusters at risk. With all three Kafka VMs on gs9, moving one away leaves the cluster
+still at risk, so a count of clusters would show no gain and the search would stop before the second move. Counted as
+excess members it goes 2, 1, 0. For the same reason the third compares every hypervisor, not only the fullest: with two
+equally full, relieving one would otherwise show no gain.
 
-**Search.** The best single move or swap of two VMs is taken repeatedly until none helps, or until `--max-moves` (default
-5). Every step must satisfy the hard rules by itself, and a swap is two moves, so a swap with no room for the first is not
-offered. This does not promise the best possible plan. It gives a short one in which each move can be explained.
+So the members of a cluster are never brought together to even out the load. A VM is moved for load alone only when the
+hypervisor it goes to ends up at least 10 points less full than the one it leaves was. Without that threshold, runs would
+move VMs back and forth for nothing.
+
+**Search.** This is vector bin packing with constraints, starting from an existing placement, which is NP-hard in general.
+The method is a greedy local search (steepest descent): every single move and every swap of two VMs is scored, the best
+is taken, and this repeats until none helps or until `--max-moves` (default 5). Each step must improve the score, so it
+always ends. With 81 VMs and 6 hypervisors a round is at most about 3,600 candidates. Every step must satisfy the hard
+rules by itself, and a swap is two moves, so a swap with no room for the first is not offered. It can stop at a plan that
+is not the best possible, and then the report shows the risks that remain. In return the plan is short, the same every
+time, and each move can be explained.
 
 ## The rules in git
 
