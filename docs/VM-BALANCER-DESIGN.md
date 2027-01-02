@@ -105,9 +105,9 @@ still at risk, so a count of clusters would show no gain and the search would st
 excess members it goes 2, 1, 0. For the same reason the third compares every hypervisor, not only the fullest: with two
 equally full, relieving one would otherwise show no gain.
 
-So the members of a cluster are never brought together to even out the load. A VM is moved for load alone only when the
-hypervisor it goes to ends up at least 10 points less full than the one it leaves was. Without that threshold, runs would
-move VMs back and forth for nothing.
+So the members of a cluster are never brought together to even out the load, nor to relieve an overfull hypervisor. A VM
+is moved for load alone only when the hypervisor it goes to ends up at least 10 points less full than the one it leaves
+was, and has room for all the VMs defined on it, running or not.
 
 **Search.** This is vector bin packing with constraints, starting from an existing placement, which is NP-hard in general.
 The method is a greedy local search (steepest descent): every single move and every swap of two VMs is scored, the best
@@ -117,19 +117,37 @@ rules by itself, and a swap is two moves, so a swap with no room for the first i
 is not the best possible, and then the report shows the risks that remain. In return the plan is short, the same every
 time, and each move can be explained.
 
-**Stability.** The first three depend only on the placement and the fleet, and every step improves them in strict order.
-So while the fleet does not change, no placement can come back, within a run or over several, and a run after the last
-one proposes nothing. What could make it swing is a changing fleet, so the score uses nothing that varies by itself:
+**Stability.** The fleet will grow and run close to full, and the balancer must not swing then. Moves are of two classes:
 
-- Evenness counts all defined VMs, not the running ones, or stopping and starting a stack would move VMs to and fro. Only
-  the memory limit (1, and the hard rule) looks at what is running. Measured CPU is shown in the report, not scored.
-- A hypervisor that does not answer takes no moves, but its VMs still count in their clusters, from their configs.
+- **Ordinary moves** must improve 2, or leave 2 as it is and improve 3. Neither depends on what is running, so starting
+  and stopping VMs cannot make a move worth undoing. Every ordinary move goes one way down a finite list of placements:
+  they cannot cycle, at any load, with any pattern of VMs starting and stopping. What is running decides only which
+  move comes first (1) and which are forbidden (the hard rules).
+- **Relief moves** get a hypervisor whose running VMs are over its memory below the limit when no ordinary move can. They may
+  make 3 worse, so they can recur if the running VMs keep changing. They are listed apart, with that warning, and made
+  only with `--relieve`.
 
-In a simulation (2027-01-02) of 3,000 random fleets that did not change, every one settled and no placement came back. With
-1,000 fleets alternating between two patterns of running VMs, 307 were still moving VMs after ten changes when evenness
-counted running VMs, and 14 when it counted all defined VMs. In those 14 a hypervisor was overfull in one of the patterns:
-VMs moved off it to relieve it and later back for evenness. The remedy there is less memory given to VMs or a pin, and the
-report says so when a plan would undo a recent move.
+A change to the fleet itself (a hypervisor or VM added or removed, a size changed) starts a new descent, which ends in
+the same way. Measured CPU is shown in the report and not scored. A hypervisor that does not answer takes no moves, but its
+VMs still count in their clusters, from their configs.
+
+Simulated (2027-01-02) on fleets of 4 to 10 hypervisors with 130% of their RAM defined, switching 30 times between three
+random sets of running VMs, 60 fleets each. *Still moving* is fleets with any move in the last six switches, *overfull* the
+share of those states with a hypervisor over its memory:
+
+| Running VMs, of all RAM | Ordinary only: still moving | overfull | With relief moves: still moving | overfull |
+|---|---|---|---|---|
+| 60% | 0 | 2% | 0 | 0% |
+| 70% | 0 | 14% | 0 | 0% |
+| 80% | 0 | 44% | 4 | 0% |
+| 90% | 0 | 80% | 33 | 1% |
+
+So at high load there is a choice between moving VMs each time and leaving a hypervisor over its limit, and no algorithm
+removes it: when the running VMs nearly fill the fleet, different sets need different placements. The rules before this
+change were worse at every load (36 of 60 still moving at 90%). The report therefore warns when the running VMs pass 75%
+of the fleet's RAM, and says how much memory would bring it below.
+
+Adding a hypervisor to a settled fleet running at 90% moved 9 of 91 VMs on average, 13 at most, and then nothing more.
 
 ## The rules in git
 
@@ -375,6 +393,7 @@ Kafka needs one for under-replicated partitions.
 ```
 orphera balance [--max-moves N] [--json]        # read only
 orphera balance --without gs2                   # the plan to empty gs2, for maintenance
+orphera balance --relieve                       # relief moves as well, for an overfull hypervisor
 orphera balance --apply [--yes]                 # asks first; --yes for a run with no terminal
 orphera place <vm> [--write]                    # the candidates in order and why the others are not; --write sets hypervisor:
 ```
@@ -392,8 +411,8 @@ Everything in the orchestrator is Scala (`Placement.scala` pure, `HypervisorRead
 `BalanceTool.scala`), and the agent side is Go. There is no Python and no embedded script.
 
 - `PlacementCheck.scala`: fixed fleets with the expected plan, and properties checked over generated fleets: no step breaks
-  a hard rule, no plan leaves a group worse off, a balanced fleet gives no moves, the same input gives the same plan, repeated runs settle and never return to
-  an earlier placement, and alternating patterns of running VMs cause no moves unless a hypervisor is overfull.
+  a hard rule, no plan leaves a group worse off, a balanced fleet gives no moves, the same input gives the same plan, ordinary moves never return to an
+  earlier placement, over any sequence of starts and stops and with the fleet 60% to 100% full.
 - `VmMoverCheck.scala`: fake agents, with a failure at each step in turn. The state afterwards must be one defined,
   startable copy. The provoked errors are captured and asserted, and do not show in a passing run.
 - Go: the XML check (every refused element), names, the ticket (wrong, reused, expired), a stream that is cut off.
